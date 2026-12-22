@@ -1,14 +1,18 @@
 # UX: screens and the monthly flow
 
-Status: Draft, 2026-12-22. No picture or sample exists yet. Before the first visible feature is built, the owner approves a mock-up of its
-screens.
+Status: Draft, 2026-12-22. The [Login and Home mock-up](mockups/login-home.html) awaits owner review before the screens are built.
 
 ## 1. Rules
 
-- Designed for a 360 px phone, one hand, an older user. Body text at least 18 px, tap targets at least 48 px, strong contrast.
+- She reads more comfortably on her iPad. Design for portrait and landscape as well as a 360 px phone. Use the available
+  width so a narrow iPad window still works. Keep contrast strong and allow zoom and larger text.
+- At normal zoom, aim for 22 px body text and labels, 24 px input text and 56 px minimum tap targets on iPad. On the
+  phone keep at least 18 px text and 48 px tap targets. Make the whole label tappable, including the space around a checkbox.
+- Check both languages at 360×680, 768×1024 and 1024×768 CSS px. At 200% text size allow vertical scrolling. Keep text,
+  fields and actions readable without clipping or sideways scrolling. Try the keyboard and rotation in Safari on her iPad.
 - Vietnamese by default, English as a second language. The user's choice is remembered.
 - Both languages show money as `3.000.000 đ` and dates as `22/12/2026`.
-- One main action per screen, at the bottom, within thumb reach. No charts.
+- One main action per screen. On phones keep it at the bottom within thumb reach. On iPad keep it just below the related fields in a comfortable reading column. No charts.
 - State is never shown by colour alone: always an icon or a word as well.
 - Error messages say what happened and what to do next.
 
@@ -16,7 +20,7 @@ screens.
 
 | Screen | What she does there | Row |
 |---|---|---|
-| Login (Đăng nhập) | Signs in with her phone number and password and stays signed in on her phone | 1 |
+| Login (Đăng nhập) | Signs in with her phone number and password and stays signed in on her device | 1 |
 | Home (Trang chính) | Sees this month: rooms missing readings, bills to issue, who still owes | 1, then filled by 5-7 |
 | Buildings and rooms (Nhà trọ, Phòng) | Adds rooms, sees which are vacant | 3 |
 | Prices (Cách tính tiền) | Sets fees for the building, or for one room | 3 |
@@ -42,9 +46,9 @@ Both options allow new deposits in the app.
 
 ### Try the readings screen early
 
-Before building the readings screen, try a clickable mock-up on her phone with invented rooms and messages. Ask her to switch
+Before building the readings screen, try a clickable mock-up on her iPad and phone with invented rooms and messages. Ask her to switch
 between Zalo and the list, enter rooms out of order, correct a number and resume after closing the page. Watch where she pauses
-or loses her place. Time the same set on paper and on the phone. Record both times, mistakes and missed rooms for row 5.
+or loses her place. Time the same set on paper and on her preferred device. Record both times, mistakes and missed rooms for row 5.
 Repeat the comparison with the working screen before the pilot.
 
 ## 3. The monthly flow
@@ -71,13 +75,13 @@ Repeat the comparison with the working screen before the pilot.
 
 HTMX has no built-in retry that we found, and it shows server errors inside the page by default. So this screen needs a small script:
 
-- Keep the latest edit for each account, contract, meter and period on the phone, even if she closes the page.
+- Keep the latest edit for each account, contract, meter and period on the device, even if she closes the page.
 - Retry only the latest pending edit when the signal returns. Show "not saved yet" (chưa lưu) until the server confirms that edit.
   A response to an earlier save must never clear a newer edit or mark it saved.
 - If another edit changed the saved version, keep her input and show both values for review. If they already match, the save is
   complete. If a bill has locked the reading, explain why it can no longer be saved and stop retrying.
 - A server error never replaces the field. The number stays, with a message beside it.
-- Saved numbers are removed from the phone. Logging out clears them, with a warning if any are unsaved.
+- Saved numbers are removed from the device. Logging out clears them, with a warning if any are unsaved.
 
 **Check with a delayed save.** She types `1250`, corrects it to `1280` and the server saves `1280` first.
 Deliver the old request and response last. The field, the saved value and the value after reopening must all be `1280`.

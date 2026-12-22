@@ -16,7 +16,8 @@ is `postgres:19.0-alpine3.25`.
 
 How it works:
 
-- Two database roles. `owner` runs migrations and the account command. `app` runs the web server: it owns no tables and can't bypass RLS.
+- Three database roles. `owner` runs migrations and the account command. `app` runs the web server: it owns no tables and can't bypass RLS.
+  `accounts` can't log in; it owns the narrow account functions the web Admin and the command call (SPEC-01 DEC-9).
 - Each request runs in a transaction that first sets `app.landlord_id` for that transaction only, taken from the session and never from the
   URL or a form.
 - Every landlord-owned table has RLS enabled and forced, with one policy for reading and writing:
@@ -26,7 +27,8 @@ How it works:
 
 Three deliberate exceptions, each with its own test:
 
-1. **Login tables** (`users`, `memberships`, `sessions`, `login_attempts`, `login_waits`) are read before the landlord is known.
+1. **Login tables** (`users`, `memberships`, `sessions`, `login_attempts`, `login_waits`, `admin_sessions`) are read before the landlord is known.
+   `account_audit` is not landlord-owned and `app` can't touch it. `landlords` has one extra policy, for `accounts` only.
 2. **Reference tables** (`tariffs`, `tariff_tiers`, `vat_rates`) are shared. `app` can only read them.
 3. **The public bill page** has no login. One database function takes the link's token and returns only that page's fields.
 
@@ -48,13 +50,16 @@ Test for every route: log in as landlord A, use landlord B's ids, expect 404 and
 | Table | Main columns | Keys and constraints |
 |---|---|---|
 | `landlords` | name | |
-| `users` | phone, password_hash, language `vi`/`en`, disabled_at | unique normalized phone number (Q-10); only the owner command sets disabled_at |
+| `users` | phone, password_hash, language `vi`/`en`, is_admin, disabled_at, auth_epoch | unique normalized phone number (Q-10); only Admin actions set disabled_at; an Admin has no membership |
 | `memberships` | user_id, landlord_id, role | primary key (user_id, landlord_id); role can only be `owner` |
 | `sessions` | token_hash, user_id, landlord_id, expires_at | only the hash is stored; links to `memberships` |
 | `login_attempts` | address_key, at | short-lived rate limit by client address |
 | `login_waits` | phone_key, failures, locked_until | growing waits per phone number, registered or not (SPEC-01 DEC-4) |
+| `admin_sessions` | token_hash, user_id, last_seen_at, expires_at | Admin only, no landlord; 30 idle minutes (SPEC-01 FR-11) |
+| `account_audit` | at, actor_user_id, channel, action, target_landlord_id, outcome, reason, request_id | insert only, ids and codes only; unique request_id among successes (SPEC-01 FR-12) |
 
-The app owner creates accounts and resets passwords with a command. Keep the login phone number in `users`. For rate limiting,
+The app owner manages landlord accounts from web Admin through narrow database functions, and keeps the command for setup and
+recovery (SPEC-01 DEC-9). Keep the login phone number in `users`. For rate limiting,
 the proposed design uses separate keyed digests of the normalized phone number and client address. Count attempts for unknown numbers too.
 Test that failed attempts and password resets leave no raw phone number or password in the attempt table, activity log or server logs.
 
