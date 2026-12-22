@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -285,9 +286,30 @@ func TestAccountsRoleGrants(t *testing.T) {
 		WHERE tablename = 'landlords' AND roles = '{accounts}'`).Scan(&policies); err != nil || policies != 1 {
 		t.Errorf("landlords policies TO accounts: %d (err %v), want 1", policies, err)
 	}
+	// A landlord exists, so "sees 0" means the policy didn't apply, not that the table was empty.
+	var id string
+	if err := env.Super.QueryRow(t.Context(), `INSERT INTO landlords (name) VALUES ('Nhà trọ Chính Sách') RETURNING id::text`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { // t.Context() is already cancelled when cleanups run
+		if _, err := env.Super.Exec(context.Background(), `DELETE FROM landlords WHERE id = $1`, id); err != nil {
+			t.Errorf("remove the test landlord: %v", err)
+		}
+	})
 	var seen int
-	if err := env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM landlords`).Scan(&seen); err != nil || seen != 0 {
-		t.Errorf("owner with no landlord set sees %d landlords (err %v), want 0", seen, err)
+	if err := env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM landlords WHERE id = $1`, id).Scan(&seen); err != nil || seen != 0 {
+		t.Errorf("owner with no landlord set sees the landlord (%d rows, err %v), want 0", seen, err)
+	}
+	tx, err := env.Super.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(t.Context())
+	if _, err := tx.Exec(t.Context(), `SET LOCAL ROLE accounts`); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(t.Context(), `SELECT count(*) FROM landlords WHERE id = $1`, id).Scan(&seen); err != nil || seen != 1 {
+		t.Errorf("accounts sees %d rows of the landlord (err %v), want 1", seen, err)
 	}
 }
 

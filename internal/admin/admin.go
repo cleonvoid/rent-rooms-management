@@ -6,13 +6,15 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 var errNotImplemented = errors.New("not implemented")
 
 // Migrate applies the database migrations. Runs as the owner role.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	return nil // shortcut: no migrations exist before C-01-003
+	return db.Migrate(ctx, pool)
 }
 
 // CreateLandlord creates a landlord with its first user and returns the generated password.

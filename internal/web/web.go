@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -19,9 +20,9 @@ type Config struct {
 	// PasswordChecked runs after every password check, whatever its result, and before a session is stored.
 	// Tests use it to count checks and to force a race; nil in production.
 	PasswordChecked func()
-	// LandlordTx runs at the start of every request transaction with the landlord it sets ("" for none).
-	// Tests use it to prove an Admin request sets no landlord (AC-13); nil in production.
-	LandlordTx func(landlordID string)
+	// LandlordTx runs inside every request transaction, after its landlord is set ("" for none), with that transaction.
+	// Tests use it to query what an Admin request can see (AC-13); nil in production.
+	LandlordTx func(tx pgx.Tx, landlordID string)
 }
 
 // New returns the app's handler.

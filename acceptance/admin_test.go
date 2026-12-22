@@ -119,7 +119,8 @@ func TestCommandResetsAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before string
-	env.Super.QueryRow(t.Context(), `SELECT password_hash FROM users WHERE id = $1`, a.UserID).Scan(&before)
+	var since time.Time
+	env.Super.QueryRow(t.Context(), `SELECT password_hash, now() FROM users WHERE id = $1`, a.UserID).Scan(&before, &since)
 	pw, err := admin.ResetPassword(t.Context(), env.Owner, testdb.LoginKey, a.Phone)
 	if err != nil || pw == "" || pw == a.Password {
 		t.Fatalf("reset the Admin: password %q, err %v", pw, err)
@@ -132,8 +133,6 @@ func TestCommandResetsAdmin(t *testing.T) {
 	if n := countRows(t, env, `SELECT count(*) FROM admin_sessions WHERE user_id = $1`, a.UserID); n != 0 {
 		t.Errorf("%d Admin sessions survive the reset, want 0", n)
 	}
-	var since time.Time
-	env.Super.QueryRow(t.Context(), `SELECT now() - interval '1 minute'`).Scan(&since)
 	got := audits(t, env, `channel = 'cli' AND action = 'reset_password' AND outcome = 'ok' AND target_landlord_id IS NULL AND at >= $1`, since)
 	if len(got) != 1 {
 		t.Errorf("%d audit entries for the Admin reset, want 1", len(got))

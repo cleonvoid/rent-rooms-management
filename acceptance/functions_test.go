@@ -93,8 +93,21 @@ func call(t *testing.T, env *testdb.Env, sql string, args ...any) ([]string, err
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-func succeeded(got []string, err error) bool {
-	return err == nil && len(got) > 0 && (got[0] == "ok" || got[0] == "already_done")
+// refused reports whether a change function refused properly: no SQL error, one row, a reason other than ok or already_done.
+// An error is not a refusal: a missing function or broken SQL must fail the test (C-01-010: refusals never raise).
+func refused(t *testing.T, what string, got []string, err error) {
+	t.Helper()
+	if err != nil || len(got) != 1 || got[0] == "ok" || got[0] == "already_done" || got[0] == "" {
+		t.Errorf("%s: result %q, err %v; want one refusal reason and no error", what, got, err)
+	}
+}
+
+// noRows reports whether a read refused properly: no SQL error and no rows.
+func noRows(t *testing.T, what string, got []string, err error) {
+	t.Helper()
+	if err != nil || len(got) != 0 {
+		t.Errorf("%s: %d rows, err %v; want no rows and no error", what, len(got), err)
+	}
 }
 
 // AC-13: no token, a landlord's token, an expired and an idle-expired Admin token: every web function refuses and changes
@@ -127,14 +140,10 @@ func TestWebFunctionsRefuseBadTokens(t *testing.T) {
 		for _, c := range checks {
 			got, err := call(t, env, c.sql, c.args...)
 			if c.name == "list" || c.name == "get" {
-				if err == nil && len(got) > 0 {
-					t.Errorf("%s with %s returned %d rows, want a refusal", c.name, what, len(got))
-				}
+				noRows(t, c.name+" with "+what, got, err)
 				continue
 			}
-			if succeeded(got, err) {
-				t.Errorf("%s with %s: %v, want a refusal", c.name, what, got)
-			}
+			refused(t, c.name+" with "+what, got, err)
 		}
 		if after := account(t, env, l.UserID); after != before {
 			t.Errorf("%s changed the landlord's account or sessions", what)
@@ -156,20 +165,16 @@ func TestWebFunctionsCannotTargetAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := account(t, env, adminID)
-	if got, err := call(t, env, `admin_create_landlord($1, $2, $3, $4, $5)`, tok, uuid.New().String(), "Nhà trọ Số Admin", adminPhone, dummyHash); succeeded(got, err) {
-		t.Errorf("created a landlord with the Admin's number: %v", got)
-	}
+	got, err := call(t, env, `admin_create_landlord($1, $2, $3, $4, $5)`, tok, uuid.New().String(), "Nhà trọ Số Admin", adminPhone, dummyHash)
+	refused(t, "create with the Admin's number", got, err)
 	for _, fn := range []string{"admin_disable", "admin_enable"} {
-		if got, err := call(t, env, fn+`($1, $2, $3)`, tok, uuid.New().String(), adminID); succeeded(got, err) {
-			t.Errorf("%s with the Admin's id: %v, want a refusal", fn, got)
-		}
+		got, err := call(t, env, fn+`($1, $2, $3)`, tok, uuid.New().String(), adminID)
+		refused(t, fn+" with the Admin's id", got, err)
 	}
-	if got, err := call(t, env, `admin_reset_password($1, $2, $3, $4, $5)`, tok, uuid.New().String(), adminID, dummyHash, randomToken(t)); succeeded(got, err) {
-		t.Errorf("reset with the Admin's id: %v, want a refusal", got)
-	}
-	if got, err := call(t, env, `admin_get_landlord($1, $2)`, tok, adminID); err == nil && len(got) > 0 {
-		t.Errorf("admin_get_landlord returned the Admin: %v", got)
-	}
+	got, err = call(t, env, `admin_reset_password($1, $2, $3, $4, $5)`, tok, uuid.New().String(), adminID, dummyHash, randomToken(t))
+	refused(t, "reset with the Admin's id", got, err)
+	got, err = call(t, env, `admin_get_landlord($1, $2)`, tok, adminID)
+	noRows(t, "admin_get_landlord with the Admin's id", got, err)
 	if after := account(t, env, adminID); after != before {
 		t.Error("a web function changed the Admin's account")
 	}
@@ -248,7 +253,7 @@ func TestRefusalsSurviveRollback(t *testing.T) {
 
 	var adminID string
 	env.Super.QueryRow(t.Context(), `SELECT id::text FROM users WHERE is_admin`).Scan(&adminID)
-	got := audits(t, env, `target_landlord_id = $1`, l.ID)
+	got := audits(t, env, `target_landlord_id = $1 AND channel = 'web'`, l.ID) // innerLandlord left a cli entry
 	want := []audit{
 		{Actor: "", Channel: "web", Action: "disable", Target: l.ID, Outcome: "refused", Reason: "no_session"},
 		{Actor: adminID, Channel: "web", Action: "disable", Target: l.ID, Outcome: "failed", Reason: "bad_password"},

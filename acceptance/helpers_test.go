@@ -51,12 +51,12 @@ func (s *syncBuffer) Write(p []byte) (int, error) {
 func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
 type opts struct {
-	noProxy bool          // don't trust 127.0.0.1 as the proxy: the client address is the real loopback address
-	pool    *pgxpool.Pool // instead of the test app pool
-	hook    func()        // web.Config.PasswordChecked
-	clock   *clock        // share a clock with another server
-	env     *testdb.Env   // instead of the shared test database (testdb.Solo)
-	tx      func(string)  // web.Config.LandlordTx
+	noProxy bool                 // don't trust 127.0.0.1 as the proxy: the client address is the real loopback address
+	pool    *pgxpool.Pool        // instead of the test app pool
+	hook    func()               // web.Config.PasswordChecked
+	clock   *clock               // share a clock with another server
+	env     *testdb.Env          // instead of the shared test database (testdb.Solo)
+	tx      func(pgx.Tx, string) // web.Config.LandlordTx
 }
 
 type server struct {

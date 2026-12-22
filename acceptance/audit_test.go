@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -34,7 +35,11 @@ func failAudit(t *testing.T, env *testdb.Env, key string) {
 			t.Fatalf("blocked: %v", err)
 		}
 	}
-	t.Cleanup(func() { env.Super.Exec(t.Context(), `DROP TRIGGER IF EXISTS `+name+` ON account_audit`) })
+	t.Cleanup(func() { // t.Context() is already cancelled when cleanups run
+		if _, err := env.Super.Exec(context.Background(), `DROP TRIGGER IF EXISTS `+name+` ON account_audit`); err != nil {
+			t.Errorf("drop %s: %v", name, err)
+		}
+	})
 }
 
 // tour runs every Admin action once on a new landlord, plus one wrong password, and returns what was made.
@@ -127,8 +132,8 @@ func TestCommandActionsAudited(t *testing.T) {
 	if _, err := admin.CreateLandlord(t.Context(), env.Owner, "Nhà trọ Trùng Số Lệnh", l.Phone); err == nil {
 		t.Fatal("created a landlord with an existing number")
 	}
-	refused := audits(t, env, `channel = 'cli' AND action = 'create_landlord' AND outcome <> 'ok' AND at >= $1`, start)
-	if len(refused) == 0 {
+	cliRefusals := audits(t, env, `channel = 'cli' AND action = 'create_landlord' AND outcome <> 'ok' AND at >= $1`, start)
+	if len(cliRefusals) == 0 {
 		t.Error("the command's refused create left no entry")
 	}
 }

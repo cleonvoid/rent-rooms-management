@@ -336,7 +336,7 @@ func TestExpiredConfirmationChangesNothing(t *testing.T) {
 	if account(t, s.env, l.UserID) != before {
 		t.Error("an expired confirmation changed the account")
 	}
-	got := audits(t, s.env, `target_landlord_id = $1`, l.ID)
+	got := audits(t, s.env, `target_landlord_id = $1 AND channel = 'web'`, l.ID) // NewLandlord left a cli entry
 	if len(got) != 1 || got[0].Outcome != "refused" || got[0].Action != "reset_password" {
 		t.Errorf("audit entries %+v, want one refused reset_password", got)
 	}

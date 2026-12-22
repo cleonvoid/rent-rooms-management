@@ -1,10 +1,15 @@
 package acceptance
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // adminRoutes are every /admin route of SPEC-01 §3, with id standing for a landlord id.
@@ -44,26 +49,38 @@ func TestAdminSentFromHomeToAdmin(t *testing.T) {
 	wantRedirect(t, b.get("/"), "/admin")
 }
 
-// AC-13, FR-5: no transaction of an Admin request sets a landlord, so the app role reads no landlord rows for it.
+// AC-13, FR-5: inside every transaction of an Admin request, with landlords in the database, the app role sees no landlord
+// row and no landlord is set.
 func TestAdminSeesNoLandlordRows(t *testing.T) {
 	var mu sync.Mutex
-	var set []string
-	s := newServer(t, opts{tx: func(id string) { mu.Lock(); set = append(set, id); mu.Unlock() }})
+	var seen []string
+	var record atomic.Bool
+	s := newServer(t, opts{tx: func(tx pgx.Tx, id string) {
+		if !record.Load() {
+			return
+		}
+		var n int
+		err := tx.QueryRow(context.Background(), `SELECT count(*) FROM landlords`).Scan(&n)
+		mu.Lock()
+		seen = append(seen, fmt.Sprintf("landlord=%q rows=%d err=%v", id, n, err))
+		mu.Unlock()
+	}})
+	s.env.NewLandlord(t)
+	s.env.NewLandlord(t)
 	b := adminIn(t, s, s.env.SharedAdmin(t))
-	mu.Lock()
-	set = nil
-	mu.Unlock()
+	record.Store(true)
 	for _, p := range []string{"/", "/admin", "/admin/landlords/new"} {
 		b.get(p)
 	}
+	record.Store(false)
 	mu.Lock()
 	defer mu.Unlock()
-	if len(set) == 0 {
+	if len(seen) == 0 {
 		t.Fatal("no request transaction was reported (web.Config.LandlordTx)")
 	}
-	for _, id := range set {
-		if id != "" {
-			t.Errorf("an Admin request set landlord %s", id)
+	for _, got := range seen {
+		if got != `landlord="" rows=0 err=<nil>` {
+			t.Errorf("an Admin request transaction: %s; want no landlord and 0 rows", got)
 		}
 	}
 }

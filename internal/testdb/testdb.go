@@ -32,6 +32,10 @@ func dbURL(name, env, user, pass string) string {
 		panic(err)
 	}
 	u.Path = "/" + name
+	q := u.Query() // pgx lets these override the path; Solo must never empty another database
+	q.Del("dbname")
+	q.Del("database")
+	u.RawQuery = q.Encode()
 	return u.String()
 }
 
@@ -48,8 +52,14 @@ func openEnv(name string) (*Env, error) {
 	if e.Super, err = pgxpool.New(ctx, dbURL(name, "RR_TEST_SUPER_URL", "postgres", "postgres_dev")); err != nil {
 		return nil, err
 	}
-	if err := e.Owner.Ping(ctx); err != nil {
-		return nil, fmt.Errorf("database %s not reachable (docker compose up -d db; roles.sh creates it): %w", name, err)
+	for _, p := range []*pgxpool.Pool{e.Owner, e.App, e.Super} {
+		var got string
+		if err := p.QueryRow(ctx, `SELECT current_database()`).Scan(&got); err != nil {
+			return nil, fmt.Errorf("database %s not reachable (docker compose up -d db; roles.sh creates it): %w", name, err)
+		}
+		if got != name {
+			return nil, fmt.Errorf("connected to database %q, want %q", got, name)
+		}
 	}
 	return e, admin.Migrate(ctx, e.Owner)
 }
@@ -80,9 +90,19 @@ func Solo(t testing.TB) *Env {
 	}
 	soloMu.Lock()
 	t.Cleanup(soloMu.Unlock)
-	// The superuser bypasses RLS and the audit's insert-only rule; this database holds nothing but test data.
-	if _, err := e.Super.Exec(t.Context(), `TRUNCATE landlords, users, memberships, sessions, admin_sessions,
-		login_attempts, login_waits CASCADE`); err != nil {
+	// The superuser bypasses RLS; this database holds nothing but test data. Check the database on the same connection first.
+	err = pgx.BeginFunc(t.Context(), e.Super, func(tx pgx.Tx) error {
+		var db string
+		if err := tx.QueryRow(t.Context(), `SELECT current_database()`).Scan(&db); err != nil {
+			return err
+		}
+		if db != "rentrooms_test_solo" {
+			return fmt.Errorf("refusing to empty database %q", db)
+		}
+		_, err := tx.Exec(t.Context(), `TRUNCATE landlords, users, memberships, sessions, admin_sessions, login_attempts, login_waits CASCADE`)
+		return err
+	})
+	if err != nil {
 		t.Fatalf("blocked: empty the solo database: %v", err)
 	}
 	return e
