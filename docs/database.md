@@ -48,15 +48,20 @@ Test for every route: log in as landlord A, use landlord B's ids, expect 404 and
 | Table | Main columns | Keys and constraints |
 |---|---|---|
 | `landlords` | name | |
-| `users` | phone, password_hash, language `vi`/`en`, disabled_at | unique normalized phone number (Q-10) |
+| `users` | phone, password_hash, language `vi`/`en`, failed_logins, disabled_at | unique normalized phone number (Q-10), lockout per SPEC-01 DEC-4 |
 | `memberships` | user_id, landlord_id, role | primary key (user_id, landlord_id); role can only be `owner` |
 | `sessions` | token_hash, user_id, landlord_id, expires_at | only the hash is stored; links to `memberships` |
 | `login_attempts` | phone_key, address_key, at | short-lived rate limits by phone and by address |
-| `activity_log` L | at, user_id, action, entity, entity_id, before, after | `app` can only insert and read |
 
 The app owner creates accounts and resets passwords with a command. Keep the login phone number in `users`. For rate limiting,
 the proposed design uses separate keyed digests of the normalized phone number and client address. Count attempts for unknown numbers too.
 Test that failed attempts and password resets leave no raw phone number or password in the attempt table, activity log or server logs.
+
+### Activity log (first roadmap row that writes money, SPEC-01 DEC-7)
+
+| Table | Main columns | Keys and constraints |
+|---|---|---|
+| `activity_log` L | at, user_id, action, entity, entity_id, before, after | `app` can only insert and read |
 
 ### Buildings and prices (rows 2 and 3)
 
