@@ -26,7 +26,7 @@ How it works:
 
 Three deliberate exceptions, each with its own test:
 
-1. **Login tables** (`users`, `memberships`, `sessions`, `login_attempts`) are read before the landlord is known.
+1. **Login tables** (`users`, `memberships`, `sessions`, `login_attempts`, `login_waits`) are read before the landlord is known.
 2. **Reference tables** (`tariffs`, `tariff_tiers`, `vat_rates`) are shared. `app` can only read them.
 3. **The public bill page** has no login. One database function takes the link's token and returns only that page's fields.
 
@@ -48,10 +48,11 @@ Test for every route: log in as landlord A, use landlord B's ids, expect 404 and
 | Table | Main columns | Keys and constraints |
 |---|---|---|
 | `landlords` | name | |
-| `users` | phone, password_hash, language `vi`/`en`, failed_logins, disabled_at | unique normalized phone number (Q-10), lockout per SPEC-01 DEC-4 |
+| `users` | phone, password_hash, language `vi`/`en`, disabled_at | unique normalized phone number (Q-10); only the owner command sets disabled_at |
 | `memberships` | user_id, landlord_id, role | primary key (user_id, landlord_id); role can only be `owner` |
 | `sessions` | token_hash, user_id, landlord_id, expires_at | only the hash is stored; links to `memberships` |
-| `login_attempts` | phone_key, address_key, at | short-lived rate limits by phone and by address |
+| `login_attempts` | address_key, at | short-lived rate limit by client address |
+| `login_waits` | phone_key, failures, locked_until | growing waits per phone number, registered or not (SPEC-01 DEC-4) |
 
 The app owner creates accounts and resets passwords with a command. Keep the login phone number in `users`. For rate limiting,
 the proposed design uses separate keyed digests of the normalized phone number and client address. Count attempts for unknown numbers too.

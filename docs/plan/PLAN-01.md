@@ -1,6 +1,6 @@
 # PLAN-01: Foundation and login
 
-Status: Approved
+Status: Building (C-01-002) — next: mock-up of Login and Home for the owner
 Approved by the owner on 2026-12-22.
 Spec: docs/spec/SPEC-01.md
 Branch: `feat/01-foundation-login`
@@ -26,7 +26,7 @@ it checks is built. A setup failure is never counted as evidence.
 | AC-1 | `acceptance/login_test.go` TestSignInShowsOwnHome · human check on a 360 px phone | blocked by C-01-003/004, then: POST `/login` returns 501, want 303 |
 | AC-2 | `acceptance/session_test.go` TestSessionSurvivesRestart, TestSessionExpiresAfter30Days (clock injected), TestSignOutEndsSession, TestNoStoreOnSignedInPages · human check: Back after sign-out | blocked by C-01-004, then: 501 |
 | AC-3 | `acceptance/login_test.go` TestEveryFailureLooksTheSame (wrong password, unknown, malformed, disabled), TestDisabledUserSessionEnds | blocked by C-01-004, then: 501, want 401 |
-| AC-4 | `acceptance/throttle_test.go` TestPhoneLimit, TestAddressLimit, TestConcurrentAttempts (20 → 5 checks, 15 × 429, failed_logins = 5), TestSameIPDifferentPorts, TestForgedForwardedFor, TestLockAt100AndResetClears | blocked by C-01-004, then: 501, want 401/429 |
+| AC-4 | `acceptance/throttle_test.go` TestPhoneLimit, TestAddressLimit, TestConcurrentAttempts (20 → 5 checks, 15 × 429, one 15-minute wait), TestSameIPDifferentPorts, TestForgedForwardedFor, TestWaitGrowsAndSessionSurvives, TestResetClearsWait, TestUnknownNumberWaitsTheSame | blocked by C-01-004, then: 501, want 401/429 |
 | AC-5 | `acceptance/admin_test.go` TestResetEndsSessions, TestResetRacesSignIn (forced order), TestCreateDuplicatePhone | blocked by C-01-003, then: stub returns "not implemented" |
 | AC-6 | `acceptance/isolation_test.go` TestHomeShowsOnlyOwnLandlord, TestNoContextNoRows, TestPooledConnectionAfterCommitAndRollback, TestEveryLandlordTableHasForcedPolicy, TestLoginTableGrants, TestCannotChangeOtherUsersLanguage, TestSignOutLeavesOtherSessions, TestPublicRoutesShowNoLandlordData | schema tests: no `landlords` table (the assertion is "table exists with forced policy"); route tests blocked by C-01-004 |
 | AC-7 | `acceptance/csrf_test.go` TestCrossSitePostsRejected, TestLangOpenRedirect | 501, want 403 / 303 to `/` |
@@ -40,11 +40,11 @@ it checks is built. A setup failure is never counted as evidence.
 | File | New / Modify | Why (FR) |
 |---|---|---|
 | `go.mod`, `go.sum` | New | Module; pgx/v5, goose/v3, x/crypto only (approved) |
-| `compose.yaml`, `db/init/roles.sql` | New | PostgreSQL 19.0; `owner` and `app` roles, main and test databases (FR-5, FR-8). Both arrive together in C-01-001, so the first start of the volume already runs `roles.sql`. The script is repeatable (creates only what is missing, then sets grants), and `AGENTS.md` gives the command to run it on an existing volume |
+| `compose.yaml`, `db/init/roles.sh` | New | PostgreSQL 19.0; `owner` and `app` roles with passwords from the environment, main and test databases (FR-5, FR-8). Both arrive together in C-01-001, so the first start of the volume already runs `roles.sh`. The script is repeatable (creates only what is missing, then sets grants), and `AGENTS.md` gives the command to run it on an existing volume |
 | `.env.example` | New | Connection strings for both roles, login HMAC key, proxy address. No real secrets (FR-8) |
 | `internal/db/migrations/00001_foundation.sql` | New | Tables, RLS, grants from SPEC §3, embedded next to the Go file that embeds it (FR-5) |
 | `internal/db/` | New | Pool, transaction helpers that set the transaction-local context, embedded goose provider (FR-5) |
-| `internal/auth/` | New | Argon2id hash, passphrase generator, phone normalizer, throttle, lock, client IP (FR-1, FR-3, FR-4) |
+| `internal/auth/` | New | Argon2id hash, passphrase generator, phone normalizer, throttle, growing waits, client IP (FR-1, FR-3, FR-4) |
 | `internal/admin/` | New | Migrate, create landlord, reset password; used by the CLI and the tests (FR-4) |
 | `internal/web/` | New | Routes, sessions, middleware (CSRF, no-store, sign-in check), templates, CSS, messages vi/en (FR-1, FR-2, FR-7) |
 | `cmd/server/main.go`, `cmd/admin/main.go` | New | Thin `main`s over `internal/web` and `internal/admin` |
@@ -54,17 +54,17 @@ it checks is built. A setup failure is never counted as evidence.
 | `AGENTS.md` | Modify | "Commands" section with plain `docker compose` and `go` commands; no Make (FR-8) |
 | `docs/mockups/login-home.html` + screenshots | New | Mock-up the owner approves before screens are built (`docs/ux.md`) |
 
-`docs/database.md` needs no change: commit `07b34cc` already added `failed_logins` and moved `activity_log`.
+`docs/database.md` was updated with the records: `activity_log` moved to the first money row (DEC-7) and `login_waits` added (DEC-4).
 
 ## 3. Cards
 
 | Card | Job | Serves | Depends on | Model | Stops |
 |---|---|---|---|---|---|
-| C-01-001 | Skeleton that compiles (module, compose with repeatable `roles.sql`, stub handler returning 501, stub `internal/admin`) and all acceptance tests; show each failing as §1 says | AC-1 … AC-10 | | strongest | **yes**: database roles (security) |
+| C-01-001 | Skeleton that compiles (module, compose with repeatable `roles.sh`, stub handler returning 501, stub `internal/admin`) and all acceptance tests; show each failing as §1 says | AC-1 … AC-10 | | strongest | **yes**: database roles (security) |
 | C-01-002 | Mock-up of Login and Home in both languages at 360 px, screenshots for the owner | AC-1, AC-9 | | strongest | **yes**: owner approves the look (`docs/ux.md`) |
 | C-01-003 | Roles, migration 1, RLS and grants, transaction helpers with landlord context | AC-6 | 001 | strongest | **yes**: migration, security |
-| C-01-004 | Owner command: migrate, create landlord, reset password (race-safe, clears the lock); Argon2id, passphrase, phone normalizer | AC-5 | 003 | strongest | **yes**: security, personal data |
-| C-01-005 | Sign-in: password check with at most 4 hashes at once, one message for every failure, phone and address throttle, client IP, 100-failure lock | AC-3, AC-4, AC-8 | 004 | strongest | **yes**: security, personal data |
+| C-01-004 | Owner command: migrate, create landlord, reset password (race-safe, clears the wait); Argon2id, passphrase, phone normalizer | AC-5 | 003 | strongest | **yes**: security, personal data |
+| C-01-005 | Sign-in: password check with at most 4 hashes at once, one message for every failure, address throttle, growing waits per phone number (registered or not), client IP | AC-3, AC-4, AC-8 | 004 | strongest | **yes**: security, personal data |
 | C-01-006 | Sessions: cookie, 30-day expiry, sign-in check, sign-out, `/lang` (updates only the signed-in user), CSRF, no-store, database-down page | AC-2, AC-6, AC-7, AC-10 | 005 | strongest | **yes**: security, access |
 | C-01-007 | Messages vi/en, language switch on the pages, Login and Home templates and CSS matching the approved mock-up; one screenshot review round by a fresh agent | AC-1, AC-9 | 002, 006 | strongest | no: display only; the data it shows is already checked by 006 |
 | C-01-008 | `.env.example`, `dev/Caddyfile` and `dev/PHONE.md`, `AGENTS.md` commands | AC-11 | 007 | standard | no |
@@ -82,7 +82,7 @@ Rough time for the whole build: 6–8 hours of agent time, plus the waits at six
 - **Argon2id uses 19 MiB per check.** At most 4 at once (a semaphore) plus the throttle keep a burst of attempts from exhausting memory
   on a small VPS. Measured in row 8 (DEC-2).
 - **Same timing for unknown numbers** uses a dummy hash made at start-up; tested as "one hash on every path", not by timing.
-- **Roles are cluster-wide.** The image runs `db/init/roles.sql` only on an empty volume, so it ships with compose in C-01-001 and is
+- **Roles are cluster-wide.** The image runs `db/init/roles.sh` only on an empty volume, so it ships with compose in C-01-001 and is
   repeatable; on an existing volume it is run with `docker compose exec`. Agents never run `docker compose down -v`.
 - Conflict with the project's rules: none. "Every new route gets an A/B test": row 1 routes take no ids, so the A/B tests are Home's
   landlord name, `/lang` changing only the signed-in user, sign-out leaving the other landlord's session valid, and public routes showing
