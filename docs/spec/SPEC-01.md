@@ -1,7 +1,8 @@
 # SPEC-01: Foundation and login
 
 Status: Approved
-Revision 2 approved by the owner on 2026-12-23, including DEC-9 to DEC-13.
+Revision 2 approved by the owner on 2026-12-23, including DEC-9 to DEC-13. With PLAN-01 revision 2 the owner also approved: AC-16 moves
+time in the database, a POST whose action doesn't fit the status gets 404 (§3 Routes), and the command's reset targets a user (§3 Owner command).
 First approved by the owner on 2026-12-22, including the edge cases in §4 and DEC-1 through DEC-8.
 Revision 2 adds iPad support (§3 Screens, AC-1), the empty-field check (§3 Login) and web Admin for INTENT-01 OUT-5 and the
 [Admin decisions for the family pilot](../open-questions.md#admin-decisions-for-the-family-pilot): FR-9 to FR-13, DEC-9 to DEC-13,
@@ -191,7 +192,7 @@ or address.
 | GET `/admin/landlords/new` | – | create form: name, phone, Admin password, fresh request_id | as `/admin` |
 | POST `/admin/landlords` | name, phone, admin_password, request_id | 200 result page with the generated password | wrong or missing Admin password → 401, nothing created; bad or existing phone → 422; rate-limited → 429; request_id already used → 409 "already done", no password |
 | GET `/admin/landlords/{id}/{action}` | action = `reset-password`, `disable` or `enable` | confirmation page with a fresh request_id | unknown id, or action not valid for the current status → 404 |
-| POST `/admin/landlords/{id}/{action}` | admin_password, request_id | 200 result page (with the password after a reset) | as POST `/admin/landlords` |
+| POST `/admin/landlords/{id}/{action}` | admin_password, request_id | 200 result page (with the password after a reset) | as POST `/admin/landlords`. A used request_id is checked first → 409. Otherwise an unknown id, or an action that doesn't fit the current status → 404, nothing changes, a refusal entry |
 
 - An Admin session on `/` → 303 `/admin`. Admin and landlord sessions share the cookie; the server looks the token up in `sessions`
   and `admin_sessions`. Every Admin page sends `Cache-Control: no-store`, and the generated password never appears in a URL or log.
@@ -205,8 +206,8 @@ or address.
 
 `go run ./cmd/admin create-landlord` and `go run ./cmd/admin reset-password`. Name and phone number are asked for interactively, never
 taken as arguments, so no personal data lands in shell history. The password is generated and printed once (DEC-6). Connects as `owner`.
-`go run ./cmd/admin create-admin` creates the Admin user the same way and is refused when an Admin exists; `reset-password` also works for
-the Admin. The command calls the same account functions as the web (DEC-9), so it follows the same status, session and audit rules,
+`go run ./cmd/admin create-admin` creates the Admin user the same way and is refused when an Admin exists; `reset-password` targets a user by phone number, not a landlord, so it also
+works for the Admin, who has no landlord membership. The command calls the same account functions as the web (DEC-9), so it follows the same status, session and audit rules,
 with channel `cli` and no actor.
 
 ### Checking on an iPad and phone
@@ -375,7 +376,7 @@ local certificate). The cookie is never weakened by a setting that could be on i
   (forced order), and a sign-in that started before a disable stays without a session when the account is re-enabled before it
   finishes. Re-enable lets her sign in again, but the old cookie still fails. Straight after one confirmed action, another action
   without the password, on the same or another landlord, is refused. No route can target the Admin user. — proves FR-10, §4
-- [AC-16] Admin session (clock injected): an action after 29 idle minutes works and restarts the idle timer; after 30 more idle minutes
+- [AC-16] Admin session (time moved in the database, whose clock decides Admin expiry): an action after 29 idle minutes works and restarts the idle timer; after 30 more idle minutes
   the next request goes to `/login` and nothing changes; at DEC-11's limit it ends however active it is. A landlord session survives the
   same idle time. Requests for static files and `/lang` during the idle time don't extend it. — proves FR-11, DEC-11
 - [AC-17] Five failed confirmations start the DEC-4 wait for the Admin's number: confirmations and Admin sign-in get 429 until it passes,
