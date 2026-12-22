@@ -1,2 +1,11 @@
 .DS_Store
 .env
+.gemini/*
+.impeccable/
+
+# App screenshots (keep locally for review, never commit)
+*.png
+*.jpg
+*.jpeg
+*.webp
+screenshots/

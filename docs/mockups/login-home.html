@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đăng nhập · Quản lý nhà trọ</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    /* Preview controls stay outside the application screens. */
+    .mockup-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+
+    .mockup-shell .page {
+      flex: 1 0 auto;
+      min-height: auto;
+    }
+
+    .mockup-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      padding: 6px;
+      background: #171a19;
+      color: #ffffff;
+      font-size: 1.125rem;
+    }
+
+    .mockup-bar button {
+      border: 1px solid #a9b3bb;
+      border-radius: 8px;
+      background: #262a2e;
+      color: inherit;
+      font: inherit;
+      min-height: 48px;
+      min-width: 48px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+
+    .mockup-bar button[aria-pressed="true"] {
+      background: #ffffff;
+      color: #171a19;
+      font-weight: 700;
+      text-decoration: underline;
+    }
+
+    .shot-mode .mockup-bar,
+    [data-screen][hidden],
+    [data-alert][hidden] {
+      display: none;
+    }
+  </style>
+</head>
+<body class="mockup-shell">
+  <nav class="mockup-bar" aria-label="Mock-up">
+    <button type="button" data-pick-state="login-empty" data-i18n="preview.login-empty" aria-pressed="true">Đăng nhập</button>
+    <button type="button" data-pick-state="login-error" data-i18n="preview.login-error" aria-pressed="false">Lỗi</button>
+    <button type="button" data-pick-state="login-rate-limited" data-i18n="preview.login-rate-limited" aria-pressed="false">Chờ</button>
+    <button type="button" data-pick-state="home" data-i18n="preview.home" aria-pressed="false">Trang chính</button>
+  </nav>
+
+  <!-- ==================== LOGIN (EMPTY / ERROR / RATE-LIMITED) ==================== -->
+  <div class="page" data-screen="login">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <!-- House-ledger mark (consistent 2px stroke across all UI icons) -->
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path>
+            <path d="M5 9.5V20h14V9.5"></path>
+            <path d="M8.5 13h7"></path>
+            <path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="app.name">Quản lý nhà trọ</span>
+        </div>
+
+        <form class="lang-form" method="post" action="/lang" data-lang-form>
+          <input type="hidden" name="back" value="/login">
+          <input type="hidden" name="lang" value="en" data-lang-input>
+          <button class="lang-btn" type="submit" data-lang-btn aria-label="Chuyển sang tiếng Anh (English)">
+            <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle>
+              <path d="M2.5 12h19"></path>
+              <path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+            </svg>
+            <span data-i18n="lang.switch" data-lang-switch-label lang="en">English</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <div class="page-body">
+      <main class="main login-panel">
+        <div class="page-header">
+          <h1 class="page-title" data-i18n="login.title">Đăng nhập</h1>
+        </div>
+
+        <div id="login-error" class="alert alert-error" role="alert" data-alert="error" hidden>
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9.5"></circle>
+            <path d="M12 7.5v5.5"></path>
+            <circle cx="12" cy="16.5" r="0.9" fill="currentColor" stroke="none"></circle>
+          </svg>
+          <p data-i18n="login.error_generic">Số điện thoại hoặc mật khẩu không đúng. Vui lòng kiểm tra và thử lại.</p>
+        </div>
+
+        <div id="login-wait" class="alert alert-warn" role="alert" data-alert="rate-limited" hidden>
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9.5"></circle>
+            <path d="M12 7v5l3.5 2"></path>
+          </svg>
+          <p data-i18n="login.error_rate_limited">Quá nhiều lần nhập sai. Vui lòng đợi 15 phút rồi thử đăng nhập lại.</p>
+        </div>
+
+        <form class="stack-form" method="post" action="/login" data-login-form>
+          <div class="field">
+            <div class="field-head">
+              <label for="phone" data-i18n="login.phone_label">Số điện thoại</label>
+              <span id="phone-hint" class="field-hint" data-i18n="login.phone_hint">VD: 0912 345 678</span>
+            </div>
+            <input
+              id="phone"
+              name="phone"
+              type="tel"
+              autocomplete="username"
+              inputmode="tel"
+              spellcheck="false"
+              autocapitalize="none"
+              autocorrect="off"
+              aria-describedby="phone-hint"
+              required
+            >
+          </div>
+
+          <div class="field field-password">
+            <label for="password" data-i18n="login.password_label">Mật khẩu</label>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="go"
+              required
+            >
+            <label class="check-row" for="show-password" data-show-password-row hidden>
+              <input id="show-password" type="checkbox">
+              <span data-i18n="login.show_password">Hiện mật khẩu</span>
+            </label>
+          </div>
+
+          <div class="action-footer">
+            <button class="btn btn-primary" type="submit" data-login-submit data-i18n="login.submit">Đăng nhập</button>
+            <div class="form-notes">
+              <p data-i18n="login.footer_help">Chủ trọ được giữ đăng nhập 30 ngày. Quên mật khẩu? Liên hệ người quản trị.</p>
+            </div>
+          </div>
+        </form>
+      </main>
+    </div>
+  </div>
+
+  <!-- ==================== HOME ==================== -->
+  <div class="page" data-screen="home" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path>
+            <path d="M5 9.5V20h14V9.5"></path>
+            <path d="M8.5 13h7"></path>
+            <path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="home.nav_title">Trang chính</span>
+        </div>
+
+        <form class="lang-form" method="post" action="/lang" data-lang-form>
+          <input type="hidden" name="back" value="/">
+          <input type="hidden" name="lang" value="en" data-lang-input>
+          <button class="lang-btn" type="submit" data-lang-btn aria-label="Chuyển sang tiếng Anh (English)">
+            <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle>
+              <path d="M2.5 12h19"></path>
+              <path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+            </svg>
+            <span data-i18n="lang.switch" data-lang-switch-label lang="en">English</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <div class="page-body">
+      <main class="main home-main">
+        <div class="home-masthead">
+          <h1 class="home-title">Nhà trọ Cô Ba</h1>
+          <span class="home-role-pill" data-i18n="home.landlord_label">Chủ trọ</span>
+        </div>
+
+        <section class="home-card" aria-labelledby="empty-heading">
+          <div class="home-icon-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="3.5" width="16" height="17" rx="2"></rect>
+              <path d="M8 8.5h8"></path>
+              <path d="M8 12.5h8"></path>
+              <path d="M8 16.5h5"></path>
+            </svg>
+          </div>
+          <h2 id="empty-heading" class="home-card-title" data-i18n="home.empty_title">Chưa có dữ liệu nào</h2>
+          <p class="home-card-body" data-i18n="home.empty_body">
+            Khi có phòng, bạn có thể ghi điện nước và theo dõi tiền phòng tại đây.
+          </p>
+        </section>
+
+        <form class="action-footer" method="post" action="/logout">
+          <button class="btn btn-secondary home-logout-btn" type="submit">
+            <svg class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <path d="M16 17l5-5-5-5"></path>
+              <path d="M21 12H9"></path>
+            </svg>
+            <span data-i18n="home.sign_out">Đăng xuất</span>
+          </button>
+        </form>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    // Mock-up interactive switcher + progressive show-password behaviour.
+    // Note for C-01-007: production POST /lang redirects via 303 and reloads the page;
+    // the mockup keeps the selected preview state so reviewers can compare vi/en side by side.
+    (function () {
+      const messages = {
+        vi: {
+          "preview.login-empty": "Đăng nhập",
+          "preview.login-error": "Lỗi",
+          "preview.login-rate-limited": "Chờ",
+          "preview.home": "Trang chính",
+          "app.name": "Quản lý nhà trọ",
+          "lang.switch": "English",
+          "lang.switch_aria": "Chuyển sang tiếng Anh (English)",
+          "login.title": "Đăng nhập",
+          "login.phone_label": "Số điện thoại",
+          "login.phone_hint": "VD: 0912 345 678",
+          "login.password_label": "Mật khẩu",
+          "login.show_password": "Hiện mật khẩu",
+          "login.submit": "Đăng nhập",
+          "login.submit_retry": "Thử đăng nhập lại",
+          "login.footer_help": "Chủ trọ được giữ đăng nhập 30 ngày. Quên mật khẩu? Liên hệ người quản trị.",
+          "login.error_generic": "Số điện thoại hoặc mật khẩu không đúng. Vui lòng kiểm tra và thử lại.",
+          "login.error_rate_limited": "Quá nhiều lần nhập sai. Vui lòng đợi 15 phút rồi thử đăng nhập lại.",
+          "home.nav_title": "Trang chính",
+          "home.landlord_label": "Chủ trọ",
+          "home.empty_title": "Chưa có dữ liệu nào",
+          "home.empty_body": "Khi có phòng, bạn có thể ghi điện nước và theo dõi tiền phòng tại đây.",
+          "home.sign_out": "Đăng xuất"
+        },
+        en: {
+          "preview.login-empty": "Login",
+          "preview.login-error": "Error",
+          "preview.login-rate-limited": "Wait",
+          "preview.home": "Home",
+          "app.name": "Rent Rooms",
+          "lang.switch": "Tiếng Việt",
+          "lang.switch_aria": "Switch language to Vietnamese (Tiếng Việt)",
+          "login.title": "Sign in",
+          "login.phone_label": "Phone number",
+          "login.phone_hint": "e.g. 0912 345 678",
+          "login.password_label": "Password",
+          "login.show_password": "Show password",
+          "login.submit": "Sign in",
+          "login.submit_retry": "Try signing in again",
+          "login.footer_help": "Landlords stay signed in for 30 days. Forgot password? Ask your administrator.",
+          "login.error_generic": "Incorrect phone number or password. Please check and try again.",
+          "login.error_rate_limited": "Too many wrong attempts. Please wait 15 minutes and try signing in again.",
+          "home.nav_title": "Home",
+          "home.landlord_label": "Landlord",
+          "home.empty_title": "Nothing here yet",
+          "home.empty_body": "Once you have rooms, you can enter meter readings and track rent here.",
+          "home.sign_out": "Sign out"
+        }
+      };
+
+      const params = new URLSearchParams(window.location.search);
+      let state = params.get("state") || "login-empty";
+      let lang = params.get("lang") === "en" ? "en" : "vi";
+      if (params.get("shot") === "1") {
+        document.body.classList.remove("mockup-shell");
+        document.body.classList.add("shot-mode");
+      }
+
+      const loginScreen = document.querySelector('[data-screen="login"]');
+      const homeScreen = document.querySelector('[data-screen="home"]');
+      const loginForm = document.querySelector("[data-login-form]");
+      const loginSubmit = document.querySelector("[data-login-submit]");
+      const errorAlert = document.querySelector('[data-alert="error"]');
+      const waitAlert = document.querySelector('[data-alert="rate-limited"]');
+      const phoneInput = document.getElementById("phone");
+      const passwordInput = document.getElementById("password");
+      const showPasswordRow = document.querySelector("[data-show-password-row]");
+      const showPassword = document.getElementById("show-password");
+
+      // Progressive enhancement: only reveal the checkbox once JS binds its handler.
+      showPasswordRow.hidden = false;
+      showPassword.addEventListener("change", function () {
+        passwordInput.type = showPassword.checked ? "text" : "password";
+      });
+
+      function render(changeScreen = false) {
+        document.documentElement.lang = lang;
+        const otherLang = lang === "vi" ? "en" : "vi";
+        const dict = messages[lang];
+        const pageLabel = dict[state === "home" ? "home.nav_title" : "login.title"];
+        document.title = pageLabel + " · " + dict["app.name"];
+
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+
+        const isRateLimited = state === "login-rate-limited";
+        loginSubmit.textContent = dict[isRateLimited ? "login.submit_retry" : "login.submit"];
+        loginSubmit.classList.toggle("btn-primary", !isRateLimited);
+        loginSubmit.classList.toggle("btn-secondary", isRateLimited);
+
+        document.querySelectorAll("[data-lang-input]").forEach(function (input) {
+          input.value = otherLang;
+        });
+
+        document.querySelectorAll("[data-lang-btn]").forEach(function (btn) {
+          btn.setAttribute("aria-label", dict["lang.switch_aria"]);
+        });
+
+        document.querySelectorAll("[data-lang-switch-label]").forEach(function (el) {
+          el.setAttribute("lang", otherLang);
+        });
+
+        document.querySelectorAll("[data-pick-state]").forEach(function (btn) {
+          btn.setAttribute("aria-pressed", btn.dataset.pickState === state ? "true" : "false");
+        });
+        if (!changeScreen) return;
+
+        showPassword.checked = false;
+        passwordInput.type = "password";
+        passwordInput.value = "";
+        const isHome = state === "home";
+        loginScreen.hidden = isHome;
+        homeScreen.hidden = !isHome;
+
+        errorAlert.hidden = state !== "login-error";
+        waitAlert.hidden = state !== "login-rate-limited";
+
+        // Generic auth failures and rate-limit waits belong to the form-level alert,
+        // never color-only borders on individual fields.
+        phoneInput.removeAttribute("aria-invalid");
+        passwordInput.removeAttribute("aria-invalid");
+        phoneInput.setAttribute("aria-describedby", "phone-hint");
+        passwordInput.removeAttribute("aria-describedby");
+
+        if (state === "login-empty") {
+          phoneInput.value = "";
+          loginForm.removeAttribute("aria-describedby");
+        } else if (state === "login-error") {
+          phoneInput.value = "0912 345 678";
+          loginForm.setAttribute("aria-describedby", "login-error");
+        } else if (state === "login-rate-limited") {
+          phoneInput.value = "0912 345 678";
+          loginForm.setAttribute("aria-describedby", "login-wait");
+        }
+      }
+
+      document.querySelectorAll("[data-pick-state]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          state = btn.dataset.pickState;
+          render(true);
+        });
+      });
+
+      document.querySelectorAll("form").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+          e.preventDefault();
+          if (form.hasAttribute("data-lang-form")) {
+            lang = lang === "vi" ? "en" : "vi";
+            render();
+          }
+        });
+      });
+
+      render(true);
+    })();
+  </script>
+</body>
+</html>

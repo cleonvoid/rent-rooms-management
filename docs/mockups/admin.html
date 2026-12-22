@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản trị · Quản lý nhà trọ</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    /* Preview controls stay outside the application screens (same as login-home.html). */
+    .mockup-shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+    .mockup-shell .page { flex: 1 0 auto; min-height: auto; }
+    .mockup-bar {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 6px;
+      background: #171a19; color: #ffffff; font-size: 1rem;
+    }
+    .mockup-bar button {
+      border: 1px solid #a9b3bb; border-radius: 8px; background: #262a2e; color: inherit; font: inherit;
+      min-height: 44px; padding: 4px 10px; cursor: pointer;
+    }
+    .mockup-bar button[aria-pressed="true"] { background: #ffffff; color: #171a19; font-weight: 700; text-decoration: underline; }
+    .shot-mode .mockup-bar, [data-show-in][hidden] { display: none; }
+  </style>
+</head>
+<body class="mockup-shell">
+  <nav class="mockup-bar" aria-label="Mock-up">
+    <button type="button" data-pick-state="list">Danh sách</button>
+    <button type="button" data-pick-state="list-empty">Trống</button>
+    <button type="button" data-pick-state="create">Tạo mới</button>
+    <button type="button" data-pick-state="confirm-reset">Đặt lại MK</button>
+    <button type="button" data-pick-state="confirm-disable">Khóa</button>
+    <button type="button" data-pick-state="confirm-enable">Mở khóa</button>
+    <button type="button" data-pick-state="confirm-error">Sai MK</button>
+    <button type="button" data-pick-state="confirm-rate-limited">Chờ</button>
+    <button type="button" data-pick-state="result-password">Mật khẩu mới</button>
+    <button type="button" data-pick-state="result-created">Đã tạo</button>
+    <button type="button" data-pick-state="result-done">Xong</button>
+    <button type="button" data-pick-state="already-done">Đã làm rồi</button>
+  </nav>
+
+  <div class="page">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M8.5 13h7"></path><path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="admin.nav_title">Quản trị</span>
+        </div>
+        <form class="lang-form" method="post" action="/lang" data-lang-form>
+          <input type="hidden" name="back" value="/admin">
+          <input type="hidden" name="lang" value="en" data-lang-input>
+          <button class="lang-btn" type="submit" data-lang-btn aria-label="Chuyển sang tiếng Anh (English)">
+            <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle><path d="M2.5 12h19"></path><path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+            </svg>
+            <span data-i18n="lang.switch" data-lang-switch-label lang="en">English</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <div class="page-body">
+      <!-- ==================== LIST (GET /admin) ==================== -->
+      <main class="main home-main admin-main" data-show-in="list list-empty">
+        <div class="home-masthead">
+          <h1 class="home-title" data-i18n="admin.list_title">Tài khoản chủ trọ</h1>
+          <span class="home-role-pill admin-pill">Admin</span>
+        </div>
+
+        <div class="admin-create">
+          <a class="btn btn-primary" href="?state=create" data-i18n="admin.create">Tạo chủ trọ mới</a>
+        </div>
+
+        <ul class="admin-list" data-show-in="list">
+          <li class="admin-row">
+            <h2 class="admin-row-name">Nhà trọ Cô Ba</h2>
+            <dl class="admin-row-meta">
+              <div><dt data-i18n="admin.phone">SĐT</dt><dd>•••• ••• 678</dd></div>
+              <div><dt data-i18n="admin.code">Mã tài khoản</dt><dd>9C41E2</dd></div>
+            </dl>
+            <p class="status status-on">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="m8 12.5 2.8 2.8L16.5 9.5"></path></svg>
+              <span data-i18n="admin.status_on">Đang hoạt động</span>
+            </p>
+            <div class="row-actions">
+              <a class="btn btn-secondary" href="?state=confirm-reset"><span data-i18n="admin.action_reset">Đặt lại mật khẩu</span><span class="visually-hidden">: Nhà trọ Cô Ba</span></a>
+              <a class="btn btn-secondary" href="?state=confirm-disable"><span data-i18n="admin.action_disable">Khóa tài khoản</span><span class="visually-hidden">: Nhà trọ Cô Ba</span></a>
+            </div>
+          </li>
+          <li class="admin-row">
+            <h2 class="admin-row-name">Nhà trọ Cô Ba</h2>
+            <dl class="admin-row-meta">
+              <div><dt data-i18n="admin.phone">SĐT</dt><dd>•••• ••• 205</dd></div>
+              <div><dt data-i18n="admin.code">Mã tài khoản</dt><dd>07AB3F</dd></div>
+            </dl>
+            <p class="status status-off">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"></rect><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path></svg>
+              <span data-i18n="admin.status_off">Đã khóa</span>
+            </p>
+            <div class="row-actions">
+              <a class="btn btn-secondary" href="?state=confirm-reset"><span data-i18n="admin.action_reset">Đặt lại mật khẩu</span><span class="visually-hidden">: Nhà trọ Cô Ba</span></a>
+              <a class="btn btn-secondary" href="?state=confirm-enable"><span data-i18n="admin.action_enable">Mở khóa tài khoản</span><span class="visually-hidden">: Nhà trọ Cô Ba</span></a>
+            </div>
+          </li>
+          <li class="admin-row">
+            <h2 class="admin-row-name">Phòng trọ Hồng Phúc</h2>
+            <dl class="admin-row-meta">
+              <div><dt data-i18n="admin.phone">SĐT</dt><dd>•••• ••• 931</dd></div>
+              <div><dt data-i18n="admin.code">Mã tài khoản</dt><dd>D2E870</dd></div>
+            </dl>
+            <p class="status status-on">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="m8 12.5 2.8 2.8L16.5 9.5"></path></svg>
+              <span data-i18n="admin.status_on">Đang hoạt động</span>
+            </p>
+            <div class="row-actions">
+              <a class="btn btn-secondary" href="?state=confirm-reset"><span data-i18n="admin.action_reset">Đặt lại mật khẩu</span><span class="visually-hidden">: Phòng trọ Hồng Phúc</span></a>
+              <a class="btn btn-secondary" href="?state=confirm-disable"><span data-i18n="admin.action_disable">Khóa tài khoản</span><span class="visually-hidden">: Phòng trọ Hồng Phúc</span></a>
+            </div>
+          </li>
+        </ul>
+
+        <section class="home-card" aria-labelledby="empty-heading" data-show-in="list-empty">
+          <div class="home-icon-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"></circle><path d="M3 20a6 6 0 0 1 12 0"></path><path d="M18 8v6"></path><path d="M15 11h6"></path></svg>
+          </div>
+          <h2 id="empty-heading" class="home-card-title" data-i18n="admin.empty_title">Chưa có chủ trọ nào</h2>
+          <p class="home-card-body" data-i18n="admin.empty_body">Bấm “Tạo chủ trọ mới” để thêm tài khoản đầu tiên.</p>
+        </section>
+
+        <div class="action-footer">
+          <form method="post" action="/logout">
+            <button class="btn btn-secondary home-logout-btn" type="submit">
+              <svg class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="M16 17l5-5-5-5"></path><path d="M21 12H9"></path></svg>
+              <span data-i18n="home.sign_out">Đăng xuất</span>
+            </button>
+          </form>
+        </div>
+      </main>
+
+      <!-- ==================== CREATE (GET /admin/landlords/new) ==================== -->
+      <main class="main login-panel" data-show-in="create">
+        <div class="page-header">
+          <h1 class="page-title" data-i18n="admin.create_title">Tạo chủ trọ mới</h1>
+        </div>
+        <form class="stack-form" method="post" action="/admin/landlords" novalidate>
+          <input type="hidden" name="request_id" value="(fresh per form)">
+          <div class="field">
+            <label for="name" data-i18n="admin.name_label">Tên nhà trọ</label>
+            <input id="name" name="name" type="text" autocomplete="off">
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label for="phone" data-i18n="admin.phone_label">Số điện thoại của chủ trọ</label>
+              <span id="phone-hint" class="field-hint" data-i18n="login.phone_hint">VD: 0912 345 678</span>
+            </div>
+            <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="off" aria-describedby="phone-hint">
+          </div>
+          <hr class="field-group-rule">
+          <div class="field field-password">
+            <label for="admin-password-create" data-i18n="admin.password_confirm_label">Nhập mật khẩu quản trị để xác nhận</label>
+            <input id="admin-password-create" name="admin_password" type="password" autocomplete="current-password" data-password>
+            <label class="check-row" data-show-password-row hidden>
+              <input type="checkbox" data-show-password>
+              <span data-i18n="login.show_password">Hiện mật khẩu</span>
+            </label>
+          </div>
+          <div class="action-footer">
+            <button class="btn btn-primary" type="submit" data-i18n="admin.create_submit">Tạo tài khoản</button>
+            <a class="btn btn-secondary" href="?state=list" data-i18n="admin.back">Quay lại danh sách</a>
+          </div>
+        </form>
+      </main>
+
+      <!-- ==================== CONFIRM (GET /admin/landlords/{id}/{action}) ==================== -->
+      <main class="main login-panel" data-show-in="confirm-reset confirm-disable confirm-enable confirm-error confirm-rate-limited">
+        <div class="page-header">
+          <h1 class="page-title" data-show-in="confirm-reset confirm-error confirm-rate-limited" data-i18n="admin.reset_title">Đặt lại mật khẩu?</h1>
+          <h1 class="page-title" data-show-in="confirm-disable" data-i18n="admin.disable_title">Khóa tài khoản này?</h1>
+          <h1 class="page-title" data-show-in="confirm-enable" data-i18n="admin.enable_title">Mở khóa tài khoản này?</h1>
+        </div>
+
+        <div id="confirm-error" class="alert alert-error" role="alert" data-show-in="confirm-error">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><circle cx="12" cy="16.5" r="0.9" fill="currentColor" stroke="none"></circle></svg>
+          <p data-i18n="admin.error_password">Mật khẩu quản trị không đúng. Chưa có gì thay đổi. Vui lòng nhập lại.</p>
+        </div>
+        <div id="confirm-wait" class="alert alert-warn" role="alert" data-show-in="confirm-rate-limited">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7v5l3.5 2"></path></svg>
+          <p data-i18n="admin.error_rate_limited">Quá nhiều lần nhập sai. Chưa có gì thay đổi. Vui lòng đợi 15 phút rồi thử lại.</p>
+        </div>
+
+        <section class="summary-card" aria-label="Chủ trọ được chọn" data-i18n-aria="admin.selected" data-show-in="confirm-reset confirm-disable confirm-error confirm-rate-limited">
+          <h2 class="admin-row-name">Nhà trọ Cô Ba</h2>
+          <dl>
+            <div><dt data-i18n="admin.phone">SĐT</dt><dd>•••• ••• 678</dd></div>
+            <div><dt data-i18n="admin.code">Mã tài khoản</dt><dd>9C41E2</dd></div>
+          </dl>
+          <p class="status status-on">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="m8 12.5 2.8 2.8L16.5 9.5"></path></svg>
+            <span data-i18n="admin.status_on">Đang hoạt động</span>
+          </p>
+        </section>
+        <section class="summary-card" aria-label="Chủ trọ được chọn" data-i18n-aria="admin.selected" data-show-in="confirm-enable">
+          <h2 class="admin-row-name">Nhà trọ Cô Ba</h2>
+          <dl>
+            <div><dt data-i18n="admin.phone">SĐT</dt><dd>•••• ••• 205</dd></div>
+            <div><dt data-i18n="admin.code">Mã tài khoản</dt><dd>07AB3F</dd></div>
+          </dl>
+          <p class="status status-off">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"></rect><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path></svg>
+            <span data-i18n="admin.status_off">Đã khóa</span>
+          </p>
+        </section>
+
+        <ul class="what-happens" data-show-in="confirm-reset confirm-error confirm-rate-limited">
+          <li data-i18n="admin.reset_1">Mật khẩu cũ sẽ không dùng được nữa.</li>
+          <li data-i18n="admin.reset_2">Chủ trọ này bị đăng xuất trên mọi thiết bị.</li>
+          <li data-i18n="admin.reset_3">Mật khẩu mới hiện một lần, ngay sau khi bạn xác nhận.</li>
+          <li data-i18n="admin.reset_4">Trạng thái tài khoản giữ nguyên: nếu đang khóa thì vẫn khóa.</li>
+        </ul>
+        <ul class="what-happens" data-show-in="confirm-disable">
+          <li data-i18n="admin.disable_1">Chủ trọ này bị đăng xuất ngay trên mọi thiết bị.</li>
+          <li data-i18n="admin.disable_2">Không đăng nhập được cho đến khi bạn mở khóa.</li>
+          <li data-i18n="admin.disable_3">Dữ liệu của chủ trọ vẫn được giữ nguyên.</li>
+        </ul>
+        <ul class="what-happens" data-show-in="confirm-enable">
+          <li data-i18n="admin.enable_1">Chủ trọ này đăng nhập lại được bằng mật khẩu hiện tại.</li>
+          <li data-i18n="admin.enable_2">Phải đăng nhập lại trên từng thiết bị.</li>
+        </ul>
+
+        <form class="stack-form" method="post" action="/admin/landlords/…/reset-password" novalidate>
+          <input type="hidden" name="request_id" value="(fresh per form)">
+          <div class="field field-password" data-show-in="confirm-reset confirm-disable confirm-enable confirm-error">
+            <label for="admin-password" data-i18n="admin.password_confirm_label">Nhập mật khẩu quản trị để xác nhận</label>
+            <input id="admin-password" name="admin_password" type="password" autocomplete="current-password" data-password>
+            <label class="check-row" data-show-password-row hidden>
+              <input type="checkbox" data-show-password>
+              <span data-i18n="login.show_password">Hiện mật khẩu</span>
+            </label>
+          </div>
+          <div class="action-footer">
+            <button class="btn btn-primary" type="submit" data-show-in="confirm-reset confirm-error" data-i18n="admin.action_reset">Đặt lại mật khẩu</button>
+            <button class="btn btn-danger" type="submit" data-show-in="confirm-disable" data-i18n="admin.action_disable">Khóa tài khoản</button>
+            <button class="btn btn-primary" type="submit" data-show-in="confirm-enable" data-i18n="admin.action_enable">Mở khóa tài khoản</button>
+            <a class="btn btn-secondary" href="?state=list" data-show-in="confirm-reset confirm-disable confirm-enable confirm-error" data-i18n="admin.back">Quay lại danh sách</a>
+            <a class="btn btn-primary" href="?state=list" data-show-in="confirm-rate-limited" data-i18n="admin.back">Quay lại danh sách</a>
+          </div>
+        </form>
+      </main>
+
+      <!-- ==================== RESULT (200 after POST) ==================== -->
+      <main class="main login-panel" data-show-in="result-password result-created result-done already-done">
+        <div class="page-header">
+          <h1 class="page-title" data-show-in="result-password" data-i18n="admin.result_reset_title">Đã đặt lại mật khẩu</h1>
+          <h1 class="page-title" data-show-in="result-created" data-i18n="admin.result_created_title">Đã tạo tài khoản</h1>
+          <h1 class="page-title" data-show-in="result-done" data-i18n="admin.result_disable_title">Đã khóa tài khoản</h1>
+          <h1 class="page-title" data-show-in="already-done" data-i18n="admin.already_title">Đã làm xong rồi</h1>
+        </div>
+
+        <div class="alert alert-ok" role="status" data-show-in="result-password result-created result-done">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="m8 12.5 2.8 2.8L16.5 9.5"></path></svg>
+          <p data-show-in="result-password" data-i18n="admin.result_reset_body">Mật khẩu cũ không còn dùng được. Chủ trọ này đã bị đăng xuất.</p>
+          <p data-show-in="result-created" data-i18n="admin.result_created_body">Chủ trọ đăng nhập bằng số điện thoại bạn vừa nhập và mật khẩu dưới đây.</p>
+          <p data-show-in="result-done" data-i18n="admin.result_disable_body">Chủ trọ này đã bị đăng xuất và không đăng nhập được cho đến khi bạn mở khóa.</p>
+        </div>
+        <div class="alert alert-warn" role="status" data-show-in="already-done">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 11v5.5"></path><circle cx="12" cy="7.5" r="0.9" fill="currentColor" stroke="none"></circle></svg>
+          <p data-i18n="admin.already_body">Việc này đã xong từ trước, không có gì thay đổi thêm. Mật khẩu không hiện lại. Nếu chưa kịp ghi, hãy đặt lại mật khẩu.</p>
+        </div>
+
+        <section class="summary-card" data-show-in="result-password result-created result-done">
+          <h2 class="admin-row-name">Nhà trọ Cô Ba</h2>
+          <dl>
+            <div><dt data-i18n="admin.phone">SĐT</dt><dd>•••• ••• 678</dd></div>
+            <div><dt data-i18n="admin.code">Mã tài khoản</dt><dd>9C41E2</dd></div>
+          </dl>
+        </section>
+
+        <section class="password-reveal" aria-labelledby="pw-label" data-show-in="result-password result-created">
+          <p id="pw-label" class="password-reveal-label" data-i18n="admin.new_password">Mật khẩu mới</p>
+          <p class="password-words" aria-label="canh-dong-lua-chin-48">
+            <span>canh</span><span class="sep" aria-hidden="true">-</span><span>dong</span><span class="sep" aria-hidden="true">-</span><span>lua</span><span class="sep" aria-hidden="true">-</span><span>chin</span><span class="sep" aria-hidden="true">-</span><span>48</span>
+          </p>
+          <p class="password-type-hint" data-i18n="admin.password_type_hint">Gõ đúng như trên: chữ không dấu, có dấu gạch ngang.</p>
+          <p class="password-note" data-i18n="admin.password_note">Mật khẩu chỉ hiện một lần này. Hãy đọc hoặc đưa riêng cho chủ trọ, không gửi vào nhóm chat. Nếu lỡ mất, hãy đặt lại lần nữa.</p>
+        </section>
+
+        <div class="action-footer">
+          <a class="btn btn-primary" href="?state=list" data-i18n="admin.back_to_list">Về danh sách</a>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    // Mock-up only: state picker, language preview and show-password. Production Admin pages are plain forms
+    // with no JavaScript beyond show-password (SPEC-01 §3). ?shot=1&state=<state>&lang=<vi|en>&text=200 for screenshots.
+    (function () {
+      const messages = {
+        vi: {
+          "app.name": "Quản lý nhà trọ", "lang.switch": "English", "lang.switch_aria": "Chuyển sang tiếng Anh (English)",
+          "login.phone_hint": "VD: 0912 345 678", "login.show_password": "Hiện mật khẩu", "home.sign_out": "Đăng xuất",
+          "admin.nav_title": "Quản trị", "admin.list_title": "Tài khoản chủ trọ",
+          "admin.phone": "SĐT", "admin.code": "Mã tài khoản", "admin.status_on": "Đang hoạt động", "admin.status_off": "Đã khóa",
+          "admin.action_reset": "Đặt lại mật khẩu", "admin.action_disable": "Khóa tài khoản", "admin.action_enable": "Mở khóa tài khoản",
+          "admin.empty_title": "Chưa có chủ trọ nào", "admin.empty_body": "Bấm “Tạo chủ trọ mới” để thêm tài khoản đầu tiên.",
+          "admin.create": "Tạo chủ trọ mới", "admin.create_title": "Tạo chủ trọ mới",
+          "admin.name_label": "Tên nhà trọ", "admin.phone_label": "Số điện thoại của chủ trọ",
+          "admin.create_submit": "Tạo tài khoản", "admin.back": "Quay lại danh sách",
+          "admin.reset_title": "Đặt lại mật khẩu?", "admin.disable_title": "Khóa tài khoản này?", "admin.enable_title": "Mở khóa tài khoản này?",
+          "admin.error_password": "Mật khẩu quản trị không đúng. Chưa có gì thay đổi. Vui lòng nhập lại.",
+          "admin.error_rate_limited": "Quá nhiều lần nhập sai. Chưa có gì thay đổi. Vui lòng đợi 15 phút rồi thử lại.",
+          "admin.selected": "Chủ trọ được chọn",
+          "admin.reset_1": "Mật khẩu cũ sẽ không dùng được nữa.", "admin.reset_2": "Chủ trọ này bị đăng xuất trên mọi thiết bị.",
+          "admin.reset_3": "Mật khẩu mới hiện một lần, ngay sau khi bạn xác nhận.",
+          "admin.reset_4": "Trạng thái tài khoản giữ nguyên: nếu đang khóa thì vẫn khóa.",
+          "admin.disable_1": "Chủ trọ này bị đăng xuất ngay trên mọi thiết bị.", "admin.disable_2": "Không đăng nhập được cho đến khi bạn mở khóa.",
+          "admin.disable_3": "Dữ liệu của chủ trọ vẫn được giữ nguyên.",
+          "admin.enable_1": "Chủ trọ này đăng nhập lại được bằng mật khẩu hiện tại.", "admin.enable_2": "Phải đăng nhập lại trên từng thiết bị.",
+          "admin.password_confirm_label": "Nhập mật khẩu quản trị để xác nhận",
+          "admin.result_reset_title": "Đã đặt lại mật khẩu", "admin.result_disable_title": "Đã khóa tài khoản",
+          "admin.already_title": "Đã làm xong rồi",
+          "admin.result_reset_body": "Mật khẩu cũ không còn dùng được. Chủ trọ này đã bị đăng xuất.",
+          "admin.result_disable_body": "Chủ trọ này đã bị đăng xuất và không đăng nhập được cho đến khi bạn mở khóa.",
+          "admin.already_body": "Việc này đã xong từ trước, không có gì thay đổi thêm. Mật khẩu không hiện lại. Nếu chưa kịp ghi, hãy đặt lại mật khẩu.",
+          "admin.new_password": "Mật khẩu mới", "admin.password_type_hint": "Gõ đúng như trên: chữ không dấu, có dấu gạch ngang.",
+          "admin.result_created_title": "Đã tạo tài khoản", "admin.result_created_body": "Chủ trọ đăng nhập bằng số điện thoại bạn vừa nhập và mật khẩu dưới đây.",
+          "admin.password_note": "Mật khẩu chỉ hiện một lần này. Hãy đọc hoặc đưa riêng cho chủ trọ, không gửi vào nhóm chat. Nếu lỡ mất, hãy đặt lại lần nữa.",
+          "admin.back_to_list": "Về danh sách"
+        },
+        en: {
+          "app.name": "Rent Rooms", "lang.switch": "Tiếng Việt", "lang.switch_aria": "Switch language to Vietnamese (Tiếng Việt)",
+          "login.phone_hint": "e.g. 0912 345 678", "login.show_password": "Show password", "home.sign_out": "Sign out",
+          "admin.nav_title": "Admin", "admin.list_title": "Landlord accounts",
+          "admin.phone": "Phone", "admin.code": "Account code", "admin.status_on": "Active", "admin.status_off": "Disabled",
+          "admin.action_reset": "Reset password", "admin.action_disable": "Disable account", "admin.action_enable": "Re-enable account",
+          "admin.empty_title": "No landlords yet", "admin.empty_body": "Tap “Create landlord” to add the first account.",
+          "admin.create": "Create landlord", "admin.create_title": "Create landlord",
+          "admin.name_label": "Property name", "admin.phone_label": "Landlord's phone number",
+          "admin.create_submit": "Create account", "admin.back": "Back to the list",
+          "admin.reset_title": "Reset the password?", "admin.disable_title": "Disable this account?", "admin.enable_title": "Re-enable this account?",
+          "admin.error_password": "Wrong Admin password. Nothing has changed. Please enter it again.",
+          "admin.error_rate_limited": "Too many wrong attempts. Nothing has changed. Please wait 15 minutes and try again.",
+          "admin.selected": "Selected landlord",
+          "admin.reset_1": "The old password stops working.", "admin.reset_2": "This landlord is signed out on every device.",
+          "admin.reset_3": "The new password is shown once, right after you confirm.",
+          "admin.reset_4": "The account status stays as it is: a disabled account stays disabled.",
+          "admin.disable_1": "This landlord is signed out on every device at once.", "admin.disable_2": "They can't sign in until you re-enable the account.",
+          "admin.disable_3": "The landlord's data stays as it is.",
+          "admin.enable_1": "This landlord can sign in again with their current password.", "admin.enable_2": "They need to sign in again on each device.",
+          "admin.password_confirm_label": "Enter your Admin password to confirm",
+          "admin.result_reset_title": "Password reset", "admin.result_disable_title": "Account disabled",
+          "admin.already_title": "Already done",
+          "admin.result_reset_body": "The old password no longer works. This landlord has been signed out.",
+          "admin.result_disable_body": "This landlord has been signed out and can't sign in until you re-enable the account.",
+          "admin.already_body": "This request was already carried out, so nothing else changed. The password isn't shown again. If you didn't write it down, reset the password again.",
+          "admin.new_password": "New password", "admin.password_type_hint": "Type it exactly as shown: no accents, with the dashes.",
+          "admin.result_created_title": "Account created", "admin.result_created_body": "The landlord signs in with the phone number you entered and the password below.",
+          "admin.password_note": "This password is shown only this once. Read it out or give it to the landlord privately, not in a group chat. If it gets lost, reset it again.",
+          "admin.back_to_list": "Back to the list"
+        }
+      };
+
+      const params = new URLSearchParams(window.location.search);
+      let state = params.get("state") || "list";
+      let lang = params.get("lang") === "en" ? "en" : "vi";
+      if (params.get("shot") === "1") {
+        document.body.classList.remove("mockup-shell");
+        document.body.classList.add("shot-mode");
+      }
+      if (params.get("text") === "200") document.documentElement.style.fontSize = "200%";
+
+      // Show-password appears only once its script runs (same as Login).
+      document.querySelectorAll("[data-show-password-row]").forEach(function (row) {
+        row.hidden = false;
+        const box = row.querySelector("[data-show-password]");
+        const input = row.parentElement.querySelector("[data-password]");
+        box.addEventListener("change", function () { input.type = box.checked ? "text" : "password"; });
+      });
+
+      function render() {
+        const dict = messages[lang];
+        document.documentElement.lang = lang;
+        document.title = dict["admin.nav_title"] + " · " + dict["app.name"];
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.querySelectorAll("[data-i18n-aria]").forEach(function (el) {
+          el.setAttribute("aria-label", dict[el.getAttribute("data-i18n-aria")]);
+        });
+        document.querySelectorAll("[data-show-in]").forEach(function (el) {
+          el.hidden = !el.getAttribute("data-show-in").split(" ").includes(state);
+        });
+        const other = lang === "vi" ? "en" : "vi";
+        document.querySelectorAll("[data-lang-input]").forEach(function (i) { i.value = other; });
+        document.querySelectorAll("[data-lang-btn]").forEach(function (b) { b.setAttribute("aria-label", dict["lang.switch_aria"]); });
+        document.querySelectorAll("[data-lang-switch-label]").forEach(function (el) { el.setAttribute("lang", other); });
+        document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+          b.setAttribute("aria-pressed", b.dataset.pickState === state ? "true" : "false");
+        });
+        const err = state === "confirm-error" ? "confirm-error" : state === "confirm-rate-limited" ? "confirm-wait" : null;
+        const pw = document.getElementById("admin-password");
+        if (err) pw.setAttribute("aria-describedby", err); else pw.removeAttribute("aria-describedby");
+      }
+
+      document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+        b.addEventListener("click", function () { state = b.dataset.pickState; render(); });
+      });
+      document.querySelectorAll("a[href^='?state=']").forEach(function (a) {
+        a.addEventListener("click", function (e) { e.preventDefault(); state = new URLSearchParams(a.getAttribute("href")).get("state"); render(); });
+      });
+      document.querySelectorAll("form").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+          e.preventDefault(); // the preview never sends credentials
+          if (form.hasAttribute("data-lang-form")) { lang = lang === "vi" ? "en" : "vi"; render(); }
+        });
+      });
+      render();
+      // ?check=1: report sideways scroll and clipped text for the screenshot run.
+      if (params.get("check") === "1") {
+        const de = document.documentElement;
+        const clipped = Array.from(document.querySelectorAll("main:not([hidden]) *")).filter(function (el) {
+          return el.offsetParent && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible";
+        }).length;
+        const main = document.querySelector("main:not([hidden]) .action-footer");
+        const r = main ? main.getBoundingClientRect() : { bottom: 0 };
+        document.body.setAttribute("data-check", "sideways=" + (de.scrollWidth > de.clientWidth) + " clipped=" + clipped +
+          " actionBottom=" + Math.round(r.bottom + window.scrollY) + " page=" + de.scrollHeight);
+      }
+    })();
+  </script>
+</body>
+</html>

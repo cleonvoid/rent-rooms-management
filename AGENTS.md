@@ -17,7 +17,8 @@ Status: planning. There is no application code yet.
 3. Only what your card needs: `docs/domain.md` (terms, billing rules) · `docs/database.md` (tables, isolation) · `docs/ux.md` (screens) ·
    `docs/open-questions.md` (undecided: never guess these).
 
-`docs/RENT_ROOM_KICKOFF.md` is the original brief, kept for history. Where it differs from the docs above, the docs win.
+`docs/RENT_ROOM_KICKOFF.md` is the original brief, kept for history. `PRODUCT.md` and `DESIGN.md` are summaries for the design tool.
+Where any of these differ from the docs above, the docs win.
 
 ## Stack
 
@@ -56,6 +57,7 @@ None yet. The first BUILD adds the real ones here.
   hard-coded, and a test fails when a text is missing in either language.
 - Code, comments and project docs are in English.
 - Look up current official docs before writing an install command, configuration or API call.
+- Never commit app screenshots (keep local captures ignored in `.gitignore`; HTML/CSS mock-ups stay tracked).
 
 ## Never without the owner's OK
 
