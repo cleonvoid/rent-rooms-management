@@ -1,0 +1,164 @@
+# Database design
+
+Status: Draft, 2026-12-22. Each feature's SPEC settles its columns. Migrations come with its BUILD.
+
+Use PostgreSQL 19.0 in development, tests and deployment. The [official Docker image](https://hub.docker.com/_/postgres)
+is `postgres:19.0-alpine3.25`.
+
+## 1. Isolation: row-level security plus composite foreign keys
+
+**Recommended: both, because each covers a gap in the other.**
+
+| | Stops | Doesn't stop |
+|---|---|---|
+| Row-level security (RLS) | A query that forgets `WHERE landlord_id = …` from reading or changing another landlord's rows | A row of landlord A pointing at a room of landlord B: PostgreSQL's foreign key checks bypass RLS |
+| Composite foreign keys | Rows linking across landlords | Reading another landlord's rows |
+
+How it works:
+
+- Two database roles. `owner` runs migrations and the account command. `app` runs the web server: it owns no tables and can't bypass RLS.
+- Each request runs in a transaction that first sets `app.landlord_id` for that transaction only, taken from the session and never from the
+  URL or a form.
+- Every landlord-owned table has RLS enabled and forced, with one policy for reading and writing:
+  `landlord_id = nullif(current_setting('app.landlord_id', true), '')::uuid`. Not set → no rows.
+  The `nullif` matters: on a reused connection the setting can come back as an empty string, which isn't a valid uuid.
+- Every landlord-owned table has `UNIQUE (landlord_id, id)`, and every link between them is `(landlord_id, x_id) → x (landlord_id, id)`.
+
+Three deliberate exceptions, each with its own test:
+
+1. **Login tables** (`users`, `memberships`, `sessions`, `login_attempts`) are read before the landlord is known.
+2. **Reference tables** (`tariffs`, `tariff_tiers`, `vat_rates`) are shared. `app` can only read them.
+3. **The public bill page** has no login. One database function takes the link's token and returns only that page's fields.
+
+Test for every route: log in as landlord A, use landlord B's ids, expect 404 and no change in B's data. A second test lists all tables with a
+`landlord_id` and checks for a forced policy outside the named login exceptions. Test those exceptions separately.
+
+## 2. Conventions
+
+- Ids: `uuid` from `uuidv7()`. Money: `bigint` VND. Moments: `timestamptz`. Business days: `date` in `Asia/Ho_Chi_Minh`.
+- `period` is the first day of the billed month.
+- Date ranges include the start and exclude the end. No overlap is enforced with `EXCLUDE USING gist` (`btree_gist` extension).
+
+## 3. Tables
+
+"L" = landlord-owned: has `landlord_id`, RLS and composite foreign keys.
+
+### Accounts (roadmap row 1)
+
+| Table | Main columns | Keys and constraints |
+|---|---|---|
+| `landlords` | name | |
+| `users` | phone, password_hash, language `vi`/`en`, disabled_at | unique normalized phone number (Q-10) |
+| `memberships` | user_id, landlord_id, role | primary key (user_id, landlord_id); role can only be `owner` |
+| `sessions` | token_hash, user_id, landlord_id, expires_at | only the hash is stored; links to `memberships` |
+| `login_attempts` | phone_key, address_key, at | short-lived rate limits by phone and by address |
+| `activity_log` L | at, user_id, action, entity, entity_id, before, after | `app` can only insert and read |
+
+The app owner creates accounts and resets passwords with a command. Keep the login phone number in `users`. For rate limiting,
+the proposed design uses separate keyed digests of the normalized phone number and client address. Count attempts for unknown numbers too.
+Test that failed attempts and password resets leave no raw phone number or password in the attempt table, activity log or server logs.
+
+### Buildings and prices (rows 2 and 3)
+
+| Table | Main columns | Keys and constraints |
+|---|---|---|
+| `tariffs` | decision, valid dates | no overlap |
+| `tariff_tiers` | tariff_id, tier, upper_kwh (empty for the last), price | primary key (tariff_id, tier) |
+| `vat_rates` | rate in basis points (800 = 8%), valid dates, source, confirmed_on | no overlap; `confirmed_on` required |
+| `buildings` L | name, address, bank details for VietQR | |
+| `rooms` L | building_id, name, list_rent, under_maintenance | unique name per building |
+| `charge_rules` L | building_id, room_id (empty = whole building), code, name, method, price, valid dates | price ≥ 0, two overlap checks below |
+
+Use two [partial exclusion constraints](https://www.postgresql.org/docs/19/sql-createtable.html)
+on the effective dates. A single equality check on a nullable room would let two building defaults overlap.
+
+- For `room_id IS NULL`, compare landlord, building and fee code.
+- For `room_id IS NOT NULL`, compare landlord, building, room and fee code. The room must belong to that building.
+- Test both conflicts, adjacent dates and a room override that runs alongside the building default.
+
+A room's status isn't stored. "Occupied" means it has an active contract, so the two can never disagree.
+
+### Tenants and contracts (row 4)
+
+| Table | Main columns | Keys and constraints |
+|---|---|---|
+| `rental_setup` L | first_period, existing_deposit_mode | unique landlord_id, mode is app or notebook |
+| `tenants` L | full_name, phone, id_number_encrypted | |
+| `contracts` L | room_id, start_date, planned_end_date, moved_out_on, existing_at_setup | **no overlap per room** on start_date → moved_out_on |
+| `contract_occupants` L | contract_id, tenant_id, valid dates, is_representative | one representative at a time |
+| `contract_terms` L | contract_id, rent, vehicle_count, valid dates | no overlap per contract |
+| `deposit_entries` L | contract_id, type (opening, received, applied, refunded), amount, date, note, request_id | insert only, amount > 0, unique (landlord_id, request_id) |
+
+- The overlap rule uses the real move-out date, not the planned end: many tenants stay on after a lease ends without a new contract.
+- Keep dated evidence for the [EVN comparison](domain.md#evn-comparison-rules-q-1) with the contract terms. Record renter
+  category, lease duration, direct supplier contract status, declaration status and confirmed quota or headcount.
+  An unknown declaration is distinct from a confirmed inability to declare all users.
+- Existing contracts keep their original dates. Create no opening bill, adjustment or payment for prior debt or credit (Q-15).
+- Apply the account choice to all existing contracts (Q-16). In app mode require an explicit amount before completing setup.
+  A positive amount creates a single opening entry, unique per contract. A confirmed zero needs no money entry.
+  In notebook mode there is no opening entry and settlement flags a manual check. Test both modes, retries and new deposits.
+- ID numbers use AES-256-GCM from the Go standard library. The key comes from the environment and is **never stored with the database
+  backup**. If the key is lost, the ID numbers are lost, so it needs its own safe copy.
+- For every deposit change, [lock the contract row](https://www.postgresql.org/docs/19/explicit-locking.html#LOCKING-ROWS)
+  before reading the entries. Recheck the amount held in the same transaction. Reject an application or refund above that amount.
+  An application and its one linked payment must belong to the same contract and commit with the log entries, or all roll back.
+  Test two concurrent requests that could each succeed alone but together would overdraw the deposit.
+
+### Readings (starting values in row 4, monthly readings in row 5)
+
+| Table | Main columns | Keys and constraints |
+|---|---|---|
+| `meters` L | room_id, kind (electricity, water), installed_on, start_value, removed_on, final_value | one active meter per room and kind |
+| `readings` L | room_id, contract_id, meter_id, type (start, monthly, final), period, value, read_on, accepted_warning, version | one monthly reading per contract, meter and period, value ≥ 0 |
+| `evn_invoices` L | building_id, period, kwh, amount | one per building and period |
+
+- Row 4 records the last billed readings for existing rentals and move-in readings for new ones. Row 5 uses these for the first month.
+- Reference both `contracts` and `meters` through unique keys on `(landlord_id, room_id, id)`. Test that a meter in another room
+  fails even when the landlord owns both rooms.
+- For a first save, insert only if absent. For edits, check the expected version and advance it in the same write.
+  A stale request returns the current value and version without changing either. A live bill locks its readings against edits.
+  Test the first-save race, a lost response and the out-of-order example in [the readings flow](ux.md#4-weak-signal-on-the-readings-screen).
+
+### Bills (rows 6 and 9)
+
+| Table | Main columns | Keys and constraints |
+|---|---|---|
+| `bills` L | contract_id, type, period, total, snapshot (JSON), issued_at, voided_at, void_reason, replaces_bill_id | **unique (contract_id, period, type) where not voided** |
+| `bill_lines` L | bill_id, position, code, label, quantity, unit_price, before_vat, vat rate, amount | |
+| `adjustments` L | contract_id, bill_id, signed amount, reason, request_id | insert only, reason required, unique (landlord_id, request_id) |
+| `bill_links` L | bill_id, token (32 random bytes), revoked_at | unique token |
+
+- A trigger rejects any change to an issued bill or its lines, except setting the void columns once.
+- For mixed cases retain the invoice, covered charges, decision basis, reviewer and time. A review applies only to the
+  charges it identifies. Preserve the applicable comparison and review in the bill snapshot.
+- Serialize the cap check for a shared invoice. Recompute the covered total including already issued live charges and
+  the new charges inside the issuing transaction. Test concurrent batches, retries and a void followed by reissue.
+  Whether to issue without an invoice remains open (Q-17).
+- A settlement is unique per contract, whatever its period.
+- The link token is stored readable so she can copy the same link again. Anyone who can read the table can already read the bills.
+
+### Payments (row 7)
+
+| Table | Main columns | Keys and constraints |
+|---|---|---|
+| `payments` L | contract_id, amount, method (cash, transfer, deposit), received_on, note, reverses_id, deposit_entry_id, request_id | insert only, unique (landlord_id, request_id), unique deposit_entry_id, a payment is reversed at most once |
+
+- Payments, adjustments and deposit entries each keep one required `request_id` per action across retries.
+  An identical retry returns the original result, even if the deposit has since been exhausted. Reject a reused key with different
+  details. Test simultaneous submissions and a retry after a lost response. Neither may duplicate a money change or its log entry.
+- Which bill a payment settles is calculated, oldest first. Nothing is stored that could disagree with the balance.
+
+## 4. Checks at a glance
+
+| Rule | Enforced by |
+|---|---|
+| Landlord A can't see or change B's data | RLS + composite foreign keys |
+| No two active contracts in one room | Exclusion constraint |
+| No second bill from a double tap | Partial unique index |
+| Issued bills don't change | Trigger |
+| At most one default and one room override per fee on a given day | Separate building and room exclusion constraints |
+| A reading uses its contract's room | Composite foreign keys to contract and meter including room_id |
+| A late save can't replace a newer reading | Conditional insert or version-checked update |
+| Deposits can't be overdrawn | Contract row lock and balance check in one transaction |
+| Retrying a payment, adjustment or deposit entry can't duplicate it | Unique landlord and request pair on each table |
+| Log, payments, adjustments and deposits only grow | `app` has no UPDATE or DELETE permission on them |

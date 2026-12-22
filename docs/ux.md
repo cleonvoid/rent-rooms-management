@@ -1,0 +1,97 @@
+# UX: screens and the monthly flow
+
+Status: Draft, 2026-12-22. No picture or sample exists yet. Before the first visible feature is built, the owner approves a mock-up of its
+screens.
+
+## 1. Rules
+
+- Designed for a 360 px phone, one hand, an older user. Body text at least 18 px, tap targets at least 48 px, strong contrast.
+- Vietnamese by default, English as a second language. The user's choice is remembered.
+- Both languages show money as `3.000.000 đ` and dates as `22/12/2026`.
+- One main action per screen, at the bottom, within thumb reach. No charts.
+- State is never shown by colour alone: always an icon or a word as well.
+- Error messages say what happened and what to do next.
+
+## 2. Screens
+
+| Screen | What she does there | Row |
+|---|---|---|
+| Login (Đăng nhập) | Signs in with her phone number and password and stays signed in on her phone | 1 |
+| Home (Trang chính) | Sees this month: rooms missing readings, bills to issue, who still owes | 1, then filled by 5-7 |
+| Buildings and rooms (Nhà trọ, Phòng) | Adds rooms, sees which are vacant | 3 |
+| Prices (Cách tính tiền) | Sets fees for the building, or for one room | 3 |
+| Room (Chi tiết phòng) | Sees the tenant, deal, balance, bills and payments | 4, 6, 7 |
+| New contract (Cho thuê phòng) | Enters tenants, rent, deposit and starting readings for a new or existing rental | 4 |
+| **Monthly readings (Ghi điện nước)** | **Types two numbers per room** | 5 |
+| Check and issue (Chốt phiếu) | Reviews all bills, fixes problems, issues them | 6 |
+| Bill (Phiếu tiền phòng) | Adjusts, voids, shares | 6, 9 |
+| Who owes (Còn nợ) | Sees who owes what, records a payment | 7 |
+| Public bill page | The tenant sees the bill and pays with VietQR. No login | 9 |
+| Move-out (Trả phòng) | Final readings, settlement, deposit refund | 10 |
+| Export (Xuất dữ liệu) | Downloads CSV for a period | 11 |
+
+### First setup
+
+Choose the first app period and explain that earlier debt and credit stay in the notebook. For each existing rental,
+show the last billed readings as the starting point. A new tenant starts from their move-in readings.
+
+Ask once for the whole landlord account how to handle deposits already held. If she chooses the app, ask for the amount
+still held for each existing contract, including zero. If she chooses paper, skip those fields and flag the manual deposit
+check at move-out. Never display a notebook deposit as a known zero or include it in an automatic refund.
+Both options allow new deposits in the app.
+
+### Try the readings screen early
+
+Before building the readings screen, try a clickable mock-up on her phone with invented rooms and messages. Ask her to switch
+between Zalo and the list, enter rooms out of order, correct a number and resume after closing the page. Watch where she pauses
+or loses her place. Time the same set on paper and on the phone. Record both times, mistakes and missed rooms for row 5.
+Repeat the comparison with the working screen before the pilot.
+
+## 3. The monthly flow
+
+1. **Renters send their numbers**, over several days and in any order. She usually types while reading messages, not in the hallway.
+2. **Monthly readings.** One list of all rooms: name, previous reading, two number fields.
+   - Rooms still missing come first. A room she has finished moves out of the way only when she leaves the screen, never while she types.
+   - "Next" on the keyboard goes from electricity to water, then to the next room.
+   - Leaving a field saves it. Each row shows: saving, saved, or not saved yet.
+   - She can stop and continue days later.
+3. **Warnings appear on the row.** Lower than last month: must be fixed, or recorded as a new meter. Unusually high: check it or accept it.
+4. **EVN invoice.** She enters the building's total kWh and amount when it arrives. Until then show "not checked".
+   The owner will check her routine before deciding whether she can issue while waiting (Q-17).
+5. **Check and issue.** List rooms with their totals, problems first. One button issues all ready bills.
+   - Show what is missing when the electricity rule is unconfirmed. Hold that bill until the rule is known.
+   - Show a flat charge above its confirmed comparison alongside the comparison amount. Record her acknowledgement.
+   - For an invoice excess, show the total, invoice and difference. Block a confirmed excess. In a mixed building, hold
+     affected bills until coverage is documented and the covered charges pass a fresh check. Acknowledging a warning
+     cannot clear either condition. List the reason next to every bill skipped.
+6. **Share.** Each bill has a share button for Zalo. The page also works as a screenshot.
+7. **Collect.** From "Who owes", one tap opens a payment with the full amount already filled in.
+
+## 4. Weak signal on the readings screen
+
+HTMX has no built-in retry that we found, and it shows server errors inside the page by default. So this screen needs a small script:
+
+- Keep the latest edit for each account, contract, meter and period on the phone, even if she closes the page.
+- Retry only the latest pending edit when the signal returns. Show "not saved yet" (chưa lưu) until the server confirms that edit.
+  A response to an earlier save must never clear a newer edit or mark it saved.
+- If another edit changed the saved version, keep her input and show both values for review. If they already match, the save is
+  complete. If a bill has locked the reading, explain why it can no longer be saved and stop retrying.
+- A server error never replaces the field. The number stays, with a message beside it.
+- Saved numbers are removed from the phone. Logging out clears them, with a warning if any are unsaved.
+
+**Check with a delayed save.** She types `1250`, corrects it to `1280` and the server saves `1280` first.
+Deliver the old request and response last. The field, the saved value and the value after reopening must all be `1280`.
+Also try losing the response after the server saved the correction. Full offline use is outside v1.
+
+## 5. Public bill page
+
+- Shows room, period, charges, previous balance, total to pay, bank details and the VietQR code. Never a phone or ID number.
+- Vietnamese with a switch to English. Hidden from search engines.
+- A revoked or wrong link shows the same "not available" page.
+- The QR code is made on our server.
+
+## 6. How we know it beats the notebook
+
+- She enters all rooms' readings faster than on paper. Time both with her once.
+- "Who still owes" is one tap from home.
+- Compare two months from the first app billing period. Exclude old notebook balances from both sides and explain every difference.

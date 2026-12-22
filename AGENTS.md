@@ -1,0 +1,62 @@
+# AGENTS.md
+
+Rules for every AI agent in this repo. `CLAUDE.md` and `GEMINI.md` only import this file: change rules here, nowhere else.
+
+## What this is
+
+A mobile-first web app for Vietnamese landlords who rent out rooms (quản lý nhà trọ). It replaces a paper notebook: monthly electricity and
+water readings, bills, and who still owes money. First user: the owner's aunt in Ho Chi Minh City, then other landlords nearby.
+**Design the data for many landlords, each with their own charging policy. Build the screens for her.**
+
+Status: planning. There is no application code yet.
+
+## Read first
+
+1. `docs/WORKFLOW.md`: how work is done, where to stop, and how agents hand over. Always follow it.
+2. `docs/roadmap/`: the Active roadmap (none Active → the latest Draft). Then the Status line of the latest INTENT, SPEC and PLAN.
+3. Only what your card needs: `docs/domain.md` (terms, billing rules) · `docs/database.md` (tables, isolation) · `docs/ux.md` (screens) ·
+   `docs/open-questions.md` (undecided: never guess these).
+
+`docs/RENT_ROOM_KICKOFF.md` is the original brief, kept for history. Where it differs from the docs above, the docs win.
+
+## Stack
+
+- Go 1.27.5: `net/http`, `html/template`, `embed`, `log/slog`. Standard library first.
+- HTMX 4.0.2, one vendored file. Hand-written CSS and small plain JS files. No Node, no SPA framework, no CDN.
+- PostgreSQL 19.0 (`postgres:19.0-alpine3.25`) through pgx/v5 (native interface, `pgxpool`), raw SQL, no ORM.
+  Use the same image for development, tests and deployment. Migrations use goose and SQL files.
+- Docker Compose, Caddy, a VPS in Singapore, nightly `pg_dump` to Cloudflare R2.
+- Approved dependencies: pgx/v5, goose/v3, `golang.org/x/crypto`, one QR code library (chosen in its SPEC).
+  Any other needs a one-line reason and the owner's OK.
+
+HTMX 4 is not HTMX 2, so don't write it from memory (docs: https://four.htmx.org):
+- 4xx and 5xx responses are swapped into the page by default. An error must never replace a field the user typed in.
+- Attributes are not inherited unless marked, for example `hx-target:inherited`.
+- Events are named `htmx:after:swap`, not `htmx:afterSwap`. Requests time out after 60 seconds.
+
+## Commands
+
+None yet. The first BUILD adds the real ones here.
+
+## Hard rules
+
+- **Money** is whole VND in `BIGINT` / `int64`. Never floats. Round half up, once per bill line, after VAT.
+- **Issued bills never change.** Correct with an adjustment, or void and reissue.
+- **Bills belong to a contract**, never to a room.
+- **Tariffs, VAT rates and prices are dated data**, never constants in code. No confirmed rate for a period → refuse to issue.
+- **Isolation is enforced by the database.** Every landlord-owned row has `landlord_id`. Every new route gets a test that landlord A cannot
+  read or change landlord B's data.
+- **Retries are safe.** A double tap never creates a second bill, payment, adjustment or deposit entry. A delayed save can't overwrite a newer reading.
+- **Money changes are logged** in the append-only activity log, in the same transaction.
+- **Dates** for billing use `Asia/Ho_Chi_Minh`.
+- **Personal data:** ID numbers are encrypted and masked. No names, phones, ID numbers or bill tokens in logs. Fixtures use invented people.
+- **Tests** run against real PostgreSQL, not mocks. Write billing tests before billing code.
+- **Legal or money rule unclear → stop and ask.** Add it to `docs/open-questions.md`.
+- **Two languages:** Vietnamese is the default and is written naturally, not translated. English is second. No user-visible text is
+  hard-coded, and a test fails when a text is missing in either language.
+- Code, comments and project docs are in English.
+- Look up current official docs before writing an install command, configuration or API call.
+
+## Never without the owner's OK
+
+Push, deploy, delete data, add a dependency, start a feature that isn't on the roadmap, or commit a record before it is approved.
