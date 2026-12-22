@@ -1,0 +1,174 @@
+package acceptance
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cleonvoid/rent-rooms-management/internal/admin"
+	"github.com/cleonvoid/rent-rooms-management/internal/testdb"
+)
+
+const window = 15 * time.Minute // DEC-4
+
+// AC-4: 5 failures per number in 15 minutes.
+func TestPhoneLimit(t *testing.T) {
+	s := newServer(t, opts{})
+	l := s.env.NewLandlord(t)
+	b := s.browser(t)
+	for range 5 {
+		wantStatus(t, b.login(l.Phone, "wrong-password-123"), http.StatusUnauthorized)
+	}
+	wantStatus(t, b.login(l.Phone, l.Password), http.StatusTooManyRequests)
+	s.clock.Advance(window)
+	wantRedirect(t, b.login(l.Phone, l.Password), "/")
+}
+
+// AC-4: 50 failures per client address in 15 minutes, across different numbers.
+func TestAddressLimit(t *testing.T) {
+	s := newServer(t, opts{})
+	l := s.env.NewLandlord(t)
+	b := s.browser(t)
+	for range 50 {
+		wantStatus(t, b.login(testdb.Phone(), "wrong-password-123"), http.StatusUnauthorized)
+	}
+	wantStatus(t, b.login(l.Phone, l.Password), http.StatusTooManyRequests)
+}
+
+// AC-4: simultaneous attempts can't get past the limit, and refused ones don't count as failures.
+func TestConcurrentAttempts(t *testing.T) {
+	var checks atomic.Int32
+	s := newServer(t, opts{hook: func() { checks.Add(1) }})
+	l := s.env.NewLandlord(t)
+	b := s.browser(t)
+	var unauthorized, limited atomic.Int32
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			switch b.login(l.Phone, "wrong-password-123").StatusCode {
+			case http.StatusUnauthorized:
+				unauthorized.Add(1)
+			case http.StatusTooManyRequests:
+				limited.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if checks.Load() != 5 || unauthorized.Load() != 5 || limited.Load() != 15 {
+		t.Errorf("got %d password checks, %d × 401 and %d × 429; want 5, 5 and 15", checks.Load(), unauthorized.Load(), limited.Load())
+	}
+	s.clock.Advance(window - time.Second)
+	wantStatus(t, b.login(l.Phone, l.Password), http.StatusTooManyRequests)
+	s.clock.Advance(time.Second)
+	wantRedirect(t, b.login(l.Phone, l.Password), "/") // one 15-minute wait, not three
+}
+
+// AC-4: the address is the IP, not IP and port.
+func TestSameIPDifferentPorts(t *testing.T) {
+	s := newServer(t, opts{noProxy: true})
+	l := s.env.NewLandlord(t)
+	b1, b2 := s.browser(t), s.browser(t) // separate transports, so separate connections and source ports
+	b1.addr, b2.addr = "", ""
+	for i := range 50 {
+		wantStatus(t, []*browser{b1, b2}[i%2].login(testdb.Phone(), "wrong-password-123"), http.StatusUnauthorized)
+	}
+	wantStatus(t, b1.login(l.Phone, l.Password), http.StatusTooManyRequests)
+}
+
+// AC-4: X-Forwarded-For from anyone but the trusted proxy is ignored.
+func TestForgedForwardedFor(t *testing.T) {
+	s := newServer(t, opts{noProxy: true})
+	l := s.env.NewLandlord(t)
+	b := s.browser(t)
+	for range 50 {
+		b.addr = randomAddr()
+		wantStatus(t, b.login(testdb.Phone(), "wrong-password-123"), http.StatusUnauthorized)
+	}
+	b.addr = randomAddr()
+	wantStatus(t, b.login(l.Phone, l.Password), http.StatusTooManyRequests)
+}
+
+// AC-4, DEC-4: every 5th consecutive failure starts a wait that doubles up to 24 hours. Refused attempts don't extend it,
+// a restart keeps it, and her signed-in session keeps working throughout.
+func TestWaitGrowsAndSessionSurvives(t *testing.T) {
+	s := newServer(t, opts{})
+	l, phone := signedIn(t, s)
+	attacker := s.browser(t)
+	for round := 1; round <= 9; round++ {
+		for range 5 {
+			wantStatus(t, attacker.login(l.Phone, "wrong-password-123"), http.StatusUnauthorized)
+		}
+		wait := min(window<<(round-1), 24*time.Hour)
+		s.clock.Advance(wait - time.Second)
+		wantStatus(t, attacker.login(l.Phone, "wrong-password-123"), http.StatusTooManyRequests) // refused, doesn't extend the wait
+		if round == 3 {
+			restarted := newServer(t, opts{clock: s.clock})
+			wantStatus(t, restarted.browser(t).login(l.Phone, l.Password), http.StatusTooManyRequests)
+		}
+		wantStatus(t, phone.get("/"), http.StatusOK)
+		s.clock.Advance(time.Second)
+	}
+	wantRedirect(t, s.browser(t).login(l.Phone, l.Password), "/")
+	for range 5 { // the correct password cleared the count: the next 5 failures start a 15-minute wait again
+		wantStatus(t, attacker.login(l.Phone, "wrong-password-123"), http.StatusUnauthorized)
+	}
+	s.clock.Advance(window - time.Second)
+	wantStatus(t, s.browser(t).login(l.Phone, l.Password), http.StatusTooManyRequests)
+	s.clock.Advance(time.Second)
+	wantRedirect(t, s.browser(t).login(l.Phone, l.Password), "/")
+}
+
+// AC-4, DEC-4: an owner reset ends the wait at once.
+func TestResetClearsWait(t *testing.T) {
+	s := newServer(t, opts{})
+	l := s.env.NewLandlord(t)
+	b := s.browser(t)
+	for range 5 {
+		wantStatus(t, b.login(l.Phone, "wrong-password-123"), http.StatusUnauthorized)
+	}
+	wantStatus(t, b.login(l.Phone, l.Password), http.StatusTooManyRequests)
+	pw, err := admin.ResetPassword(t.Context(), s.env.Owner, testdb.LoginKey, l.Phone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRedirect(t, b.login(l.Phone, pw), "/")
+}
+
+// AC-4, DEC-4: an unknown number gets exactly the same responses (status, Retry-After, page), so waits don't reveal which
+// numbers have an account.
+func TestUnknownNumberWaitsTheSame(t *testing.T) {
+	s := newServer(t, opts{})
+	known := s.env.NewLandlord(t).Phone
+	unknown := testdb.Phone()
+	sequence := func(phone string) []string {
+		b := s.browser(t)
+		var got []string
+		try := func() {
+			r := b.login(phone, "wrong-password-123")
+			// The page may show back the number its own user typed; nothing else may differ.
+			got = append(got, fmt.Sprintf("%d|%s|%s", r.StatusCode, r.Header.Get("Retry-After"), strings.ReplaceAll(r.body, phone, "")))
+		}
+		for round := 1; round <= 3; round++ {
+			for range 5 {
+				try()
+			}
+			s.clock.Advance(window<<(round-1) - time.Second)
+			try()
+			s.clock.Advance(time.Second)
+		}
+		return got
+	}
+	k, u := sequence(known), sequence(unknown)
+	for i := range k {
+		if k[i] != u[i] {
+			t.Errorf("response %d differs:\nregistered: %.300s\nunknown:    %.300s", i+1, k[i], u[i])
+		}
+	}
+	if !strings.HasPrefix(k[5], "429|") {
+		t.Errorf("6th response = %.40s, want 429 (the first wait did not start)", k[5])
+	}
+}

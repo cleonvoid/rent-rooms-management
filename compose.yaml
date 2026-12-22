@@ -1,0 +1,20 @@
+# Development and test database. Passwords here are for local development only; deployment (roadmap row 8) sets its own.
+services:
+  db:
+    image: postgres:19.0-alpine3.25
+    environment:
+      POSTGRES_PASSWORD: ${RR_POSTGRES_PASSWORD:-postgres_dev}
+      OWNER_PASSWORD: ${RR_OWNER_PASSWORD:-owner_dev}
+      APP_PASSWORD: ${RR_APP_PASSWORD:-app_dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  pgdata:

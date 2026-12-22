@@ -1,0 +1,27 @@
+// Package admin holds the owner-only operations behind cmd/admin.
+package admin
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var errNotImplemented = errors.New("not implemented")
+
+// Migrate applies the database migrations. Runs as the owner role.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	return nil // shortcut: no migrations exist before C-01-003
+}
+
+// CreateLandlord creates a landlord with its first user and returns the generated password.
+func CreateLandlord(ctx context.Context, pool *pgxpool.Pool, name, phone string) (password string, err error) {
+	return "", errNotImplemented
+}
+
+// ResetPassword sets a new generated password, ends the user's sessions and clears the number's wait.
+// loginKey is the server's LOGIN_KEY, which keys the wait.
+func ResetPassword(ctx context.Context, pool *pgxpool.Pool, loginKey []byte, phone string) (password string, err error) {
+	return "", errNotImplemented
+}

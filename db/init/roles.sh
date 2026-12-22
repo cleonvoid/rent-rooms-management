@@ -1,0 +1,22 @@
+#!/bin/sh
+# Roles and databases. The image runs this on an empty volume; safe to run again on an existing one:
+#   docker compose exec db sh /docker-entrypoint-initdb.d/roles.sh
+# Passwords come from OWNER_PASSWORD and APP_PASSWORD (compose.yaml gives development-only defaults).
+# Every run sets them again, so changing the environment and re-running changes the passwords.
+set -eu
+psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d postgres \
+	-v owner_pw="$OWNER_PASSWORD" -v app_pw="$APP_PASSWORD" <<'SQL'
+-- owner: owns the tables, runs migrations and the owner command.
+SELECT 'CREATE ROLE owner LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'owner') \gexec
+-- app: runs the web server. Owns nothing, never bypasses row-level security.
+SELECT 'CREATE ROLE app LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') \gexec
+
+ALTER ROLE owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_pw';
+ALTER ROLE app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'app_pw';
+
+SELECT 'CREATE DATABASE rentrooms OWNER owner' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'rentrooms') \gexec
+SELECT 'CREATE DATABASE rentrooms_test OWNER owner' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'rentrooms_test') \gexec
+
+REVOKE ALL ON DATABASE rentrooms, rentrooms_test FROM PUBLIC;
+GRANT CONNECT ON DATABASE rentrooms, rentrooms_test TO owner, app;
+SQL
