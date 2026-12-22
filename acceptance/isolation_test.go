@@ -3,6 +3,7 @@ package acceptance
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ import (
 )
 
 // loginTables are the named exceptions to forced RLS (docs/database.md §1, SPEC-01 §3).
-var loginTables = []string{"users", "memberships", "sessions", "login_attempts", "login_waits"}
+var loginTables = []string{"users", "memberships", "sessions", "login_attempts", "login_waits", "admin_sessions", "account_audit"}
 
 // AC-6
 func TestHomeShowsOnlyOwnLandlord(t *testing.T) {
@@ -143,6 +144,7 @@ func TestLoginTableGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
+		"admin_sessions DELETE,INSERT,SELECT",
 		"landlords SELECT",
 		"login_attempts DELETE,INSERT,SELECT",
 		"login_waits DELETE,INSERT,SELECT,UPDATE",
@@ -153,16 +155,19 @@ func TestLoginTableGrants(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("app table grants:\n got %q\nwant %q", got, want)
 	}
+	// Column UPDATE grants on every table. A table-wide grant (login_waits) shows up as one row per column.
 	rows, _ = env.Owner.Query(t.Context(), `
 		SELECT table_name || '.' || column_name FROM information_schema.column_privileges
-		WHERE grantee = 'app' AND table_schema = 'public' AND table_name = 'users' AND privilege_type = 'UPDATE' ORDER BY 1`)
+		WHERE grantee = 'app' AND table_schema = 'public' AND privilege_type = 'UPDATE'
+		EXCEPT SELECT 'login_waits.' || column_name FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'login_waits' ORDER BY 1`)
 	got, err = pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = []string{"users.language"}
+	want = []string{"admin_sessions.last_seen_at", "users.language"}
 	if !slices.Equal(got, want) {
-		t.Errorf("app UPDATE grants on users: got %q, want %q", got, want)
+		t.Errorf("app column UPDATE grants (besides login_waits): got %q, want %q", got, want)
 	}
 	var owned int
 	if err := env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM pg_tables WHERE tableowner = 'app'`).Scan(&owned); err != nil || owned != 0 {
@@ -224,4 +229,94 @@ func TestPublicRoutesShowNoLandlordData(t *testing.T) {
 		}
 	}
 	wantRedirect(t, anon.get("/"), "/login")
+}
+
+// AC-18, DEC-9: the no-login accounts role has exactly its SPEC-01 §3 grants, its one landlords policy is TO accounts only,
+// and owner doesn't pick that policy up through its membership (INHERIT FALSE).
+func TestAccountsRoleGrants(t *testing.T) {
+	env := testdb.Open(t)
+	var login, bypass, super bool
+	if err := env.Owner.QueryRow(t.Context(), `SELECT rolcanlogin, rolbypassrls, rolsuper FROM pg_roles WHERE rolname = 'accounts'`).Scan(&login, &bypass, &super); err != nil {
+		t.Fatalf("role accounts: %v", err)
+	}
+	if login || bypass || super {
+		t.Errorf("accounts: login %v, bypassrls %v, superuser %v; want all false", login, bypass, super)
+	}
+	var inherit, set bool
+	if err := env.Super.QueryRow(t.Context(), `SELECT inherit_option, set_option FROM pg_auth_members
+		WHERE roleid = 'accounts'::regrole AND member = 'owner'::regrole`).Scan(&inherit, &set); err != nil || inherit || !set {
+		t.Errorf("accounts granted to owner: inherit %v, set %v, err %v; want false, true", inherit, set, err)
+	}
+	rows, _ := env.Owner.Query(t.Context(), `
+		SELECT table_name || ' ' || string_agg(privilege_type, ',' ORDER BY privilege_type)
+		FROM information_schema.table_privileges WHERE grantee = 'accounts' AND table_schema = 'public'
+		GROUP BY table_name ORDER BY table_name`)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"account_audit INSERT",
+		"admin_sessions DELETE,SELECT",
+		"landlords INSERT,SELECT",
+		"login_waits DELETE",
+		"memberships INSERT,SELECT",
+		"sessions DELETE,SELECT",
+		"users INSERT,SELECT",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("accounts table grants:\n got %q\nwant %q", got, want)
+	}
+	rows, _ = env.Owner.Query(t.Context(), `
+		SELECT privilege_type || ' ' || table_name || '.' || column_name FROM information_schema.column_privileges
+		WHERE grantee = 'accounts' AND table_schema = 'public'
+		  AND (privilege_type = 'UPDATE' OR (privilege_type = 'SELECT' AND table_name = 'login_waits')) ORDER BY 1`)
+	got, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"SELECT login_waits.phone_key", "UPDATE admin_sessions.last_seen_at", "UPDATE users.auth_epoch",
+		"UPDATE users.disabled_at", "UPDATE users.password_hash"}
+	if !slices.Equal(got, want) {
+		t.Errorf("accounts column grants:\n got %q\nwant %q", got, want)
+	}
+	var policies int
+	if err := env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM pg_policies
+		WHERE tablename = 'landlords' AND roles = '{accounts}'`).Scan(&policies); err != nil || policies != 1 {
+		t.Errorf("landlords policies TO accounts: %d (err %v), want 1", policies, err)
+	}
+	var seen int
+	if err := env.Owner.QueryRow(t.Context(), `SELECT count(*) FROM landlords`).Scan(&seen); err != nil || seen != 0 {
+		t.Errorf("owner with no landlord set sees %d landlords (err %v), want 0", seen, err)
+	}
+}
+
+// recorder catches the helper's reports, so the self-test can see it fail.
+type recorder struct {
+	testing.TB
+	failed bool
+}
+
+func (r *recorder) Errorf(string, ...any) { r.failed = true }
+func (r *recorder) Helper()               {}
+
+// AC-6, FR-6: AssertOtherLandlord404 passes when B's row is hidden and fails when it leaks or changes. Row 1 has no route
+// with a landlord id, so it is proven on two test-only routes; row 2 uses it on real ones.
+func TestOtherLandlordHelper(t *testing.T) {
+	data := "B's row"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/hide/{id}", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	mux.HandleFunc("/leak/{id}", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(data)) })
+	mux.HandleFunc("/change/{id}", func(w http.ResponseWriter, r *http.Request) { data = "changed"; http.NotFound(w, r) })
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	snapshot := func() string { return data }
+	for path, wantFail := range map[string]bool{"/hide/b": false, "/leak/b": true, "/change/b": true} {
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", srv.URL+path, nil)
+		r := &recorder{TB: t}
+		testdb.AssertOtherLandlord404(r, srv.Client(), req, snapshot)
+		if r.failed != wantFail {
+			t.Errorf("%s: helper failed = %v, want %v", path, r.failed, wantFail)
+		}
+	}
 }

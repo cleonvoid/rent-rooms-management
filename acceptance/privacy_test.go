@@ -19,7 +19,7 @@ func TestNoPersonalDataInLogsOrAttempts(t *testing.T) {
 	b := s.browser(t)
 	wantStatus(t, b.login(l.Phone, "wrong-password-123"), http.StatusUnauthorized)
 	wantStatus(t, b.login("+84 "+l.Phone[1:], "wrong-password-456"), http.StatusUnauthorized)
-	unknown := "0987650000"
+	unknown := testdb.Phone() // random: waits persist between runs (PLAN-01 §1)
 	wantStatus(t, b.login(unknown, "wrong-password-789"), http.StatusUnauthorized)
 	wantRedirect(t, b.login(l.Phone, l.Password), "/")
 	token := b.session()
@@ -80,6 +80,28 @@ func scanDatabase(t *testing.T, s *server, secrets map[string]string) {
 			if n > 0 {
 				t.Errorf("%s.%s contains the %s", c.Table, c.Column, what)
 			}
+		}
+	}
+}
+
+// AC-8: after Admin creates, resets, disables and re-enables, no raw phone, password or token is in the log or the database
+// (account_audit included), except the phones in users.phone.
+func TestNoPersonalDataAfterAdminActions(t *testing.T) {
+	s, a, ab := solo(t, opts{})
+	l, passwords := tour(t, s, a, ab)
+	secrets := map[string]string{
+		"landlord phone": l.Phone, "landlord phone after 0": l.Phone[1:], "Admin phone": a.Phone,
+		"Admin password": a.Password, "Admin session token": ab.session().Value, "client address": ab.addr,
+	}
+	for i, p := range passwords {
+		secrets[fmt.Sprintf("generated password %d", i+1)] = p
+	}
+	scanDatabase(t, s, secrets)
+	logs := s.logs.String()
+	secrets["landlord name"] = l.Name
+	for what, v := range secrets {
+		if strings.Contains(logs, v) {
+			t.Errorf("server log contains the %s", what)
 		}
 	}
 }

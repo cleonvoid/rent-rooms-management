@@ -1,6 +1,6 @@
 # PLAN-01: Foundation and login
 
-Status: Building (C-01-011) — next: Admin mock-up; C-01-002 awaits the owner's review of the Login and Home look
+Status: Building (C-01-003) — next: accounts role, solo database and migration 1 (stops before commit); C-01-002 and C-01-011 await the owner's review of the mock-ups
 Revision 1 approved by the owner on 2026-12-22. Revision 2 approved by the owner on 2026-12-23. Revision 2 follows SPEC-01 revision 2 (approved 2026-12-23): web Admin (FR-9 to FR-13,
 AC-12 to AC-18, DEC-9 to DEC-13), iPad support and the empty-field check. It adds cards C-01-009 to C-01-012 and changes C-01-003 to
 C-01-008. C-01-001 is done and is not reopened. Its tests change only in C-01-009, which names each change.
@@ -22,8 +22,9 @@ address itself (same IP different ports, forged header) start a server without a
 - Shared database `rentrooms_test`: `testdb.Admin(t)` finds or creates the Admin as `owner` once per test process, sets a known password
   through the inner reset function, and clears its `login_waits` row. Tests here never disable, reset or throttle the Admin.
 - Solo database `rentrooms_test_solo` (made by `roles.sh`, migrated like the other): tests that need no Admin (`create-admin`, also two at
-  once), reset the Admin (FR-13) or throttle it (AC-17). They hold one package-level lock, so they never overlap, and each starts by
-  deleting the Admin user, its sessions and its wait as `owner`. This works on every run, with `-shuffle` and `-count=3`.
+  once), reset the Admin (FR-13), or send any Admin password (all web Admin action tests). A wrong one counts against the Admin's number
+  and would throttle a shared Admin. They hold one package-level lock, so they never overlap, and each starts by
+  emptying every account table with the superuser (`TRUNCATE … CASCADE`; the audit is kept). This works on every run, with `-shuffle` and `-count=3`.
 
 **Admin session time comes from PostgreSQL.** Landlord sessions and the throttle use the server's injected clock, as in revision 1.
 Admin sessions are created (C-01-005), checked and touched (C-01-006, C-01-010) with the database's `now()`, so the database enforces their expiry by itself (DEC-9).
@@ -84,7 +85,7 @@ Rows marked **rev 2** are written in C-01-009. The rest were written in C-01-001
 | `internal/web/` | New | Routes, landlord and Admin sessions, middleware (CSRF, no-store, sign-in check, role routing), Admin handlers, templates, CSS, messages vi/en (FR-1, FR-2, FR-7, FR-9 to FR-11) |
 | `cmd/server/main.go`, `cmd/admin/main.go` | New | Thin `main`s over `internal/web` and `internal/admin`. `cmd/admin` gains `create-admin` |
 | `internal/testdb/` | New | Test helpers: migrate both test databases once, create landlord, find or create the shared Admin, the solo-database lock, sign in, `AssertOtherLandlord404` for later rows (FR-6) |
-| `acceptance/` | New / Modify | Tests in §1. New files: `roles_test.go`, `admin_web_test.go`, `admin_session_test.go`, `audit_test.go` |
+| `acceptance/` | New / Modify | Tests in §1. New files: `functions_test.go`, `roles_test.go`, `admin_web_test.go`, `admin_session_test.go`, `audit_test.go` |
 | `dev/Caddyfile`, `dev/PHONE.md` | New | HTTPS on the LAN for device checks: Caddy's local CA, and how to install its root certificate on iPad, iPhone and Android once |
 | `AGENTS.md` | Modify | "Commands" section with plain `docker compose` and `go` commands, including `create-admin` and the audit query (DEC-12); no Make (FR-8) |
 | `docs/mockups/login-home.html`, `app.css` | New | Login and Home mock-up the owner approves (`docs/ux.md`). Screenshots stay local and git-ignored |

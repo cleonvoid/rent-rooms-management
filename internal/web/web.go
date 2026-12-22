@@ -19,6 +19,9 @@ type Config struct {
 	// PasswordChecked runs after every password check, whatever its result, and before a session is stored.
 	// Tests use it to count checks and to force a race; nil in production.
 	PasswordChecked func()
+	// LandlordTx runs at the start of every request transaction with the landlord it sets ("" for none).
+	// Tests use it to prove an Admin request sets no landlord (AC-13); nil in production.
+	LandlordTx func(landlordID string)
 }
 
 // New returns the app's handler.

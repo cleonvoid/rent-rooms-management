@@ -71,6 +71,20 @@ func TestPagesHaveNoHardCodedText(t *testing.T) {
 	if len(files) < 2 {
 		t.Fatalf("found %d templates, want Login and Home at least", len(files))
 	}
+	noHardCodedText(t, files)
+}
+
+// AC-9: the same for the Admin pages (C-01-012).
+func TestAdminPagesHaveNoHardCodedText(t *testing.T) {
+	files, _ := filepath.Glob(filepath.Join(webDir, "templates", "admin*.html"))
+	if len(files) == 0 {
+		t.Fatal("found no Admin templates (templates/admin*.html)")
+	}
+	noHardCodedText(t, files)
+}
+
+func noHardCodedText(t *testing.T, files []string) {
+	t.Helper()
 	for _, f := range files {
 		data, _ := os.ReadFile(f)
 		src := action.ReplaceAllString(string(data), "")

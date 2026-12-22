@@ -172,3 +172,34 @@ func TestUnknownNumberWaitsTheSame(t *testing.T) {
 		t.Errorf("6th response = %.40s, want 429 (the first wait did not start)", k[5])
 	}
 }
+
+// AC-17: five failed confirmations start the DEC-4 wait for the Admin's number; the Admin's session and the landlord are untouched.
+func TestFailedConfirmationsWaitOnAdminNumber(t *testing.T) {
+	s, a, ab := solo(t, opts{})
+	l := s.env.NewLandlord(t)
+	for range 5 {
+		wantStatus(t, ab.confirm(l.ID, "reset-password", a.Password+"x"), http.StatusUnauthorized)
+	}
+	wantStatus(t, ab.confirm(l.ID, "reset-password", a.Password), http.StatusTooManyRequests)
+	wantStatus(t, s.browser(t).login(a.Phone, a.Password), http.StatusTooManyRequests)
+	wantStatus(t, ab.get("/admin"), http.StatusOK)
+	if n := countRows(t, s.env, `SELECT count(*) FROM login_waits`); n != 1 {
+		t.Errorf("%d login_waits rows, want 1 (the Admin's only)", n)
+	}
+	wantRedirect(t, s.browser(t).login(l.Phone, l.Password), "/")
+}
+
+// AC-17, FR-11: failed confirmations count against the client address too.
+func TestFailedConfirmationsCountForAddress(t *testing.T) {
+	s, a, ab := solo(t, opts{})
+	l := s.env.NewLandlord(t)
+	for range 4 {
+		wantStatus(t, ab.confirm(l.ID, "disable", a.Password+"x"), http.StatusUnauthorized)
+	}
+	b := s.browser(t)
+	b.addr = ab.addr
+	for range 46 {
+		wantStatus(t, b.login(testdb.Phone(), "wrong-password-123"), http.StatusUnauthorized)
+	}
+	wantStatus(t, b.login(l.Phone, l.Password), http.StatusTooManyRequests)
+}

@@ -20,8 +20,14 @@ func CreateLandlord(ctx context.Context, pool *pgxpool.Pool, name, phone string)
 	return "", errNotImplemented
 }
 
-// ResetPassword sets a new generated password, ends the user's sessions and clears the number's wait.
+// ResetPassword sets a new generated password for any user, the Admin included, ends the user's sessions and clears the
+// number's wait.
 // loginKey is the server's LOGIN_KEY, which keys the wait.
 func ResetPassword(ctx context.Context, pool *pgxpool.Pool, loginKey []byte, phone string) (password string, err error) {
+	return "", errNotImplemented
+}
+
+// CreateAdmin creates the one Admin user and returns the generated password. It is refused when an Admin exists (FR-13).
+func CreateAdmin(ctx context.Context, pool *pgxpool.Pool, phone string) (password string, err error) {
 	return "", errNotImplemented
 }
