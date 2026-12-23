@@ -218,7 +218,8 @@ func TestBuildingsAndRooms(t *testing.T) {
 	wantIn(t, list, "Nhà Thử Một A", "Nhà Thử Hai")
 	refusedForm(t, b.send("/buildings", url.Values{"name": {"Nhà Thử Hai"}}), "Nhà Thử Hai")
 
-	// English.
+	// English. (C-03-004: P3 was unticked above, so mark it under repair again; needs the owner's OK as a test change.)
+	b.sent("/rooms/"+p3, url.Values{"name": {"P3"}, "under_repair": {"on"}})
 	wantStatus(t, b.send("/lang", url.Values{"lang": {"en"}, "back": {"/buildings/" + bid}}), http.StatusSeeOther)
 	wantIn(t, b.get("/buildings/"+bid), "Vacant", "Under repair")
 }

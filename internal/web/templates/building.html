@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" .Building.Name}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" .Back)}}
+  <div class="page-body">
+    <main class="main">
+      <a class="back-link" href="/"><span aria-hidden="true">{{"‹"}}</span>{{t "home.nav_title"}}</a>
+      <div class="page-header">
+        <p class="eyebrow">{{t "building.eyebrow"}}</p>
+        <h1 class="page-title">{{.Building.Name}}</h1>
+        {{if .Building.Address}}<p class="muted">{{.Building.Address}}</p>{{end}}
+      </div>
+      {{template "page-alert" .Alert}}
+
+      <section class="section" aria-labelledby="rooms-h">
+        <h2 id="rooms-h" class="section-title"><span>{{t "building.rooms"}}</span> <span class="count">{{len .Rooms}}</span></h2>
+        {{if .Rooms}}<ul class="admin-list">
+          {{range .Rooms}}<li class="admin-row list-link" data-room="{{.ID}}" data-status="{{if .UnderRepair}}repair{{else}}vacant{{end}}">
+            <a class="row-link" href="/rooms/{{.ID}}">
+              <span class="admin-row-name">{{.Name}}</span>
+              <span class="row-detail">{{if .ListRent}}<span>{{t "room.list_rent"}}</span> {{money (deref .ListRent)}}{{else}}{{t "room.no_list_rent"}}{{end}}</span>
+            </a>
+            {{if .UnderRepair}}{{template "status-repair"}}{{else}}{{template "status-vacant"}}{{end}}
+          </li>{{end}}
+        </ul>{{else}}<p class="muted">{{t "building.no_rooms"}}</p>{{end}}
+
+        <form class="stack-form inline-card" method="post" action="/buildings/{{.Building.ID}}/rooms" novalidate>
+          <h3 class="card-title">{{t "room.add_title"}}</h3>
+          {{template "form-alert" .RoomForm}}
+          {{template "room-fields" .RoomForm}}
+          <button class="btn btn-secondary" type="submit">{{t "room.add"}}</button>
+        </form>
+      </section>
+
+      <details class="inline-card"{{if .EditOpen}} open{{end}}>
+        <summary class="card-title">{{t "building.edit"}}</summary>
+        <form class="stack-form" method="post" action="/buildings/{{.Building.ID}}" novalidate>
+          {{template "form-alert" .EditForm}}
+          {{template "building-fields" .EditForm}}
+          <button class="btn btn-secondary" type="submit">{{t "form.save"}}</button>
+        </form>
+        <form method="post" action="/buildings/{{.Building.ID}}/delete">
+          <p class="field-hint">{{t "building.delete_hint"}}</p>
+          <button class="btn btn-secondary" type="submit">{{t "building.delete"}}</button>
+        </form>
+      </details>
+
+      <div class="link-row">
+        <a href="/buildings?all=1">{{t "buildings.add_another"}}</a>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

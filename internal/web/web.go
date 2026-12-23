@@ -59,7 +59,8 @@ func New(cfg Config) http.Handler {
 	a.pages = map[string]*template.Template{}
 	for lang, other := range map[string]string{"vi": "en", "en": "vi"} {
 		funcs := template.FuncMap{"t": messages(lang), "lang": func() string { return lang }, "other": func() string { return other },
-			"bar": func(brand, back string) topbar { return topbar{brand, back} }}
+			"bar": func(brand, back string) topbar { return topbar{brand, back} }, "money": formatMoney,
+			"deref": func(p *int64) int64 { return *p }}
 		a.pages[lang] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFiles, "templates/*.html"))
 	}
 
@@ -70,6 +71,21 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /lang", a.setLang)
 	mux.HandleFunc("GET /{$}", a.home)
 	mux.Handle("GET /static/", http.FileServerFS(staticFiles))
+	// SPEC-03 §3 Routes: the landlord's buildings and rooms.
+	for pattern, h := range map[string]func(http.ResponseWriter, *http.Request, session){
+		"GET /buildings":              a.buildings,
+		"POST /buildings":             a.addBuilding,
+		"GET /buildings/{id}":         a.building,
+		"POST /buildings/{id}":        a.editBuilding,
+		"POST /buildings/{id}/delete": a.deleteBuilding,
+		"POST /buildings/{id}/rooms":  a.addRoom,
+		"GET /rooms/{id}":             a.room,
+		"POST /rooms/{id}":            a.editRoom,
+		"POST /rooms/{id}/archive":    a.archiveRoom,
+		"POST /rooms/{id}/delete":     a.deleteRoom,
+	} {
+		mux.HandleFunc(pattern, a.landlord(h))
+	}
 	mux.HandleFunc("GET /admin", a.admin("list", true, a.adminList))
 	mux.HandleFunc("GET /admin/landlords/new", a.admin("create_landlord", true, a.createForm))
 	mux.HandleFunc("POST /admin/landlords", a.admin("create_landlord", true, a.createLandlord))

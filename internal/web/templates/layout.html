@@ -72,3 +72,56 @@
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/show-password.js" defer></script>
 <title>{{if .Error}}{{printf "%s: " (t "login.title_error")}}{{end}}{{printf "%s · %s" (t "admin.nav_title") (t "app.name")}}</title>{{end}}
+
+{{/* Settings pages (SPEC-03). . is the page title. */}}
+{{define "settings-head"}}<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/app.css">
+<title>{{printf "%s · %s" . (t "app.name")}}</title>{{end}}
+
+{{/* . is a form: the alert above a refused form. */}}
+{{define "form-alert"}}{{if .Key}}<div class="alert alert-error" role="alert">
+  {{template "error-icon"}}
+  <p>{{t "form.not_saved"}}</p>
+</div>{{end}}{{end}}
+
+{{/* . is a message key: a refusal that isn't about one field (409). */}}
+{{define "page-alert"}}{{if .}}<div class="alert alert-error" role="alert">
+  {{template "error-icon"}}
+  <p>{{t .}}</p>
+</div>{{end}}{{end}}
+
+{{define "status-vacant"}}<p class="status status-on">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+  <span>{{t "room.status_vacant"}}</span>
+</p>{{end}}
+
+{{define "status-repair"}}<p class="status status-warn">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"></path></svg>
+  <span>{{t "room.status_repair"}}</span>
+</p>{{end}}
+
+{{/* . is a form: the building's name and address fields. */}}
+{{define "building-fields"}}<div class="field">
+  <label for="b-name">{{t "building.name"}}</label>
+  {{if .Bad "name"}}<p class="field-error" id="b-name-err">{{t .Key}}</p>{{end}}
+  <input id="b-name" name="name" type="text" autocomplete="off" value="{{.V "name"}}"{{if .Bad "name"}} aria-invalid="true" aria-describedby="b-name-err"{{end}}>
+</div>
+<div class="field">
+  <label for="b-address"><span>{{t "building.address"}}</span> <span class="field-optional">{{t "form.optional"}}</span></label>
+  <input id="b-address" name="address" type="text" autocomplete="off" value="{{.V "address"}}">
+</div>{{end}}
+
+{{/* . is a form: the room's fields. */}}
+{{define "room-fields"}}<div class="field">
+  <label for="r-name">{{t "room.name"}}</label>
+  {{if .Bad "name"}}<p class="field-error" id="r-name-err">{{t .Key}}</p>{{end}}
+  <input id="r-name" name="name" type="text" autocomplete="off" value="{{.V "name"}}"{{if .Bad "name"}} aria-invalid="true" aria-describedby="r-name-err"{{end}}>
+</div>
+<div class="field">
+  <label for="r-rent"><span>{{t "room.list_rent"}}</span> <span class="field-optional">{{t "form.optional"}}</span></label>
+  <p class="field-hint">{{t "room.list_rent_hint"}}</p>
+  {{if .Bad "list_rent"}}<p class="field-error" id="r-rent-err">{{t .Key}}</p>{{end}}
+  <div class="money-input"><input id="r-rent" name="list_rent" type="text" inputmode="numeric" autocomplete="off" value="{{.V "list_rent"}}"{{if .Bad "list_rent"}} aria-invalid="true" aria-describedby="r-rent-err"{{end}}><span aria-hidden="true">{{"đ"}}</span></div>
+</div>
+<label class="check-row"><input type="checkbox" name="under_repair"{{if .V "under_repair"}} checked{{end}}> <span>{{t "room.under_repair"}}</span></label>{{end}}

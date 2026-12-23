@@ -1107,7 +1107,7 @@ body {
 .tag-none { font-style: italic; }
 .btn-small { min-height: 48px; font-size: 1.0625rem; }
 
-.back-link { align-self: flex-start; font-weight: 600; color: var(--primary); min-height: 48px; display: inline-flex; align-items: center; }
+.back-link { gap: 0.3em; align-self: flex-start; font-weight: 600; color: var(--primary); min-height: 48px; display: inline-flex; align-items: center; }
 .link-row { display: flex; flex-direction: column; gap: var(--space-2); padding-block-start: var(--space-3); }
 .link-row a { color: var(--primary); font-weight: 600; min-height: 48px; display: inline-flex; align-items: center; }
 .link-row form { margin: 0; }

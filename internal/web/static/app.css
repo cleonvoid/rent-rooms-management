@@ -1054,3 +1054,79 @@ body {
     font-size: 2.5rem;
   }
 }
+
+/* ---------- Buildings, rooms and prices (C-03-002) ---------- */
+
+.brand-link { text-decoration: none; min-height: 48px; }
+.muted { margin: 0; color: var(--ink-muted); }
+.field-optional { font-weight: 400; color: var(--ink-muted); }
+.field-error { margin: 0; font-weight: 600; color: var(--error-ink); }
+.field-error[hidden] { display: none; }
+
+.section { flex: none; display: flex; flex-direction: column; gap: var(--space-3); padding-block-start: var(--space-3); }
+.section-title { margin: 0; font-size: 1.375rem; font-weight: 700; line-height: 1.3; }
+.section-title .count { color: var(--ink-muted); font-weight: 600; }
+
+/* A whole row is the tap target when it opens a page. */
+.list-link { padding: 0; }
+.row-link {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: var(--space-4); padding-block-end: 0;
+  color: inherit; text-decoration: none; min-height: 56px;
+}
+.list-link > .status { padding: 0 var(--space-4) var(--space-4); margin: 0; }
+.list-link > .row-link:only-child { padding-block-end: var(--space-4); }
+.row-link:hover .admin-row-name { text-decoration: underline; }
+.row-detail { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.row-detail strong { color: var(--ink); }
+.status { margin: 0; }
+.status-warn { color: var(--warn-ink); }
+.status-off-text { color: var(--ink-muted); font-style: italic; }
+
+.inline-card {
+  flex: none;
+  background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: var(--space-4);
+}
+
+.field input[type="month"],
+.money-input input {
+  width: 100%; min-width: 0; min-height: 52px; padding: var(--space-3) var(--space-4);
+  font: inherit; font-size: 1.1875rem; font-variant-numeric: tabular-nums; color: var(--ink);
+  background-color: var(--surface); border: 2px solid var(--border-input); border-radius: var(--radius);
+}
+.field input[type="month"][aria-invalid="true"] { border-color: var(--error-border); box-shadow: inset 0 0 0 1px var(--error-border); }
+.money-input { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; }
+.money-input input { text-align: end; }
+
+.choice-group { border: 0; margin: 0; padding: 0; }
+.choice-group legend { font-weight: 600; padding: 0; margin-block-end: var(--space-1); }
+.check-row input[type="radio"] { width: 24px; height: 24px; flex-shrink: 0; accent-color: var(--primary); }
+
+.month-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.month-switch .btn { width: auto; min-width: 56px; font-size: 1.5rem; }
+.month-label { font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Where a room's price comes from: always a word, never colour alone. */
+.tag {
+  align-self: flex-start; padding: 2px var(--space-3); border-radius: 999px;
+  border: 1.5px solid var(--border); background: var(--surface-subtle); font-weight: 600;
+}
+.tag-own { border-color: var(--primary); background: var(--selection-bg); color: var(--primary-active); }
+.tag-none { font-style: italic; }
+.btn-small { min-height: 48px; font-size: 1.0625rem; }
+
+.back-link { gap: 0.3em; align-self: flex-start; font-weight: 600; color: var(--primary); min-height: 48px; display: inline-flex; align-items: center; }
+.link-row { display: flex; flex-direction: column; gap: var(--space-2); padding-block-start: var(--space-3); }
+.link-row a { color: var(--primary); font-weight: 600; min-height: 48px; display: inline-flex; align-items: center; }
+.link-row form { margin: 0; }
+
+@media (min-width: 640px) {
+  .section-title { font-size: 1.75rem; }
+  .row-link { padding: 20px 24px 0; }
+  .list-link > .status { padding: 0 24px 20px; }
+  .list-link > .row-link:only-child { padding-block-end: 20px; }
+  .inline-card { padding: 20px 24px; }
+  .field input[type="month"], .money-input input { min-height: 56px; font-size: 1.5rem; }
+  .btn-small, .month-switch .btn, .back-link, .link-row a { min-height: 56px; }
+  .check-row input[type="radio"] { width: 28px; height: 28px; }
+}

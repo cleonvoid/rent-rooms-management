@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" .Room.Name}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" .Back)}}
+  <div class="page-body">
+    <main class="main">
+      <a class="back-link" href="/buildings/{{.Building.ID}}"><span aria-hidden="true">{{"‹"}}</span>{{.Building.Name}}</a>
+      <div class="page-header">
+        <p class="eyebrow">{{t "room.eyebrow"}}</p>
+        <h1 class="page-title">{{.Room.Name}}</h1>
+      </div>
+      {{template "page-alert" .Alert}}
+
+      {{if .Room.Archived}}<div class="alert alert-warn" role="status">
+        <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"></rect><path d="M5 9v10h14V9"></path><path d="M10 13h4"></path></svg>
+        <p>{{t "room.archived_note"}}</p>
+      </div>
+      <dl class="summary-card">
+        <div><dt>{{t "room.list_rent"}}</dt><dd>{{if .Room.ListRent}}{{money (deref .Room.ListRent)}}{{else}}{{t "room.no_list_rent"}}{{end}}</dd></div>
+      </dl>{{else}}<form class="stack-form inline-card" method="post" action="/rooms/{{.Room.ID}}" novalidate>
+        {{template "form-alert" .Form}}
+        {{template "room-fields" .Form}}
+        <button class="btn btn-secondary" type="submit">{{t "form.save"}}</button>
+      </form>{{end}}
+
+      {{if not .Room.Archived}}<div class="link-row">
+        <form method="post" action="/rooms/{{.Room.ID}}/archive"><button class="btn btn-secondary" type="submit">{{t "room.archive"}}</button></form>
+        <form method="post" action="/rooms/{{.Room.ID}}/delete"><button class="btn btn-secondary" type="submit">{{t "room.delete"}}</button></form>
+      </div>{{end}}
+    </main>
+  </div>
+</div>
+</body>
+</html>

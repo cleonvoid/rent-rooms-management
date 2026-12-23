@@ -1,6 +1,6 @@
 # PLAN-03: Buildings, rooms and prices
 
-Status: Building (C-03-004) — next: landlord-only guard, buildings and rooms pages
+Status: Building (C-03-005) — next: LoadRules, AddRule, EndRule
 Spec: docs/spec/SPEC-03.md (approved 2026-12-23, revision 2)
 Branch: `feat/03-buildings-rooms-prices`
 

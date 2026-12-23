@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" (t "buildings.title")}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" .Back)}}
+  <div class="page-body">
+    <main class="main">
+      <a class="back-link" href="/"><span aria-hidden="true">{{"‹"}}</span>{{t "home.nav_title"}}</a>
+      <h1 class="page-title">{{t "buildings.title"}}</h1>
+      {{if .Buildings}}<ul class="admin-list">
+        {{range .Buildings}}<li class="admin-row list-link"><a class="row-link" href="/buildings/{{.ID}}">
+          <span class="admin-row-name">{{.Name}}</span>
+          {{if .Address}}<span class="row-detail">{{.Address}}</span>{{end}}
+        </a></li>{{end}}
+      </ul>{{else}}<section class="home-card" aria-labelledby="nb-empty">
+        <div class="home-icon-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M12 11v6"></path><path d="M9 14h6"></path></svg>
+        </div>
+        <h2 id="nb-empty" class="home-card-title">{{t "buildings.empty_title"}}</h2>
+        <p class="home-card-body">{{t "buildings.empty_body"}}</p>
+      </section>{{end}}
+      <form class="stack-form inline-card" method="post" action="/buildings" novalidate>
+        <h2 class="card-title">{{if .Buildings}}{{t "buildings.add_another"}}{{else}}{{t "buildings.add"}}{{end}}</h2>
+        {{template "form-alert" .Form}}
+        {{template "building-fields" .Form}}
+        <button class="btn btn-primary" type="submit">{{t "buildings.add"}}</button>
+      </form>
+    </main>
+  </div>
+</div>
+</body>
+</html>
