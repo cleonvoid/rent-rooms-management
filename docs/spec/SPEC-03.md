@@ -92,7 +92,7 @@ column so nothing else can change:
 | Path | What she sees and does |
 |---|---|
 | Home | New link `Nhà trọ` / `Buildings` |
-| `GET /buildings` | Her buildings. Exactly one → redirect to it. None → an empty state with "Add your building" |
+| `GET /buildings` | Her buildings. Exactly one → redirect to it, unless `?all=1` (linked from the building page as "Add another building"), so a second can always be added. None → an empty state with "Add your building" |
 | `GET /buildings/{id}` | Rooms with status, then every fee with this month's rule, including a fee not active this month (labelled "not charged this month") so its history stays one tap away. Add room, add fee, edit building |
 | `GET /rooms/{id}?month=YYYY-MM` | Room form (name, list rent, under repair), then each fee with the rule that applies in the chosen month (default: this month in `Asia/Ho_Chi_Minh`) and its source ("own price" / "building price" / "not charged"), with previous and next month links. Add or end the room's own rule. Archive or delete. An archived room opens read-only |
 | `GET /fees/{id}` | The fee's history: building rules and each room's rules, newest first. New price from a month, end from a month |
