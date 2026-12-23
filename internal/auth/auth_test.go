@@ -1,10 +1,12 @@
 package auth
 
 import (
+	"net/http/httptest"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNormalizePhone(t *testing.T) {
@@ -48,5 +50,43 @@ func TestHashFormat(t *testing.T) {
 	}
 	if h1 == h2 {
 		t.Error("two hashes of one password are equal: the salt is not random")
+	}
+}
+
+func TestVerify(t *testing.T) {
+	h := Hash("mua-xuan-ca-phe-42")
+	if !Verify(h, "mua-xuan-ca-phe-42") || Verify(h, "mua-xuan-ca-phe-43") || Verify("garbage", "") || Verify(h[:len(h)-4], "mua-xuan-ca-phe-42") {
+		t.Error("Verify accepts a wrong password or a broken hash, or rejects the right one")
+	}
+}
+
+func TestWait(t *testing.T) {
+	for failures, want := range map[int]time.Duration{1: 0, 4: 0, 5: 15 * time.Minute, 6: 0, 10: 30 * time.Minute,
+		35: 16 * time.Hour, 40: 24 * time.Hour, 500: 24 * time.Hour} {
+		if got := Wait(failures); got != want {
+			t.Errorf("Wait(%d) = %v, want %v", failures, got, want)
+		}
+	}
+}
+
+func TestClientAddr(t *testing.T) {
+	cases := []struct{ remote, xff, proxy, want string }{
+		{"10.0.0.5:1234", "", "", "10.0.0.5"},
+		{"10.0.0.5:1234", "1.2.3.4", "", "10.0.0.5"},                  // no trusted proxy: header ignored
+		{"10.0.0.5:1234", "1.2.3.4", "127.0.0.1", "10.0.0.5"},         // not from the proxy: ignored
+		{"127.0.0.1:999", "6.6.6.6, 1.2.3.4", "127.0.0.1", "1.2.3.4"}, // the proxy appends the last entry
+		{"127.0.0.1:999", "not-an-ip", "127.0.0.1", "127.0.0.1"},
+		{"[2001:db8:1:2:3:4:5:6]:443", "", "", "2001:db8:1:2::/64"},
+		{"[::ffff:10.0.0.5]:1", "", "", "10.0.0.5"},
+	}
+	for _, c := range cases {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = c.remote
+		if c.xff != "" {
+			r.Header.Set("X-Forwarded-For", c.xff)
+		}
+		if got := ClientAddr(r, c.proxy); got != c.want {
+			t.Errorf("ClientAddr(%s, xff %q, proxy %q) = %q, want %q", c.remote, c.xff, c.proxy, got, c.want)
+		}
 	}
 }

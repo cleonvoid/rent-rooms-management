@@ -1,8 +1,11 @@
 package acceptance
 
 import (
+	"fmt"
+	mrand "math/rand/v2"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,8 +37,8 @@ func TestEveryFailureLooksTheSame(t *testing.T) {
 	}
 	cases := []struct{ name, phone, password string }{
 		{"wrong password", l.Phone, l.Password + "x"},
-		{"unknown number", testdb.Phone(), "some-long-password-here"}, // random: waits persist between runs (PLAN-01 §1)
-		{"malformed number", "12345", "some-long-password-here"},
+		{"unknown number", testdb.Phone(), "some-long-password-here"},                             // random: waits persist between runs (PLAN-01 §1)
+		{"malformed number", fmt.Sprintf("1%04d", mrand.IntN(10_000)), "some-long-password-here"}, // random too: its wait persists
 		{"disabled account", disabled.Phone, disabled.Password},
 	}
 	var first string
@@ -87,3 +90,27 @@ func TestEmptyFieldsRecordNothing(t *testing.T) {
 	}
 	wantRedirect(t, b.login(l.Phone, l.Password), "/")
 }
+
+// AC-3, review of C-01-005: odd input in the phone field (a NUL byte, invalid UTF-8, letters) is an ordinary failure: the
+// same 401 page as an unknown number and one dummy password check, never a 503.
+func TestMalformedNumbersLookTheSame(t *testing.T) {
+	var checks atomic.Int32
+	s := newServer(t, opts{hook: func() { checks.Add(1) }})
+	want := withoutPhone(s.browser(t).login(testdb.Phone(), "some-long-password-here").body)
+	for _, phone := range []string{"0912\x00" + testdb.Phone()[4:], "09\xff\xfe" + testdb.Phone()[4:], "abc" + testdb.Phone()[3:]} { // random: waits persist
+		checks.Store(0)
+		r := s.browser(t).login(phone, "some-long-password-here")
+		wantStatus(t, r, http.StatusUnauthorized)
+		if n := checks.Load(); n != 1 {
+			t.Errorf("%q: %d password checks, want 1", phone, n)
+		}
+		if withoutPhone(r.body) != want {
+			t.Errorf("%q: page differs from an unknown number's", phone)
+		}
+	}
+}
+
+// withoutPhone blanks the phone field's value, which shows back what its own user typed (escaped).
+var phoneValue = regexp.MustCompile(`(id="phone"[^>]*value=")[^"]*"`)
+
+func withoutPhone(body string) string { return phoneValue.ReplaceAllString(body, `$1"`) }

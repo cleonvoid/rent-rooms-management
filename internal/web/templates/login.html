@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{t "login.title"}} · {{t "app.name"}}</title></head>
+<body>
+<main>
+<h1 id="login-title">{{t "login.title"}}</h1>
+{{with .Error}}<p class="alert-error" role="alert">{{if eq . "login.error_rate_limited"}}{{printf (t "login.error_rate_limited") $.Minutes}}{{else}}{{t .}}{{end}}</p>{{end}}
+<form method="post" action="/login" aria-labelledby="login-title" novalidate>
+<label for="phone">{{t "login.phone_label"}}</label> <span>{{t "login.phone_hint"}}</span>
+<input id="phone" name="phone" type="tel" autocomplete="username" value="{{.Phone}}">
+<label for="password">{{t "login.password_label"}}</label>
+<input id="password" name="password" type="password" autocomplete="current-password">
+<label><input type="checkbox" data-show-password> {{t "login.show_password"}}</label>
+<button type="submit">{{t "login.submit"}}</button>
+</form>
+<p>{{t "login.footer_help"}}</p>
+</main>
+</body>
+</html>

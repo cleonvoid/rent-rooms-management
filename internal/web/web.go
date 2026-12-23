@@ -2,12 +2,17 @@
 package web
 
 import (
+	"embed"
+	"encoding/json"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cleonvoid/rent-rooms-management/internal/auth"
 )
 
 // Config is everything the web app needs. The landlord always comes from the session, never from here.
@@ -25,9 +30,61 @@ type Config struct {
 	LandlordTx func(tx pgx.Tx, landlordID string)
 }
 
+//go:embed templates/*.html
+var templateFiles embed.FS
+
+//go:embed messages/*.json
+var messageFiles embed.FS
+
+type app struct {
+	Config
+	pages     *template.Template
+	t         func(string) string
+	hashSlots chan struct{} // at most 4 password hashes at once (PLAN-01)
+	dummyHash string        // checked for unknown numbers, so timing doesn't reveal which exist (SPEC-01 §3)
+}
+
 // New returns the app's handler.
 func New(cfg Config) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	a := &app{Config: cfg, hashSlots: make(chan struct{}, 4), dummyHash: auth.Hash(auth.Passphrase())}
+	a.t = messages("vi")
+	a.pages = template.Must(template.New("").Funcs(template.FuncMap{"t": a.t}).ParseFS(templateFiles, "templates/*.html"))
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /login", a.loginPage)
+	mux.HandleFunc("POST /login", a.login)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not implemented", http.StatusNotImplemented)
 	})
+	return mux
+}
+
+// messages returns the template function t for lang. shortcut: Vietnamese only until C-01-007 adds the language choice.
+func messages(lang string) func(string) string {
+	data, err := messageFiles.ReadFile("messages/" + lang + ".json")
+	if err != nil {
+		panic(err)
+	}
+	var m map[string]string
+	if err := json.Unmarshal(data, &m); err != nil {
+		panic(err)
+	}
+	return func(key string) string {
+		if s, ok := m[key]; ok {
+			return s
+		}
+		panic("missing message " + key) // the i18n test catches this before it ships
+	}
+}
+
+// unavailable answers a database failure without leaking it; the error is logged without request data.
+func (a *app) unavailable(w http.ResponseWriter, err error) {
+	a.Logger.Error("request failed", "err", err)
+	http.Error(w, a.t("error.unavailable"), http.StatusServiceUnavailable)
 }

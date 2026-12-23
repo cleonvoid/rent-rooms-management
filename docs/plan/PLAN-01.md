@@ -1,6 +1,6 @@
 # PLAN-01: Foundation and login
 
-Status: Building (C-01-005) — next: sign-in (empty-field check, throttle, role after the password check), which stops before commit
+Status: Building (C-01-006) — next: sessions, role routing, sign-out, /lang, CSRF, no-store, database-down page; stops before commit
 Revision 1 approved by the owner on 2026-12-22. Revision 2 approved by the owner on 2026-12-23. Revision 2 follows SPEC-01 revision 2 (approved 2026-12-23): web Admin (FR-9 to FR-13,
 AC-12 to AC-18, DEC-9 to DEC-13), iPad support and the empty-field check. It adds cards C-01-009 to C-01-012 and changes C-01-003 to
 C-01-008. C-01-001 is done and is not reopened. Its tests change only in C-01-009, which names each change.

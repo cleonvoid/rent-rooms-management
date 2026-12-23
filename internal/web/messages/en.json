@@ -1,0 +1,14 @@
+{
+  "app.name": "Rent Rooms",
+  "login.title": "Sign in",
+  "login.phone_label": "Phone number",
+  "login.phone_hint": "e.g. 0912 345 678",
+  "login.password_label": "Password",
+  "login.show_password": "Show password",
+  "login.submit": "Sign in",
+  "login.footer_help": "Landlords stay signed in for 30 days. Forgot password? Ask your administrator.",
+  "login.error_generic": "Incorrect phone number or password. Please check and try again.",
+  "login.error_rate_limited": "Too many wrong attempts. Please wait %d minutes and try signing in again.",
+  "login.error_empty": "Please enter both your phone number and your password.",
+  "error.unavailable": "The service is briefly unavailable. Please try again in a few minutes."
+}

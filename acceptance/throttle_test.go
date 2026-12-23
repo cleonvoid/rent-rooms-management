@@ -203,3 +203,51 @@ func TestFailedConfirmationsCountForAddress(t *testing.T) {
 	}
 	wantStatus(t, b.login(l.Phone, l.Password), http.StatusTooManyRequests)
 }
+
+// DEC-4, review of C-01-005: a reset that runs while the 5th failure is being checked leaves no wait behind it; the count it
+// cleared isn't restored, so the new password signs in at once.
+func TestResetDuringFifthFailureLeavesNoWait(t *testing.T) {
+	env := testdb.Open(t)
+	l := env.NewLandlord(t)
+	var checks atomic.Int32
+	var newPassword string
+	s := newServer(t, opts{hook: func() {
+		if checks.Add(1) == 5 {
+			var err error
+			if newPassword, err = admin.ResetPassword(t.Context(), env.Owner, testdb.LoginKey, l.Phone); err != nil {
+				t.Errorf("reset: %v", err)
+			}
+		}
+	}})
+	b := s.browser(t)
+	for range 4 {
+		wantStatus(t, b.login(l.Phone, "wrong-password-123"), http.StatusUnauthorized)
+	}
+	wantStatus(t, b.login(l.Phone, l.Password), http.StatusUnauthorized) // the reset raced it: the old password no longer counts
+	if newPassword == "" {
+		t.Fatal("the reset did not run during the 5th check")
+	}
+	wantRedirect(t, s.browser(t).login(l.Phone, newPassword), "/")
+}
+
+// DEC-4, review of C-01-005: the wait starts when the 5th failure is decided, not when its request arrived, so a slow
+// password check doesn't shorten it.
+func TestWaitStartsAfterTheCheck(t *testing.T) {
+	var checks atomic.Int32
+	var s *server
+	s = newServer(t, opts{hook: func() {
+		if checks.Add(1) == 5 {
+			s.clock.Advance(2 * time.Second) // a slow check
+		}
+	}})
+	phone := testdb.Phone()
+	b := s.browser(t)
+	for range 5 {
+		wantStatus(t, b.login(phone, "wrong-password-123"), http.StatusUnauthorized)
+	}
+	r := b.login(phone, "wrong-password-123")
+	wantStatus(t, r, http.StatusTooManyRequests)
+	if got := r.Header.Get("Retry-After"); got != "900" {
+		t.Errorf("Retry-After %s right after the 5th failure, want 900", got)
+	}
+}

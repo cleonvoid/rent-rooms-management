@@ -1,0 +1,14 @@
+{
+  "app.name": "Quản lý nhà trọ",
+  "login.title": "Đăng nhập",
+  "login.phone_label": "Số điện thoại",
+  "login.phone_hint": "VD: 0912 345 678",
+  "login.password_label": "Mật khẩu",
+  "login.show_password": "Hiện mật khẩu",
+  "login.submit": "Đăng nhập",
+  "login.footer_help": "Chủ trọ được giữ đăng nhập 30 ngày. Quên mật khẩu? Liên hệ người quản trị.",
+  "login.error_generic": "Số điện thoại hoặc mật khẩu không đúng. Vui lòng kiểm tra và thử lại.",
+  "login.error_rate_limited": "Quá nhiều lần nhập sai. Vui lòng đợi %d phút rồi thử đăng nhập lại.",
+  "login.error_empty": "Vui lòng nhập cả số điện thoại và mật khẩu.",
+  "error.unavailable": "Hệ thống tạm thời gián đoạn. Vui lòng thử lại sau ít phút."
+}
