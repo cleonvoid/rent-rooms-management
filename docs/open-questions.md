@@ -19,10 +19,8 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 
 | # | Question | Default | What the answer changes | Decide by |
 |---|---|---|---|---|
-| Q-7 | Does the move-out day count as a day of rent? | No, so a new tenant can move in the same day | Proration by one day, the overlap rule | 4 |
 | Q-9 | When is usage "unusually high"? | More than twice the room's last usage | One number | 5 |
 | Q-11 | Which language does a tenant's bill page open in? | Vietnamese, with a switch to English | One setting | 9 |
-| Q-12 | How long are ID numbers and old tenants' data kept? | Until the landlord deletes them. To settle before other landlords join | A deletion feature, not on this roadmap | 4 |
 | Q-13 | Is a reading ever a decimal, for example 12.5 m³? | No, whole numbers | Column type, keyboard | 5 |
 | Q-14 | Do the Vietnamese words in `domain.md` sound right to her? | Use the list as it is | Text only | 6 |
 
@@ -30,6 +28,9 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 
 | Date | Question | Answer |
 |---|---|---|
+| 2026-12-24 | Q-7 · Does the move-out day count as a day of rent? | No. A contract covers its start date up to, not including, the move-out date, so a new tenant can move in the same day |
+| 2026-12-24 | Q-12 · How long are ID numbers and old tenants' data kept? | Until the landlord deletes them. No deletion feature on this roadmap; settle before other landlords join |
+| 2026-12-24 | Q-26 to Q-33 · Row 4 gaps (deposit actions, paper settlement before row 10, changes during a contract, EVN evidence, deposit choice lock, tenant details, mistaken contracts, which rooms can be let) | Defaults approved as written in [INTENT-04](intent/INTENT-04.md) §5 |
 | 2026-12-23 | Q-20 · Real or invented numbers for row 3? | Invented numbers, one fee per method. Her real rooms and prices go in after row 8. Q-5 stays open |
 | 2026-12-23 | Q-21 · What does "one room can have its own price" mean? | Both: a room's own list rent, and its own fee rule, which may change the method as well as the price |
 | 2026-12-23 | Q-22 · Can rooms and fee rules be deleted? | Only while nothing refers to them. After that a rule is ended on a date and a room is archived (history kept), which is not "under repair" |
