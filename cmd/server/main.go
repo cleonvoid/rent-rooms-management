@@ -1,6 +1,6 @@
 // Command server runs the web app as the app database role.
 //
-//	APP_DATABASE_URL=postgres://app:…@localhost:5432/rentrooms LOGIN_KEY=… [TRUSTED_PROXY=127.0.0.1] [ADDR=:8080] go run ./cmd/server
+//	APP_DATABASE_URL=postgres://app:…@localhost:5432/rentrooms LOGIN_KEY=… ID_KEY=… [TRUSTED_PROXY=127.0.0.1] [ADDR=:8080] go run ./cmd/server
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 	"github.com/cleonvoid/rent-rooms-management/internal/web"
 )
 
@@ -31,6 +32,10 @@ func run() error {
 	key := os.Getenv("LOGIN_KEY") // shared with the owner command, which clears waits with it
 	if len(key) < 32 {
 		return errors.New("LOGIN_KEY must be set, at least 32 bytes")
+	}
+	idKey, err := rental.ParseKey(os.Getenv("ID_KEY")) // seals tenants' ID numbers; lost key = lost ID numbers (SPEC-04 §5)
+	if err != nil {
+		return err
 	}
 	proxy := os.Getenv("TRUSTED_PROXY") // a typo would otherwise throttle every user as the proxy's one address
 	if _, err := netip.ParseAddr(proxy); proxy != "" && err != nil {
@@ -57,6 +62,7 @@ func run() error {
 		Handler: web.New(web.Config{
 			DB:           pool,
 			LoginKey:     []byte(key),
+			IDKey:        idKey,
 			TrustedProxy: proxy,
 		}),
 		ReadHeaderTimeout: 10 * time.Second, // slow or stuck phone connections don't hold the server

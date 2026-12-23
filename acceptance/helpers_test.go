@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -81,7 +80,7 @@ func newServer(t *testing.T, o opts) *server {
 		s.clock = &clock{t: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(rand.IntN(24*365*10)) * time.Hour)}
 	}
 	key, err := rental.ParseKey(cmp.Or(o.idKey, testdb.IDKey))
-	if err != nil && !errors.Is(err, rental.ErrNotImplemented) { // the C-04-001 skeleton: rows 1-3 still run without a key
+	if err != nil {
 		t.Fatalf("blocked: ID key: %v", err)
 	}
 	cfg := web.Config{

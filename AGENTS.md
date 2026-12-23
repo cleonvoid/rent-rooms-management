@@ -40,7 +40,8 @@ HTMX 4 is not HTMX 2, so don't write it from memory (docs: https://four.htmx.org
 Needs only Go and Docker. Run from the repo root. Never `docker compose down -v`: it deletes the database.
 
 Settings are split so each process holds only its own credentials (SPEC-01 §5): `.env` is read by Compose only and is never
-sourced; `server.env` is the web server's (role `app`); `admin.env` is the owner command's (role `owner`). Each is loaded in a
+sourced; `server.env` is the web server's (role `app`, plus `ID_KEY`, which seals tenants' ID numbers and needs its own safe
+copy outside the backup); `admin.env` is the owner command's (role `owner`). Each is loaded in a
 subshell, so nothing stays in your shell or reaches the other process. Git ignores all three.
 
 ```sh
