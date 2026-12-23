@@ -1,6 +1,6 @@
 # PLAN-02: Billing calculations
 
-Status: Building (C-02-005) — next: EVN comparison and room check, then stop for the owner's OK
+Status: Proof — next: full checks and the PROOF log, then stop for the owner's OK
 Spec: docs/spec/SPEC-02.md (approved 2026-12-23, revision 5)
 Branch: `feat/02-billing-calculations`
 

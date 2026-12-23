@@ -438,6 +438,8 @@ func TestComparisonCases(t *testing.T) {
 	blank.FullyDeclared = nil
 	changed := declared(billing.Student, 2)
 	changed.DeclaredPeopleChanged = true
+	familyChanged := family // Q-8 holds every category, families included, until EVN's treatment is confirmed
+	familyChanged.DeclaredPeopleChanged = true
 	short := lease(declared(billing.Student, 2), d(2026, 6, 1), d(2027, 5, 1))
 	tier2 := billing.Basis{Tier2All: true}
 	for _, c := range []struct {
@@ -463,6 +465,7 @@ func TestComparisonCases(t *testing.T) {
 		{"blank declaration", blank, nov, billing.Basis{}, billing.DeclarationUnknown},
 		{"unknown category", billing.Room{FullyDeclared: boolp(true), DeclaredPeople: 2}, nov, billing.Basis{}, billing.CategoryUnknown},
 		{"declared people changed", changed, nov, billing.Basis{}, billing.DeclaredPeopleChanged},
+		{"family, declared people changed mid-period", familyChanged, nov, billing.Basis{}, billing.DeclaredPeopleChanged},
 		{"fully declared, zero people", declared(billing.Student, 0), nov, billing.Basis{}, billing.ZeroQuota},
 		{"irregular period, quarters", declared(billing.Student, 2), period(d(2026, 11, 15), d(2026, 12, 16)), billing.Basis{}, billing.PeriodNotRegular},
 		{"irregular period, full quota", family, period(d(2026, 11, 15), d(2026, 12, 16)), billing.Basis{}, billing.PeriodNotRegular},
