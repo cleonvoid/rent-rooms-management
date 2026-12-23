@@ -118,31 +118,6 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 	a.render(w, http.StatusOK, pageLang(r, s), "home.html", v)
 }
 
-// admin guards every /admin route: a landlord gets 404, a signed-out request goes to /login (FR-11). Only a GET to an existing
-// route (known) is activity. On a POST the session is only read; the account function records the activity after the
-// password check (C-01-010).
-func (a *app) admin(known bool, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		s, err := a.session(r, known && r.Method == http.MethodGet)
-		switch {
-		case err != nil:
-			a.unavailable(w, r, err)
-		case s.signedIn() && !s.admin:
-			http.NotFound(w, r)
-		case !s.signedIn():
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-		default:
-			w.Header().Set("Cache-Control", "no-store")
-			next(w, r)
-		}
-	}
-}
-
-// adminPlaceholder stands in for the Admin pages until C-01-012.
-func (a *app) adminPlaceholder(w http.ResponseWriter, r *http.Request) {
-	a.render(w, http.StatusOK, pageLang(r, session{}), "admin.html", nil) // shortcut: cookie language only; C-01-012 passes the session
-}
-
 // logout is POST /logout: this session only, whichever role it belongs to.
 func (a *app) logout(w http.ResponseWriter, r *http.Request) {
 	if token := tokenHash(r); token != nil {

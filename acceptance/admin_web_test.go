@@ -295,7 +295,7 @@ func TestNoRouteTargetsAdmin(t *testing.T) {
 }
 
 // AC-15, SPEC-01 §3 Routes: an action that doesn't fit the status, or an unknown id, gets 404 on GET and POST and changes
-// nothing; a used request_id is checked first and gets 409.
+// nothing. A used request_id gets 409 before the status is checked (SPEC-01 §3 Routes; the full order is TestRepeatPrecedence).
 func TestInvalidTransitionGives404(t *testing.T) {
 	s, a, ab := solo(t, opts{})
 	l := s.env.NewLandlord(t)

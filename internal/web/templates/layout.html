@@ -29,3 +29,46 @@
   <path d="M12 7.5v5.5"></path>
   <circle cx="12" cy="16.5" r="0.9" fill="currentColor" stroke="none"></circle>
 </svg>{{end}}
+
+{{define "wait-icon"}}<svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="9.5"></circle>
+  <path d="M12 7v5l3.5 2"></path>
+</svg>{{end}}
+
+{{define "ok-icon"}}<svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="m8 12.5 2.8 2.8L16.5 9.5"></path></svg>{{end}}
+
+{{/* Admin parts. . is a landlordRow, or an adminView for the alerts. */}}
+{{define "landlord-meta"}}<div><dt>{{t "admin.phone"}}</dt><dd>{{.Phone}}</dd></div>
+{{if .Code}}<div><dt>{{t "admin.code"}}</dt><dd>{{.Code}}</dd></div>{{end}}{{end}}
+
+{{define "status"}}{{if .Disabled}}<p class="status status-off">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"></rect><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path></svg>
+  <span>{{t "admin.status_off"}}</span>
+</p>{{else}}<p class="status status-on">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="m8 12.5 2.8 2.8L16.5 9.5"></path></svg>
+  <span>{{t "admin.status_on"}}</span>
+</p>{{end}}{{end}}
+
+{{define "admin-alert"}}{{if .Minutes}}<div id="admin-alert" class="alert alert-warn" role="alert">
+  {{template "wait-icon"}}
+  <p>{{if .Hours}}{{printf (t "admin.error_rate_limited_hours") .Hours}}{{else}}{{printf (t "admin.error_rate_limited") .Minutes}}{{end}}</p>
+</div>{{else if .Error}}<div id="admin-alert" class="alert alert-error" role="alert">
+  {{template "error-icon"}}
+  <p>{{t .Error}}</p>
+</div>{{end}}{{end}}
+
+{{define "admin-password"}}<div class="field field-password">
+  <label for="admin-password">{{t "admin.password_confirm_label"}}</label>
+  <input id="admin-password" name="admin_password" type="password" autocomplete="current-password" autocapitalize="none"
+    autocorrect="off" spellcheck="false" data-password{{if .Error}} aria-describedby="admin-alert"{{end}}>
+  <label class="check-row" data-show-password-row hidden>
+    <input type="checkbox" data-show-password>
+    <span>{{t "login.show_password"}}</span>
+  </label>
+</div>{{end}}
+
+{{define "admin-head"}}<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/show-password.js" defer></script>
+<title>{{if .Error}}{{printf "%s: " (t "login.title_error")}}{{end}}{{printf "%s · %s" (t "admin.nav_title") (t "app.name")}}</title>{{end}}

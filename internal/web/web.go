@@ -22,7 +22,8 @@ type Config struct {
 	TrustedProxy string           // IP of the reverse proxy whose X-Forwarded-For is used; empty trusts none
 	Now          func() time.Time // clock; time.Now in production
 	Logger       *slog.Logger
-	// PasswordChecked runs after every password check, whatever its result, and before a session is stored.
+	// PasswordChecked runs after every password check (sign-in and Admin confirmation), whatever its result, before anything
+	// is stored.
 	// Tests use it to count checks and to force a race; nil in production.
 	PasswordChecked func()
 	// LandlordTx runs inside every request transaction, after its landlord is set ("" for none), with that transaction.
@@ -69,13 +70,16 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /lang", a.setLang)
 	mux.HandleFunc("GET /{$}", a.home)
 	mux.Handle("GET /static/", http.FileServerFS(staticFiles))
-	mux.HandleFunc("GET /admin", a.admin(true, a.adminPlaceholder))
-	mux.HandleFunc("GET /admin/landlords/new", a.admin(true, a.adminPlaceholder))
-	notYet := a.admin(false, func(w http.ResponseWriter, r *http.Request) { // the rest of the Admin routes: C-01-012
-		http.Error(w, "not implemented", http.StatusNotImplemented)
-	})
-	mux.HandleFunc("/admin", notYet) // any other method on /admin is still guarded: 404 for a landlord, not 405
-	mux.HandleFunc("/admin/", notYet)
+	mux.HandleFunc("GET /admin", a.admin("list", true, a.adminList))
+	mux.HandleFunc("GET /admin/landlords/new", a.admin("create_landlord", true, a.createForm))
+	mux.HandleFunc("POST /admin/landlords", a.admin("create_landlord", true, a.createLandlord))
+	for path, action := range adminActions {
+		mux.HandleFunc("GET /admin/landlords/{id}/"+path, a.admin(action, true, a.confirmPage(path)))
+		mux.HandleFunc("POST /admin/landlords/{id}/"+path, a.admin(action, true, a.confirmAction(path)))
+	}
+	unknown := a.admin("list", false, func(w http.ResponseWriter, r *http.Request, _ session) { http.NotFound(w, r) })
+	mux.HandleFunc("/admin", unknown) // any other method or path under /admin is still guarded: 404 for a landlord, not 405
+	mux.HandleFunc("/admin/", unknown)
 	return http.NewCrossOriginProtection().Handler(mux) // every route, before any session check (SPEC-01 §3)
 }
 

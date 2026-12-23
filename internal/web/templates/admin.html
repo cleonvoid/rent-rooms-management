@@ -1,13 +1,54 @@
 <!doctype html>
 <html lang="{{lang}}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/static/app.css">
-<title>{{t "admin.badge"}}</title></head>
+<head>
+{{template "admin-head" .}}
+</head>
 <body>
-<main>
-<p><span>{{t "admin.badge"}}</span></p>
-<p>{{t "admin.placeholder"}}</p>
-<form method="post" action="/logout"><button type="submit">{{t "home.sign_out"}}</button></form>
-</main>
+<div class="page">
+  {{template "topbar" (bar "admin.nav_title" .Back)}}
+  <div class="page-body">
+    <main class="main home-main admin-main">
+      <div class="home-masthead">
+        <h1 class="home-title">{{t "admin.list_title"}}</h1>
+        <span class="home-role-pill admin-pill">{{t "admin.badge"}}</span>
+      </div>
+      <div class="admin-create">
+        <a class="btn btn-primary" href="/admin/landlords/new">{{t "admin.create"}}</a>
+      </div>
+      {{with .Landlords}}
+      <ul class="admin-list">
+        {{range .}}
+        <li class="admin-row" data-landlord="{{.ID}}" data-status="{{if .Disabled}}disabled{{else}}enabled{{end}}">
+          <h2 class="admin-row-name">{{.Name}}</h2>
+          <dl class="admin-row-meta">{{template "landlord-meta" .}}</dl>
+          {{template "status" .}}
+          <div class="row-actions">
+            <a class="btn btn-secondary" href="/admin/landlords/{{.ID}}/reset-password"><span>{{t "admin.action_reset"}}</span><span class="visually-hidden">{{printf ": %s" .Name}}</span></a>
+            {{if .Disabled}}<a class="btn btn-secondary" href="/admin/landlords/{{.ID}}/enable"><span>{{t "admin.action_enable"}}</span><span class="visually-hidden">{{printf ": %s" .Name}}</span></a>
+            {{else}}<a class="btn btn-secondary" href="/admin/landlords/{{.ID}}/disable"><span>{{t "admin.action_disable"}}</span><span class="visually-hidden">{{printf ": %s" .Name}}</span></a>{{end}}
+          </div>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <section class="home-card" aria-labelledby="empty-heading">
+        <div class="home-icon-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"></circle><path d="M3 20a6 6 0 0 1 12 0"></path><path d="M18 8v6"></path><path d="M15 11h6"></path></svg>
+        </div>
+        <h2 id="empty-heading" class="home-card-title">{{t "admin.empty_title"}}</h2>
+        <p class="home-card-body">{{t "admin.empty_body"}}</p>
+      </section>
+      {{end}}
+      <div class="action-footer">
+        <form method="post" action="/logout">
+          <button class="btn btn-secondary home-logout-btn" type="submit">
+            <svg class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="M16 17l5-5-5-5"></path><path d="M21 12H9"></path></svg>
+            <span>{{t "home.sign_out"}}</span>
+          </button>
+        </form>
+      </div>
+    </main>
+  </div>
+</div>
 </body>
 </html>

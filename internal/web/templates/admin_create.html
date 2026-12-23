@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "admin-head" .}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "admin.nav_title" .Back)}}
+  <div class="page-body">
+    <main class="main login-panel">
+      <div class="page-header">
+        <h1 id="create-title" class="page-title">{{t "admin.create_title"}}</h1>
+      </div>
+      {{template "admin-alert" .}}
+      <form class="stack-form" method="post" action="/admin/landlords" aria-labelledby="create-title" novalidate>
+        <input type="hidden" name="request_id" value="{{.RequestID}}">
+        <div class="field">
+          <label for="name">{{t "admin.name_label"}}</label>
+          <input id="name" name="name" type="text" autocomplete="off" value="{{.Name}}">
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label for="phone">{{t "admin.phone_label"}}</label>
+            <span id="phone-hint" class="field-hint">{{t "login.phone_hint"}}</span>
+          </div>
+          <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="off" aria-describedby="phone-hint" value="{{.Phone}}">
+        </div>
+        <hr class="field-group-rule">
+        {{if not .Minutes}}{{template "admin-password" .}}{{end}}
+        <div class="action-footer">
+          {{if .Minutes}}<a class="btn btn-primary" href="/admin">{{t "admin.back"}}</a>
+          {{else}}<button class="btn btn-primary" type="submit">{{t "admin.create_submit"}}</button>
+          <a class="btn btn-secondary" href="/admin">{{t "admin.back"}}</a>{{end}}
+        </div>
+      </form>
+    </main>
+  </div>
+</div>
+</body>
+</html>

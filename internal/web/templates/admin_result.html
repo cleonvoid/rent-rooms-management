@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "admin-head" .}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "admin.nav_title" .Back)}}
+  <div class="page-body">
+    <main class="main login-panel">
+      <div class="page-header">
+        <h1 class="page-title">{{if eq .Result "created"}}{{t "admin.result_created_title"}}{{else if eq .Result "reset-password"}}{{t "admin.result_reset_title"}}{{else if eq .Result "disable"}}{{t "admin.result_disable_title"}}{{else if eq .Result "enable"}}{{t "admin.result_enable_title"}}{{else}}{{t "admin.already_title"}}{{end}}</h1>
+      </div>
+      {{if eq .Result "already"}}
+      <div class="alert alert-warn" role="status">
+        <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 11v5.5"></path><circle cx="12" cy="7.5" r="0.9" fill="currentColor" stroke="none"></circle></svg>
+        <p>{{t "admin.already_body"}}</p>
+      </div>
+      {{else}}
+      <div class="alert alert-ok" role="status">
+        {{template "ok-icon"}}
+        <p>{{if eq .Result "created"}}{{t "admin.result_created_body"}}{{else if eq .Result "reset-password"}}{{t "admin.result_reset_body"}}{{else if eq .Result "disable"}}{{t "admin.result_disable_body"}}{{else}}{{t "admin.result_enable_body"}}{{end}}</p>
+      </div>
+      {{with .L}}{{if .Name}}
+      <section class="summary-card">
+        <h2 class="admin-row-name">{{.Name}}</h2>
+        <dl>{{template "landlord-meta" .}}</dl>
+      </section>
+      {{end}}{{end}}
+      {{if .Password}}
+      <section class="password-reveal" aria-labelledby="pw-label">
+        <p id="pw-label" class="password-reveal-label">{{t "admin.new_password"}}</p>
+        <p class="password-words" aria-label="{{.Password}}" data-new-password="{{.Password}}">{{range .Words}}<span class="pw-group"><span>{{.Text}}</span>{{if .Dash}}<span class="sep" aria-hidden="true">{{"-"}}</span>{{end}}</span>{{end}}</p>
+        <p class="password-type-hint">{{t "admin.password_type_hint"}}</p>
+        <p class="password-note">{{t "admin.password_note"}}</p>
+      </section>
+      {{end}}
+      {{end}}
+      <div class="action-footer">
+        <a class="btn btn-primary" href="/admin">{{t "admin.back_to_list"}}</a>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

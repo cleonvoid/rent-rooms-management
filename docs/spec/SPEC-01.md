@@ -3,6 +3,8 @@
 Status: Approved
 Revision 2 approved by the owner on 2026-12-23, including DEC-9 to DEC-13. With PLAN-01 revision 2 the owner also approved: AC-16 moves
 time in the database, a POST whose action doesn't fit the status gets 404 (§3 Routes), and the command's reset targets a user (§3 Owner command).
+On 2026-12-23 (C-01-012 review) the owner approved the request_id precedence in §3 Routes: 409 for a used request_id comes after
+the password check and the target lookup, and before the status check. No migration is needed.
 First approved by the owner on 2026-12-22, including the edge cases in §4 and DEC-1 through DEC-8.
 Revision 2 adds iPad support (§3 Screens, AC-1), the empty-field check (§3 Login) and web Admin for INTENT-01 OUT-5 and the
 [Admin decisions for the family pilot](../open-questions.md#admin-decisions-for-the-family-pilot): FR-9 to FR-13, DEC-9 to DEC-13,
@@ -192,7 +194,7 @@ or address.
 | GET `/admin/landlords/new` | – | create form: name, phone, Admin password, fresh request_id | as `/admin` |
 | POST `/admin/landlords` | name, phone, admin_password, request_id | 200 result page with the generated password | wrong or missing Admin password → 401, nothing created; bad or existing phone → 422; rate-limited → 429; request_id already used → 409 "already done", no password |
 | GET `/admin/landlords/{id}/{action}` | action = `reset-password`, `disable` or `enable` | confirmation page with a fresh request_id | unknown id, or action not valid for the current status → 404 |
-| POST `/admin/landlords/{id}/{action}` | admin_password, request_id | 200 result page (with the password after a reset) | as POST `/admin/landlords`. A used request_id is checked first → 409. Otherwise an unknown id, or an action that doesn't fit the current status → 404, nothing changes, a refusal entry |
+| POST `/admin/landlords/{id}/{action}` | admin_password, request_id | 200 result page (with the password after a reset) | as POST `/admin/landlords`. After successful authentication and confirmation that the target exists, a previously successful request_id returns 409 before checking whether the action fits the account’s current status. The action is never applied twice, and the generated password is never shown again. Otherwise an unknown id, or an action that doesn't fit the current status → 404, nothing changes, a refusal entry |
 
 - An Admin session on `/` → 303 `/admin`. Admin and landlord sessions share the cookie; the server looks the token up in `sessions`
   and `admin_sessions`. Every Admin page sends `Cache-Control: no-store`, and the generated password never appears in a URL or log.

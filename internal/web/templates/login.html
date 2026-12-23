@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/static/app.css">
-<script src="/static/login.js" defer></script>
+<script src="/static/show-password.js" defer></script>
 <title>{{if .Error}}{{printf "%s: " (t "login.title_error")}}{{end}}{{printf "%s · %s" (t "login.title") (t "app.name")}}</title>
 </head>
 <body>
@@ -41,9 +41,9 @@
         <div class="field field-password">
           <label for="password">{{t "login.password_label"}}</label>
           <input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="none"
-            autocorrect="off" spellcheck="false" enterkeyhint="go" required{{if .Error}} aria-describedby="login-alert"{{end}}>
+            autocorrect="off" spellcheck="false" enterkeyhint="go" data-password required{{if .Error}} aria-describedby="login-alert"{{end}}>
           <label class="check-row" for="show-password" data-show-password-row hidden>
-            <input id="show-password" type="checkbox">
+            <input id="show-password" type="checkbox" data-show-password>
             <span>{{t "login.show_password"}}</span>
           </label>
         </div>

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "admin-head" .}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "admin.nav_title" .Back)}}
+  <div class="page-body">
+    <main class="main login-panel">
+      <div class="page-header">
+        <h1 id="confirm-title" class="page-title">{{if eq .Action "disable"}}{{t "admin.disable_title"}}{{else if eq .Action "enable"}}{{t "admin.enable_title"}}{{else}}{{t "admin.reset_title"}}{{end}}</h1>
+      </div>
+      {{template "admin-alert" .}}
+      <section class="summary-card" aria-label="{{t "admin.selected"}}">
+        <h2 class="admin-row-name">{{.L.Name}}</h2>
+        <dl>{{template "landlord-meta" .L}}</dl>
+        {{template "status" .L}}
+      </section>
+      {{if eq .Action "disable"}}
+      <ul class="what-happens">
+        <li>{{t "admin.disable_1"}}</li>
+        <li>{{t "admin.disable_2"}}</li>
+        <li>{{t "admin.disable_3"}}</li>
+      </ul>
+      {{else if eq .Action "enable"}}
+      <ul class="what-happens">
+        <li>{{t "admin.enable_1"}}</li>
+        <li>{{t "admin.enable_2"}}</li>
+      </ul>
+      {{else}}
+      <ul class="what-happens">
+        <li>{{t "admin.reset_1"}}</li>
+        <li>{{t "admin.reset_2"}}</li>
+        <li>{{t "admin.reset_3"}}</li>
+        <li>{{t "admin.reset_4"}}</li>
+      </ul>
+      {{end}}
+      <form class="stack-form" method="post" action="/admin/landlords/{{.L.ID}}/{{.Action}}" aria-labelledby="confirm-title" novalidate>
+        <input type="hidden" name="request_id" value="{{.RequestID}}">
+        {{if not .Minutes}}{{template "admin-password" .}}{{end}}
+        <div class="action-footer">
+          {{if .Minutes}}<a class="btn btn-primary" href="/admin">{{t "admin.back"}}</a>
+          {{else}}{{if eq .Action "disable"}}<button class="btn btn-danger" type="submit">{{t "admin.action_disable"}}</button>
+          {{else if eq .Action "enable"}}<button class="btn btn-primary" type="submit">{{t "admin.action_enable"}}</button>
+          {{else}}<button class="btn btn-primary" type="submit">{{t "admin.action_reset"}}</button>{{end}}
+          <a class="btn btn-secondary" href="/admin">{{t "admin.back"}}</a>{{end}}
+        </div>
+      </form>
+    </main>
+  </div>
+</div>
+</body>
+</html>

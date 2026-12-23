@@ -102,34 +102,9 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 // signIn runs one attempt in tx. Attempts for the same address or number wait for each other, so concurrent ones can't pass a
 // limit; locks are always taken address first, then number. lang, if set, is a choice made before sign-in and is saved (FR-7).
 func (a *app) signIn(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte, number string, valid bool, password, lang string) (attempt, error) {
-	for _, k := range [][]byte{addrKey, phoneKey} {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(binary.BigEndian.Uint64(k))); err != nil {
-			return attempt{}, err
-		}
-	}
-
-	// Over a limit: 429, no password check, nothing recorded, no wait extended (DEC-4). Judged once the locks are held.
-	now := a.Now()
-	var wait time.Duration
-	var recent int
-	var oldest *time.Time
-	if err := tx.QueryRow(ctx, `SELECT count(*), min(at) FROM login_attempts WHERE address_key = $1 AND at > $2 AND at <= $3`,
-		addrKey, now.Add(-auth.Window), now).Scan(&recent, &oldest); err != nil {
-		return attempt{}, err
-	}
-	if recent >= addressLimit {
-		wait = oldest.Add(auth.Window).Sub(now)
-	}
-	var lockedUntil *time.Time
-	err := tx.QueryRow(ctx, `SELECT locked_until FROM login_waits WHERE phone_key = $1`, phoneKey).Scan(&lockedUntil)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return attempt{}, err
-	}
-	if lockedUntil != nil && lockedUntil.After(now) {
-		wait = max(wait, lockedUntil.Sub(now))
-	}
-	if wait > 0 {
-		return attempt{wait: wait}, nil
+	wait, err := a.waitFor(ctx, tx, addrKey, phoneKey)
+	if err != nil || wait > 0 {
+		return attempt{wait: wait}, err
 	}
 
 	// One hash per attempt, against a dummy for an unknown or malformed number, so timing doesn't tell which numbers exist.
@@ -149,18 +124,15 @@ func (a *app) signIn(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte, n
 			return attempt{}, err
 		}
 	}
-	select { // a client that left doesn't keep its connection and locks while waiting for a slot
-	case a.hashSlots <- struct{}{}:
-	case <-ctx.Done():
-		return attempt{}, ctx.Err()
+	ok, err := a.verify(ctx, hash, password)
+	if err != nil {
+		return attempt{}, err
 	}
-	ok := auth.Verify(hash, password)
-	<-a.hashSlots
 	if a.PasswordChecked != nil {
 		a.PasswordChecked()
 	}
 	ok = ok && userID != "" && enabled && (isAdmin || landlordID != nil)
-	now = a.Now() // the check took time: waits and sessions start from its end
+	now := a.Now() // the check took time: waits and sessions start from its end
 
 	if ok { // FR-4: with the user row locked, the epoch read with the hash is unchanged and the user still enabled
 		if _, err := tx.Exec(ctx, `SELECT set_config('app.user_id', $1, true)`, userID); err != nil {
@@ -197,6 +169,49 @@ func (a *app) signIn(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte, n
 			tokenHash[:], userID, *landlordID, now, now.Add(landlordLifetime))
 	}
 	return res, err
+}
+
+// waitFor takes the locks for the address and the number, address first, so concurrent attempts can't pass a limit, and
+// returns how long either must still wait (DEC-4); 0 lets the attempt go on. Used by sign-in and Admin confirmations.
+func (a *app) waitFor(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte) (time.Duration, error) {
+	for _, k := range [][]byte{addrKey, phoneKey} {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(binary.BigEndian.Uint64(k))); err != nil {
+			return 0, err
+		}
+	}
+	// Over a limit: 429, no password check, nothing recorded, no wait extended. Judged once the locks are held.
+	now := a.Now()
+	var wait time.Duration
+	var recent int
+	var oldest *time.Time
+	if err := tx.QueryRow(ctx, `SELECT count(*), min(at) FROM login_attempts WHERE address_key = $1 AND at > $2 AND at <= $3`,
+		addrKey, now.Add(-auth.Window), now).Scan(&recent, &oldest); err != nil {
+		return 0, err
+	}
+	if recent >= addressLimit {
+		wait = oldest.Add(auth.Window).Sub(now)
+	}
+	var lockedUntil *time.Time
+	err := tx.QueryRow(ctx, `SELECT locked_until FROM login_waits WHERE phone_key = $1`, phoneKey).Scan(&lockedUntil)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return 0, err
+	}
+	if lockedUntil != nil && lockedUntil.After(now) {
+		wait = max(wait, lockedUntil.Sub(now))
+	}
+	return wait, nil
+}
+
+// verify checks a password with at most 4 hashes at once (PLAN-01 §4). A client that left doesn't keep its connection and
+// locks while waiting for a slot.
+func (a *app) verify(ctx context.Context, hash, password string) (bool, error) {
+	select {
+	case a.hashSlots <- struct{}{}:
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	defer func() { <-a.hashSlots }()
+	return auth.Verify(hash, password), nil
 }
 
 // recordFailure counts a failure for the address and the number; every 5th consecutive one for the number starts a wait (DEC-4).

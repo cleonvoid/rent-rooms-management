@@ -1002,6 +1002,14 @@ body {
   padding: 2px 10px;
 }
 
+/* A word and the dash after it wrap together, so no line starts with a dash (C-01-012 review). */
+.password-words .pw-group {
+  display: inline-flex;
+  gap: var(--space-2);
+  background: none;
+  padding: 0;
+}
+
 .password-words .sep {
   background: none;
   padding: 2px 0;
