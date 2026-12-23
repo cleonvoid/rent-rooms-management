@@ -67,7 +67,10 @@ Test that failed attempts and password resets leave no raw phone number or passw
 
 | Table | Main columns | Keys and constraints |
 |---|---|---|
-| `activity_log` L | at, user_id, action, entity, entity_id, before, after | `app` can only insert and read |
+| `activity_log` L | at, user_id, action, entity, entity_id, before, after | `app` can only insert and read; triggers refuse update, delete and truncate for every role; **no foreign keys** (an entry outlives what it names). Created in row 3 (SPEC-03, Q-25) |
+
+Row 3 on: one trigger logs every insert, update and delete of `buildings`, `rooms`, `fees` and `charge_rules` in the same
+transaction, with `user_id` from `app.user_id` (SPEC-03 DEC-1).
 
 ### Buildings and prices (rows 2 and 3)
 
@@ -76,21 +79,24 @@ Test that failed attempts and password resets leave no raw phone number or passw
 | `tariffs` | decision, valid_from, valid_to (empty = open) | not blank; valid_to > valid_from; no overlap (`EXCLUDE USING gist` on the `daterange`, no `btree_gist` needed). Seed: Decision 2892 from 2026-11-01 |
 | `tariff_tiers` | tariff_id, tier, upper_kwh (per full quota, empty for the last), price (VND/kWh before VAT) | primary key (tariff_id, tier); tier ≥ 1; price > 0; upper > 0; one empty upper per tariff. Tier numbering and rising limits are checked when loaded (`tariff_invalid`) |
 | `vat_rates` | rate_bp (800 = 8%), valid_from, valid_to, source, confirmed_on | 0–10000 bp; source not blank; `confirmed_on` required; valid_to > valid_from; no overlap. **No row seeded** (SPEC-02 DEC-6) |
-| `buildings` L | name, address, bank details for VietQR | |
-| `rooms` L | building_id, name, list_rent, under_maintenance | unique name per building |
-| `charge_rules` L | building_id, room_id (empty = whole building), code, name, method, price, valid dates | price ≥ 0, two overlap checks below |
+| `buildings` L | name, address (bank details for VietQR: row 9) | unique name per landlord |
+| `rooms` L | building_id, name, list_rent (asking price), under_repair, archived_at | name unique in the building among rooms not archived |
+| `fees` L | building_id, name, kind (`electricity`, `water`, `other`) | unique name per building; one electricity and one water fee per building; never updated |
+| `charge_rules` L | building_id, fee_id, room_id (empty = whole building), method, price, valid_from, valid_to | price 0–1,000,000,000 and empty only for `metered_tiered`; method allowed for the fee's kind (trigger, SPEC-03 DEC-2); dates on day 1 (Q-24); only an empty `valid_to` may be set, once (trigger); room and fee in the same building (composite keys); two overlap checks below |
 
 Use two [partial exclusion constraints](https://www.postgresql.org/docs/19/sql-createtable.html)
 on the effective dates. A single equality check on a nullable room would let two building defaults overlap.
 
-- For `room_id IS NULL`, compare landlord, building and fee code.
-- For `room_id IS NOT NULL`, compare landlord, building, room and fee code. The room must belong to that building.
+- For `room_id IS NULL`, compare landlord and fee (a fee belongs to one building).
+- For `room_id IS NOT NULL`, compare landlord, fee and room. The room must belong to the fee's building.
+- Both need `btree_gist` for equality on `uuid` (migration 4).
 - Test both conflicts, adjacent dates and a room override that runs alongside the building default.
 
 Rates (migration 3): `app` has `SELECT` only. A trigger refuses every update, delete and `TRUNCATE`, except closing an empty
 `valid_to` once on `tariffs` and `vat_rates`; `tariff_tiers` never changes. A new rate is a new migration (SPEC-02 DEC-7).
 
-A room's status isn't stored. "Occupied" means it has an active contract, so the two can never disagree.
+`app` updates only `buildings (name, address)`, `rooms (name, list_rent, under_repair, archived_at)` and
+`charge_rules (valid_to)`; it never updates `fees` (SPEC-03 §3). A room's status isn't stored. "Occupied" means it has an active contract, so the two can never disagree.
 
 ### Tenants and contracts (row 4)
 

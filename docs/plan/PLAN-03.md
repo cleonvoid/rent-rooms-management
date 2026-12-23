@@ -1,6 +1,6 @@
 # PLAN-03: Buildings, rooms and prices
 
-Status: Building (C-03-002, C-03-003) — next: mock-up and migration 4, both stop for review
+Status: Building (C-03-004) — next: landlord-only guard, buildings and rooms pages
 Spec: docs/spec/SPEC-03.md (approved 2026-12-23, revision 2)
 Branch: `feat/03-buildings-rooms-prices`
 

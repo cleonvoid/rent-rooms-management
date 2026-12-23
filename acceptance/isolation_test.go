@@ -42,6 +42,22 @@ func TestNoContextNoRows(t *testing.T) {
 	if n != 0 {
 		t.Errorf("app role without a landlord sees %d landlords, want 0", n)
 	}
+	// SPEC-03 AC-6: the same for every settings table, with rows of a real landlord present.
+	l := env.NewLandlord(t)
+	if err := db.InTx(t.Context(), env.App, l.ID, l.UserID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(t.Context(), `INSERT INTO buildings (landlord_id, name) VALUES ($1, 'Nhà Ẩn')`, l.ID)
+		return err
+	}); err != nil {
+		t.Fatalf("blocked setup: %v", err)
+	}
+	for _, table := range []string{"buildings", "rooms", "fees", "charge_rules", "activity_log"} {
+		if err := env.App.QueryRow(t.Context(), `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 0 {
+			t.Errorf("app role without a landlord sees %d rows of %s (err %v), want 0", n, table, err)
+		}
+	}
+	if _, err := env.App.Exec(t.Context(), `INSERT INTO buildings (landlord_id, name) VALUES ($1, 'Nhà Lạ')`, l.ID); err == nil {
+		t.Error("app role without a landlord inserted a building")
+	}
 }
 
 func landlordNames(t *testing.T, pool *pgxpool.Pool, id string) []string {
@@ -145,11 +161,16 @@ func TestLoginTableGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
+		"activity_log INSERT,SELECT",
 		"admin_sessions DELETE,INSERT,SELECT",
+		"buildings DELETE,INSERT,SELECT",
+		"charge_rules DELETE,INSERT,SELECT",
+		"fees DELETE,INSERT,SELECT",
 		"landlords SELECT",
 		"login_attempts DELETE,INSERT,SELECT",
 		"login_waits DELETE,INSERT,SELECT,UPDATE",
 		"memberships SELECT",
+		"rooms DELETE,INSERT,SELECT",
 		"sessions DELETE,INSERT,SELECT",
 		"tariff_tiers SELECT",
 		"tariffs SELECT",
@@ -169,7 +190,8 @@ func TestLoginTableGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = []string{"admin_sessions.last_seen_at", "users.language"}
+	want = []string{"admin_sessions.last_seen_at", "buildings.address", "buildings.name", "charge_rules.valid_to",
+		"rooms.archived_at", "rooms.list_rent", "rooms.name", "rooms.under_repair", "users.language"}
 	if !slices.Equal(got, want) {
 		t.Errorf("app column UPDATE grants (besides login_waits): got %q, want %q", got, want)
 	}
