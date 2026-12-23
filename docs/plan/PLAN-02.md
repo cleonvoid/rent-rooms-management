@@ -1,6 +1,6 @@
 # PLAN-02: Billing calculations
 
-Status: Proof — next: full checks and the PROOF log, then stop for the owner's OK
+Status: Done 2026-12-23 — DEC-6, Q-18, Q-19 and Q-2 open, held by their safeguards; no VAT rate seeded
 Spec: docs/spec/SPEC-02.md (approved 2026-12-23, revision 5)
 Branch: `feat/02-billing-calculations`
 
@@ -18,20 +18,20 @@ Database tests follow one pattern (risks in §4):
 
 | AC | Test (card that turns it green) | Fails now? (real output) |
 |---|---|---|
-| AC-1 | `TestTieredPricing` (004): the four golden amounts for a given basis, each run twice · `TestComparisonGolden` (005): the same cases chosen from room facts, the two-room example, `metered_tiered` = comparison | yes: failing assertion, "not implemented" (skeleton) |
-| AC-2 | `TestTierBoundaries` (004) | yes: failing assertion, "not implemented" (skeleton) |
-| AC-3 | `TestComparisonCases` (005): every case and hold, lease boundaries, zero quota, other renters · `TestRegularMonth` (005): consecutive schedules | yes: failing assertion, "not implemented"; `TestRegularMonth` and `AddMonths` fail on zero values from the skeleton |
-| AC-4 | `TestRoomCheck` (005) | yes: failing assertion, "not implemented" (skeleton) |
-| AC-5 | `TestTariffSplit` (004): 127,375 / 133,920, uneven 107,241 / 105,770 = 213,011, flat 3,001 and a per-room line stay one line · `TestComparisonSplit` (005): tier 2 for all 148,327 / 155,520 | yes: failing assertion, "not implemented" (skeleton) |
-| AC-6 | `TestRatesLoader` (002): `no_tariff` 2026-10-15, a gap, four broken tariffs → `tariff_invalid`, an uncovered VAT window is returned empty, not refused · `TestRatesPricing` (004): `no_vat_rate` on the migrated database (2026-11-30); January 2027 with the fixture → `no_vat_rate` 2027-01-31, with date 2027-02-03 → `no_vat_rate` 2027-02-03, with 2027-02-08 → `invalid_vat_date`; with the 8% fixture, 2026-11-01 to 2026-12-01 prices and the line carries tariff id, VAT rate id, quota and tier rows; `empty_period` | yes: blocked setup, `relation "tariffs"` or `"vat_rates" does not exist` (SQLSTATE 42P01) · `TestRatesPricing` subtest on the migrated database: "not implemented" |
-| AC-7 | `TestRent` (003) | yes: failing assertion, "not implemented" (skeleton) |
-| AC-8 | `TestUsage` (003) | yes: failing assertion, "not implemented" (skeleton) |
-| AC-9 | `TestFinalPriceLines` (003) | yes: failing assertion, "not implemented" (skeleton) |
-| AC-10 | `TestRatesGrantsAndImmutability` (002): `app` can only read; overlap, missing `confirmed_on`, zero-length row, every forbidden change, delete and truncate refused; closing the seed and adding a successor works, and the loader returns the right tariff before and across the change · `TestLoginTableGrants` (002, updated there) · `TestRatesPricing` (004): those periods price from the right rows | yes: blocked setup, `relation "tariffs"` or `"vat_rates" does not exist` (SQLSTATE 42P01) |
-| AC-11 | `TestOverflow` (003) | yes: failing assertion, "not implemented" (skeleton) |
-| AC-12 | `TestInvalidInput` (003) · `TestTierBoundaries` (004): negative quota | yes: failing assertion, "not implemented" (skeleton); the negative quota is checked in `TestTierBoundaries` (004), since `PriceTiered` takes the quota |
-| AC-13 | `TestVATWindow` (004, value fixtures) · `TestRatesPricing` (004, the database cases with only the 8% fixture) | yes: failing assertion, "not implemented" (skeleton) (`TestVATWindow`; `VATWindow` fails on zero values) · yes: blocked setup, `relation "tariffs"` or `"vat_rates" does not exist` (SQLSTATE 42P01) (`TestRatesPricing`) |
-| (risk) | `TestRatesDateRoundTrip` (002): a tariff and a VAT row starting and ending on given dates come back from the loader as the same calendar dates at midnight `Asia/Ho_Chi_Minh` | yes: blocked setup, `relation "tariffs"` or `"vat_rates" does not exist` (SQLSTATE 42P01) |
+| AC-1 | `TestTieredPricing` (004): the four golden amounts for a given basis, each run twice · `TestComparisonGolden` (005): the same cases chosen from room facts, the two-room example, `metered_tiered` = comparison | yes at C-02-001 (see card); passes now |
+| AC-2 | `TestTierBoundaries` (004) | yes at C-02-001 (see card); passes now |
+| AC-3 | `TestComparisonCases` (005): every case and hold, lease boundaries, zero quota, other renters · `TestRegularMonth` (005): consecutive schedules | yes at C-02-001 (see card); passes now |
+| AC-4 | `TestRoomCheck` (005) | yes at C-02-001 (see card); passes now |
+| AC-5 | `TestTariffSplit` (004): 127,375 / 133,920, uneven 107,241 / 105,770 = 213,011, flat 3,001 and a per-room line stay one line · `TestComparisonSplit` (005): tier 2 for all 148,327 / 155,520 | yes at C-02-001 (see card); passes now |
+| AC-6 | `TestRatesLoader` (002): `no_tariff` 2026-10-15, a gap, four broken tariffs → `tariff_invalid`, an uncovered VAT window is returned empty, not refused · `TestRatesPricing` (004): `no_vat_rate` on the migrated database (2026-11-30); January 2027 with the fixture → `no_vat_rate` 2027-01-31, with date 2027-02-03 → `no_vat_rate` 2027-02-03, with 2027-02-08 → `invalid_vat_date`; with the 8% fixture, 2026-11-01 to 2026-12-01 prices and the line carries tariff id, VAT rate id, quota and tier rows; `empty_period` | yes at C-02-001 (see card); passes now |
+| AC-7 | `TestRent` (003) | yes at C-02-001 (see card); passes now |
+| AC-8 | `TestUsage` (003) | yes at C-02-001 (see card); passes now |
+| AC-9 | `TestFinalPriceLines` (003) | yes at C-02-001 (see card); passes now |
+| AC-10 | `TestRatesGrantsAndImmutability` (002): `app` can only read; overlap, missing `confirmed_on`, zero-length row, every forbidden change, delete and truncate refused; closing the seed and adding a successor works, and the loader returns the right tariff before and across the change · `TestLoginTableGrants` (002, updated there) · `TestRatesPricing` (004): those periods price from the right rows | yes at C-02-001 (see card); passes now |
+| AC-11 | `TestOverflow` (003) | yes at C-02-001 (see card); passes now |
+| AC-12 | `TestInvalidInput` (003) · `TestTierBoundaries` (004): negative quota | yes at C-02-001 (see card); passes now |
+| AC-13 | `TestVATWindow` (004, value fixtures) · `TestRatesPricing` (004, the database cases with only the 8% fixture) | yes at C-02-001 (see card); passes now |
+| (risk) | `TestRatesDateRoundTrip` (002): a tariff and a VAT row starting and ending on given dates come back from the loader as the same calendar dates at midnight `Asia/Ho_Chi_Minh` | yes at C-02-001 (see card); passes now |
 
 At each stop the card runs its own tests with `-v`, and the tests log the amounts SPEC-02 §3 names, so the numbers are visible in the
 output shown to the owner.
@@ -94,8 +94,35 @@ Rough time for the whole build: 6–8 hours of agent time, plus the waits at fou
 
 ## 6. PROOF log (step 5)
 
-- Checks: [command] → [real output]
-- Human checks: none. This row has no screen. The owner reads the worked examples against the test output.
-- Attack (personal data / access): `app` tries to write the rate tables → [result]
-- Every AC: [pass / fail / open] · evidence: [test name, output]
-- Result: [pass | what failed → back to the plan]
+Run on 2026-12-23, branch `feat/02-billing-calculations` at `8292d0f`, macOS, Go 1.27.5, `postgres:19.0-alpine3.25`.
+
+- Review round: no page changed, so none was due.
+- Checks:
+  - `go vet ./...` → ok · `gofmt -l .` → empty
+  - `go test -shuffle=on -count=1 ./...` → acceptance ok 15.3s, internal/auth ok, internal/web ok
+  - `go test -race -shuffle=on -count=1 ./...` → acceptance ok 108.4s, internal/auth ok, internal/web ok
+- Real database (development, after `migrate`): the seed tariff has 5 tiers, `vat_rates` has 0 rows (C-02-002 stop).
+- Human checks: none. This row has no screen. The owner read the worked examples against the test output at each card's stop.
+- Attack (access): `psql -U app -d rentrooms`: `INSERT INTO vat_rates` → `permission denied for table vat_rates`; `UPDATE
+  tariff_tiers` → `permission denied`; `DELETE FROM tariffs` → `permission denied`; `SELECT count(*) FROM tariff_tiers` → 5.
+  No personal data in this row.
+- Every AC, from `go test -v` on the 19 tests (all PASS):
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-1 | pass | `TestTieredPricing`: 254,750 · 344,056 · 176,818 · 921,348, each run twice; two rooms 318,570 + 245,580 against 534,760 · `TestComparisonGolden`: the same from room facts, `metered_tiered` = comparison |
+| AC-2 | pass | `TestTierBoundaries`: 0 · 205,308 · 207,780 · 452,520 · 1,077,624 · 2,197,368 · 2,201,520; 5 people limits 125/250/500/875 |
+| AC-3 | pass | `TestComparisonCases`: 21 cases incl. the family with changed declared people (owner's request); 296,654 · `TestRegularMonth` |
+| AC-4 | pass | `TestRoomCheck`: excess 1 · 0 · 0; split 303,847; held → `case_unconfirmed` |
+| AC-5 | pass | `TestTariffSplit`: 127,375 / 133,920; 107,241 + 105,770 = 213,011; flat 3,001 one line · `TestComparisonSplit`: 148,327 / 155,520 |
+| AC-6 | pass | `TestRatesLoader`: `no_tariff` 2026-10-15, gap 2030-01-01, four broken tariffs, empty period · `TestRatesPricing`: `no_vat_rate` 2026-11-30, 2027-01-31, 2027-02-03; `invalid_vat_date` 2027-02-08; ids, quota and tier rows on the line |
+| AC-7 | pass | `TestRent`: 1,548,387 · 1,451,613 · 2,000,000 · 1,551,724 · 1,500,000 · .5 → 100,001 |
+| AC-8 | pass | `TestUsage` |
+| AC-9 | pass | `TestFinalPriceLines`: 525,000 · 100,000 · 100,000 · 140,000 · 0 · 0; total 865,000 |
+| AC-10 | pass | `TestRatesGrantsAndImmutability`: 12 × `42501` for `app`, `23P01`/`23502`/`23514`, 13 × `P0001`, close once + successor · `TestLoginTableGrants` · `TestRatesPricing`: 254,750 before and 107,241 + 105,770 across the change |
+| AC-11 | pass | `TestOverflow` |
+| AC-12 | pass | `TestInvalidInput` · `TestTierBoundaries` (negative quota) |
+| AC-13 | pass | `TestVATWindow`: 259,468; held with preview 254,750 / 259,468; dates → 254,750 / 259,468 / `invalid_vat_date` · `TestRatesPricing`: only 8% → held, preview 254,750, no rate from 2027-01-01 |
+| (risk) | pass | `TestRatesDateRoundTrip`: `2027-03-01 00:00:00 +0700` |
+
+- Result: pass. Open, outside this row: DEC-6 (8% confirmed against her EVN invoice, then a migration), Q-18, Q-19, Q-2.

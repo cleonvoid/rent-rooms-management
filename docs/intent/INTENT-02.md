@@ -1,6 +1,6 @@
 # INTENT-02: Billing calculations
 
-Status: Approved 2026-12-23
+Status: Done 2026-12-23
 Roadmap: ROADMAP-01 row 2
 Asked by: the owner · Written: 2026-12-23
 

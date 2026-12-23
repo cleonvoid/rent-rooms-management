@@ -1,6 +1,6 @@
 # SPEC-02: Billing calculations
 
-Status: Approved 2026-12-23 (revision 5)
+Status: Done 2026-12-23 (revision 5)
 Approved by the owner on 2026-12-23 with DEC-9 (d) as written. DEC-6: no VAT rate is seeded until the owner confirms 8% against her EVN
 invoice; acceptance tests use invented VAT fixtures. Q-18 and Q-19 safeguards stay. Research rests on the official texts in §1.
 Revision 2, 2026-12-23: the owner approved DEC-1, DEC-2, DEC-3, DEC-5 and DEC-7 in principle and accepted DEC-4 and the §4 marks.
