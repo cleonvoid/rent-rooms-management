@@ -2,14 +2,13 @@
 
 Status: Draft, 2026-12-22. An answered question moves to the bottom table with its date. Agents never answer these by guessing.
 
-"Blocks" is the roadmap row that can't pass its SPEC without an answer. Q-10 is settled. No open question here blocks row 1.
+"Blocks" is the roadmap row that can't pass its SPEC without an answer. Q-4 and Q-10 are settled. No open question here blocks rows 1 or 2.
 
 ## Must be answered
 
 | # | Question | My default | What the answer changes | Blocks |
 |---|---|---|---|---|
 | Q-2 | What is the VAT rate on electricity from 2027-01-01? The 8% rate ends on 2026-12-31, and no extension was reported by mid-December | None. Refuse to issue | One row of data. **Without it, January electricity can't be billed** | 8 |
-| Q-4 | If the tariff or VAT rate changes inside a billing period, how is usage split? | Split usage and tier limits by number of days, then price each part | The tiered calculation and its tests | 2 |
 | Q-5 | What are her real numbers: rooms, rent, price per kWh and per m³, fixed fees? Is the kWh price final, with VAT included? | Price is final, VAT included. Test with invented numbers | Her setup data, and how the room check compares | 6 |
 | Q-6 | On which day does she bill? Is rent paid for the coming month or the past one? | One bill per calendar month: that month's rent, plus usage since the last reading | Period dates, proration, the due date | 5 |
 | Q-17 | Can she issue bills with electricity before the shared EVN invoice arrives? | No decision. The owner will check her billing routine. Show "not checked" in the meantime | Whether bills can be issued or only previewed while waiting | 6 |
@@ -32,6 +31,7 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 |---|---|---|
 | 2026-12-22 | Q-1 · Which EVN comparison applies? | She has both types of renters. Use the [confirmed cases](domain.md#evn-comparison-rules-q-1) and hold unconfirmed cases. For non-family students or workers, tier 2 for all metered use requires both a lease under 12 months and inability to declare all users |
 | 2026-12-22 | Q-3 · What if electricity charges exceed the invoice? | Block a confirmed covered excess. Hold mixed cases for a documented determination of coverage, then recheck covered charges. [Invoice checks](domain.md#two-checks-before-issuing). Q-17 remains open |
+| 2026-12-23 | Q-4 · Tariff or VAT rate changes inside a billing period? | Split usage and tier limits by number of days, then price each part |
 | 2026-12-22 | Q-10 · How does she sign in and recover access? | Phone number and password. For the family pilot, the app owner can create landlord accounts and reset landlord passwords through web Admin. The app shows the generated password to the owner once for direct handover. The owner CLI remains available for setup and recovery. See the [revised intent](intent/INTENT-01.md). |
 | 2026-12-22 | Q-10 · What does the family pilot trust the owner to do? | An Admin session cannot access a landlord's rooms, tenants, readings, bills or money. The owner knows the generated password and could sign in as the landlord while it remains valid. The pilot trusts the owner to give it privately to the landlord and never use it to sign in. Store only the hash and never log the password. |
 | 2026-12-22 | Q-10 · Does resetting a password re-enable a disabled landlord account? | No. Both web Admin and CLI resets preserve the account's disabled status. The landlord cannot sign in with the new password until the Admin explicitly re-enables the account in a separate action. |
