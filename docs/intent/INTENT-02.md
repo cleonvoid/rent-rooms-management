@@ -48,9 +48,11 @@ Asked by: the owner · Written: 2026-12-23
 ## 5. Open questions (answered before the SPEC)
 
 - [Q-4] If the tariff or VAT rate changes inside a billing period, how is usage split? → answer (owner, 2026-12-23): split usage
-  and tier limits by number of days, then price each part
+  and tier limits by number of days, then price each part. Narrowed on 2026-12-23 with SPEC-02 DEC-9: this applies to **tariff**
+  changes. A VAT change never splits a period. One rate applies, chosen from the VAT window (Decree 181 Art. 16(2)(b), Q-18)
 - [Q-8] People or vehicles change mid-month: which count is used? Default: the last day of the period for per-person and per-vehicle
   fees. Confirm when EVN changes the declared quota before using it in a comparison (Q-1); until then a mid-period change in declared
-  occupants holds the comparison → answer: [ ]
+  occupants holds the comparison → answer (owner, 2026-12-23): both defaults. Last day of the period for per-person and per-vehicle
+  fees. Hold the EVN comparison when declared people change mid-period until the effective EVN quota is confirmed
 - [Q-7] Does the move-out day count as a day of rent? Default: no, so a new tenant can move in the same day. Decide by row 4; row 2 uses
   the default → answer: [ ]

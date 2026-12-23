@@ -2,7 +2,7 @@
 
 Status: Draft, 2026-12-22. An answered question moves to the bottom table with its date. Agents never answer these by guessing.
 
-"Blocks" is the roadmap row that can't pass its SPEC without an answer. Q-4 and Q-10 are settled. No open question here blocks rows 1 or 2.
+"Blocks" is the roadmap row that can't pass its SPEC without an answer. Q-4, Q-8 and Q-10 are settled. Q-18 and Q-19 have safe defaults (hold), so they don't stop row 2 from being built.
 
 ## Must be answered
 
@@ -12,13 +12,14 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 | Q-5 | What are her real numbers: rooms, rent, price per kWh and per m³, fixed fees? Is the kWh price final, with VAT included? | Price is final, VAT included. Test with invented numbers | Her setup data, and how the room check compares | 6 |
 | Q-6 | On which day does she bill? Is rent paid for the coming month or the past one? | One bill per calendar month: that month's rent, plus usage since the last reading | Period dates, proration, the due date | 5 |
 | Q-17 | Can she issue bills with electricity before the shared EVN invoice arrives? | No decision. The owner will check her billing routine. Show "not checked" in the meantime | Whether bills can be issued or only previewed while waiting | 6 |
+| Q-18 | Which date fixes the VAT rate on a room's electricity? Decree 181/2025 Art. 16(2)(b) uses the completion of data reconciliation between the parties, at the latest 7 days after the agreed period. Is that, for her bill, the day she and the renter agree the readings? | One rate when the whole window (last day to last day + 7) has one; otherwise hold. Until this is answered, a preview shows the amount for each confirmed rate in the window, and an entered date can't release a real bill (SPEC-02 FR-11, DEC-9) | Which rate applies across 1 January, and whether she must enter a date then | none (row 2 holds) |
+| Q-19 | Circular 60 Art. 12(7) and 12(11) adjust tier limits "by the actual days" of a reading period after a new supply, a contract change or a changed reading day. For a room period that isn't one regular month (move-in, move-out, a changed reading day), what are the days divided by: the days of the month, 30, or something else? | Hold quota-based EVN comparisons (and a `metered_tiered` charge) for such periods. Tier 2 for all usage is not held: it has no tier limits | Every first and last month of a rental, and any month whose reading day moved | none (row 2 holds) |
 
 ## Has a safe default
 
 | # | Question | Default | What the answer changes | Decide by |
 |---|---|---|---|---|
 | Q-7 | Does the move-out day count as a day of rent? | No, so a new tenant can move in the same day | Proration by one day, the overlap rule | 4 |
-| Q-8 | People or vehicles change mid-month. Which number counts? | Last day for per-person and per-vehicle fees. Confirm when EVN changes the declared quota before using it in a comparison (Q-1) | Quota, per-person and per-vehicle lines | 2 |
 | Q-9 | When is usage "unusually high"? | More than twice the room's last usage | One number | 5 |
 | Q-11 | Which language does a tenant's bill page open in? | Vietnamese, with a switch to English | One setting | 9 |
 | Q-12 | How long are ID numbers and old tenants' data kept? | Until the landlord deletes them. To settle before other landlords join | A deletion feature, not on this roadmap | 4 |
@@ -31,7 +32,8 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 |---|---|---|
 | 2026-12-22 | Q-1 · Which EVN comparison applies? | She has both types of renters. Use the [confirmed cases](domain.md#evn-comparison-rules-q-1) and hold unconfirmed cases. For non-family students or workers, tier 2 for all metered use requires both a lease under 12 months and inability to declare all users |
 | 2026-12-22 | Q-3 · What if electricity charges exceed the invoice? | Block a confirmed covered excess. Hold mixed cases for a documented determination of coverage, then recheck covered charges. [Invoice checks](domain.md#two-checks-before-issuing). Q-17 remains open |
-| 2026-12-23 | Q-4 · Tariff or VAT rate changes inside a billing period? | Split usage and tier limits by number of days, then price each part |
+| 2026-12-23 | Q-4 · Tariff or VAT rate changes inside a billing period? | Tariff change: split usage and tier limits by number of days, then price each part. VAT change (narrowed with SPEC-02 DEC-9): no split; one rate from the VAT window, or a hold (Q-18) |
+| 2026-12-23 | Q-8 · People or vehicles change mid-month: which count? | Last day of the period for per-person and per-vehicle fees. Hold the EVN comparison when declared people change mid-period until the effective EVN quota is confirmed |
 | 2026-12-22 | Q-10 · How does she sign in and recover access? | Phone number and password. For the family pilot, the app owner can create landlord accounts and reset landlord passwords through web Admin. The app shows the generated password to the owner once for direct handover. The owner CLI remains available for setup and recovery. See the [revised intent](intent/INTENT-01.md). |
 | 2026-12-22 | Q-10 · What does the family pilot trust the owner to do? | An Admin session cannot access a landlord's rooms, tenants, readings, bills or money. The owner knows the generated password and could sign in as the landlord while it remains valid. The pilot trusts the owner to give it privately to the landlord and never use it to sign in. Store only the hash and never log the password. |
 | 2026-12-22 | Q-10 · Does resetting a password re-enable a disabled landlord account? | No. Both web Admin and CLI resets preserve the account's disabled status. The landlord cannot sign in with the new password until the Admin explicitly re-enables the account in a separate action. |
