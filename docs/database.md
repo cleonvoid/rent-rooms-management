@@ -73,9 +73,9 @@ Test that failed attempts and password resets leave no raw phone number or passw
 
 | Table | Main columns | Keys and constraints |
 |---|---|---|
-| `tariffs` | decision, valid dates | no overlap |
-| `tariff_tiers` | tariff_id, tier, upper_kwh (empty for the last), price | primary key (tariff_id, tier) |
-| `vat_rates` | rate in basis points (800 = 8%), valid dates, source, confirmed_on | no overlap; `confirmed_on` required |
+| `tariffs` | decision, valid_from, valid_to (empty = open) | not blank; valid_to > valid_from; no overlap (`EXCLUDE USING gist` on the `daterange`, no `btree_gist` needed). Seed: Decision 2892 from 2026-11-01 |
+| `tariff_tiers` | tariff_id, tier, upper_kwh (per full quota, empty for the last), price (VND/kWh before VAT) | primary key (tariff_id, tier); tier ≥ 1; price > 0; upper > 0; one empty upper per tariff. Tier numbering and rising limits are checked when loaded (`tariff_invalid`) |
+| `vat_rates` | rate_bp (800 = 8%), valid_from, valid_to, source, confirmed_on | 0–10000 bp; source not blank; `confirmed_on` required; valid_to > valid_from; no overlap. **No row seeded** (SPEC-02 DEC-6) |
 | `buildings` L | name, address, bank details for VietQR | |
 | `rooms` L | building_id, name, list_rent, under_maintenance | unique name per building |
 | `charge_rules` L | building_id, room_id (empty = whole building), code, name, method, price, valid dates | price ≥ 0, two overlap checks below |
@@ -86,6 +86,9 @@ on the effective dates. A single equality check on a nullable room would let two
 - For `room_id IS NULL`, compare landlord, building and fee code.
 - For `room_id IS NOT NULL`, compare landlord, building, room and fee code. The room must belong to that building.
 - Test both conflicts, adjacent dates and a room override that runs alongside the building default.
+
+Rates (migration 3): `app` has `SELECT` only. A trigger refuses every update, delete and `TRUNCATE`, except closing an empty
+`valid_to` once on `tariffs` and `vat_rates`; `tariff_tiers` never changes. A new rate is a new migration (SPEC-02 DEC-7).
 
 A room's status isn't stored. "Occupied" means it has an active contract, so the two can never disagree.
 

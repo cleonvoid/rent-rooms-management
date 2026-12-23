@@ -42,13 +42,15 @@ type Priced struct {
 
 // PreviewAmount is what the period would cost at one confirmed VAT rate.
 type PreviewAmount struct {
-	VATRateID int64
+	VATRateID string
 	VATBP     int
 	Amount    int64
 }
 
 // VATWindow is [to − 1, to + 7) for a period (FR-11).
-func VATWindow(p Period) Period { return Period{} }
+func VATWindow(p Period) Period {
+	return Period{From: p.To.AddDate(0, 0, -1), To: p.To.AddDate(0, 0, 7)}
+}
 
 // PriceTiered prices metered usage from the tariff for a given basis, split at each tariff change, with one VAT rate (FR-2,
 // FR-9, FR-11).

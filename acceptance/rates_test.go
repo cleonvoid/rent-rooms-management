@@ -65,9 +65,9 @@ func sqlRefused(t *testing.T, tx pgx.Tx, code, sql string, args ...any) {
 	t.Logf("refused %s: %s", pe.Code, sql)
 }
 
-func seedID(t *testing.T, tx pgx.Tx) int64 {
+func seedID(t *testing.T, tx pgx.Tx) string {
 	t.Helper()
-	var id int64
+	var id string
 	if err := tx.QueryRow(t.Context(), `SELECT id FROM tariffs WHERE valid_from = '2026-11-01'`).Scan(&id); err != nil {
 		t.Fatalf("blocked setup: seed tariff: %v", err)
 	}
@@ -75,7 +75,7 @@ func seedID(t *testing.T, tx pgx.Tx) int64 {
 }
 
 // closeSeed closes the open seed tariff on day and returns its id.
-func closeSeed(t *testing.T, tx pgx.Tx, day string) int64 {
+func closeSeed(t *testing.T, tx pgx.Tx, day string) string {
 	t.Helper()
 	id := seedID(t, tx)
 	fixture(t, tx, `UPDATE tariffs SET valid_to = $1::date WHERE id = $2`, day, id)
@@ -90,9 +90,9 @@ type tierRow struct {
 var inventedRows = []tierRow{{1, 100, 2000}, {2, 200, 2400}, {3, 400, 3000}, {4, 700, 3600}, {5, 0, 4000}}
 
 // addTariff inserts an invented tariff; to "" is open.
-func addTariff(t *testing.T, tx pgx.Tx, from, to string, tiers []tierRow) int64 {
+func addTariff(t *testing.T, tx pgx.Tx, from, to string, tiers []tierRow) string {
 	t.Helper()
-	var id int64
+	var id string
 	err := tx.QueryRow(t.Context(), `INSERT INTO tariffs (decision, valid_from, valid_to) VALUES ($1, $2::date, NULLIF($3, '')::date) RETURNING id`,
 		fixtureSource, from, to).Scan(&id)
 	if err != nil {
@@ -109,9 +109,9 @@ func addTariff(t *testing.T, tx pgx.Tx, from, to string, tiers []tierRow) int64 
 }
 
 // addVAT inserts an invented, confirmed VAT rate; to "" is open.
-func addVAT(t *testing.T, tx pgx.Tx, bp int, from, to string) int64 {
+func addVAT(t *testing.T, tx pgx.Tx, bp int, from, to string) string {
 	t.Helper()
-	var id int64
+	var id string
 	err := tx.QueryRow(t.Context(), `INSERT INTO vat_rates (rate_bp, valid_from, valid_to, source, confirmed_on)
 		VALUES ($1, $2::date, NULLIF($3, '')::date, $4, '2026-12-23') RETURNING id`, bp, from, to, fixtureSource).Scan(&id)
 	if err != nil {
@@ -128,16 +128,16 @@ func load(t *testing.T, tx pgx.Tx, p billing.Period) (billing.Rates, error) {
 	return billing.LoadRates(t.Context(), tx, p)
 }
 
-func tariffIDs(r billing.Rates) []int64 {
-	var ids []int64
+func tariffIDs(r billing.Rates) []string {
+	var ids []string
 	for _, tr := range r.Tariffs {
 		ids = append(ids, tr.ID)
 	}
 	return ids
 }
 
-func vatIDs(r billing.Rates) []int64 {
-	var ids []int64
+func vatIDs(r billing.Rates) []string {
+	var ids []string
 	for _, v := range r.VAT {
 		ids = append(ids, v.ID)
 	}
@@ -150,7 +150,7 @@ func TestRatesLoader(t *testing.T) {
 		tx := ratesTx(t)
 		seed := seedID(t, tx)
 		r, err := load(t, tx, nov)
-		if err != nil || !reflect.DeepEqual(tariffIDs(r), []int64{seed}) || len(r.VAT) != 0 {
+		if err != nil || !reflect.DeepEqual(tariffIDs(r), []string{seed}) || len(r.VAT) != 0 {
 			t.Fatalf("November: %+v, %v; want the seed tariff and no VAT row, not refused", r, err)
 		}
 		tr := r.Tariffs[0]
@@ -159,7 +159,7 @@ func TestRatesLoader(t *testing.T) {
 		if !tr.From.Equal(d(2026, 11, 1)) || !tr.To.IsZero() || !reflect.DeepEqual(tr.Tiers, want) {
 			t.Errorf("seed tariff: %+v; want from 2026-11-01, open, tiers %v", tr, want)
 		}
-		t.Logf("seed tariff %d: %s, tiers %v", tr.ID, tr.Decision, tr.Tiers)
+		t.Logf("seed tariff %s: %s, tiers %v", tr.ID, tr.Decision, tr.Tiers)
 		_, err = load(t, tx, period(d(2026, 10, 15), d(2026, 11, 15)))
 		wantReason(t, err, billing.NoTariff, d(2026, 10, 15))
 		_, err = load(t, tx, period(d(2027, 1, 1), d(2027, 1, 1)))
@@ -174,11 +174,11 @@ func TestRatesLoader(t *testing.T) {
 		for _, c := range []struct {
 			name string
 			p    billing.Period
-			want []int64
+			want []string
 		}{
-			{"November (window all 8%)", nov, []int64{v8}},
-			{"December (window 8% and 10%)", period(d(2026, 12, 1), d(2027, 1, 1)), []int64{v8, v10}},
-			{"January (window all 10%)", period(d(2027, 1, 1), d(2027, 2, 1)), []int64{v10}},
+			{"November (window all 8%)", nov, []string{v8}},
+			{"December (window 8% and 10%)", period(d(2026, 12, 1), d(2027, 1, 1)), []string{v8, v10}},
+			{"January (window all 10%)", period(d(2027, 1, 1), d(2027, 2, 1)), []string{v10}},
 		} {
 			r, err := load(t, tx, c.p)
 			if err != nil || !reflect.DeepEqual(vatIDs(r), c.want) {
@@ -190,8 +190,8 @@ func TestRatesLoader(t *testing.T) {
 		tx := ratesTx(t)
 		v8 := addVAT(t, tx, 800, "2025-07-01", "2027-01-01")
 		r, err := load(t, tx, period(d(2026, 12, 1), d(2027, 1, 1)))
-		if err != nil || !reflect.DeepEqual(vatIDs(r), []int64{v8}) {
-			t.Errorf("December, only 8%%: %v, %v; want [%d], not refused", vatIDs(r), err, v8)
+		if err != nil || !reflect.DeepEqual(vatIDs(r), []string{v8}) {
+			t.Errorf("December, only 8%%: %v, %v; want [%s], not refused", vatIDs(r), err, v8)
 		}
 		r, err = load(t, tx, period(d(2027, 1, 1), d(2027, 2, 1)))
 		if err != nil || len(r.VAT) != 0 || len(r.Tariffs) != 1 {
@@ -288,12 +288,12 @@ func TestRatesGrantsAndImmutability(t *testing.T) {
 		sqlRefused(t, tx, trigger, `UPDATE tariffs SET valid_to = '2026-12-20' WHERE id = $1`, seed) // closed once only
 		next := addTariff(t, tx, "2026-12-17", "", inventedRows)
 		r, err := load(t, tx, nov)
-		if err != nil || !reflect.DeepEqual(tariffIDs(r), []int64{seed}) {
-			t.Errorf("before the change: tariffs %v, %v; want [%d]", tariffIDs(r), err, seed)
+		if err != nil || !reflect.DeepEqual(tariffIDs(r), []string{seed}) {
+			t.Errorf("before the change: tariffs %v, %v; want [%s]", tariffIDs(r), err, seed)
 		}
 		r, err = load(t, tx, period(d(2026, 12, 1), d(2027, 1, 1)))
-		if err != nil || !reflect.DeepEqual(tariffIDs(r), []int64{seed, next}) || !r.Tariffs[0].To.Equal(d(2026, 12, 17)) {
-			t.Errorf("across the change: %+v, %v; want [%d to 2026-12-17, %d]", r.Tariffs, err, seed, next)
+		if err != nil || !reflect.DeepEqual(tariffIDs(r), []string{seed, next}) || !r.Tariffs[0].To.Equal(d(2026, 12, 17)) {
+			t.Errorf("across the change: %+v, %v; want [%s to 2026-12-17, %s]", r.Tariffs, err, seed, next)
 		}
 	})
 }
@@ -351,7 +351,7 @@ func TestRatesPricing(t *testing.T) {
 		if err == nil && len(p.Lines) == 1 {
 			l := p.Lines[0]
 			if l.TariffID != seed || l.VATRateID != v8 || l.Basis != billing.Full || len(l.Tiers) != 2 {
-				t.Errorf("November line: tariff %d, VAT rate %d, basis %+v, %d tier rows; want %d, %d, full quota, 2", l.TariffID, l.VATRateID, l.Basis, len(l.Tiers), seed, v8)
+				t.Errorf("November line: tariff %s, VAT rate %s, basis %+v, %d tier rows; want %s, %s, full quota, 2", l.TariffID, l.VATRateID, l.Basis, len(l.Tiers), seed, v8)
 			}
 		}
 		// December: the window 2026-12-31 to 2027-01-07 has 8% only on its first day.
@@ -385,12 +385,12 @@ func TestRatesPricing(t *testing.T) {
 		p, err := price(t, tx, billing.Metered{Period: nov, KWh: 120})
 		priced(t, "before the change", p, err, 254_750)
 		if err == nil && p.Lines[0].TariffID != seed {
-			t.Errorf("before the change: tariff %d, want %d", p.Lines[0].TariffID, seed)
+			t.Errorf("before the change: tariff %s, want %s", p.Lines[0].TariffID, seed)
 		}
 		p, err = price(t, tx, billing.Metered{Period: dec, KWh: 101, ReconciliationDate: d(2026, 12, 31)})
 		priced(t, "across the change (213,011)", p, err, 107_241, 105_770)
 		if err == nil && len(p.Lines) == 2 && (p.Lines[0].TariffID != seed || p.Lines[1].TariffID != next) {
-			t.Errorf("across the change: tariffs %d, %d; want %d, %d", p.Lines[0].TariffID, p.Lines[1].TariffID, seed, next)
+			t.Errorf("across the change: tariffs %s, %s; want %s, %s", p.Lines[0].TariffID, p.Lines[1].TariffID, seed, next)
 		}
 	})
 }

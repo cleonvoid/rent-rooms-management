@@ -151,7 +151,10 @@ func TestLoginTableGrants(t *testing.T) {
 		"login_waits DELETE,INSERT,SELECT,UPDATE",
 		"memberships SELECT",
 		"sessions DELETE,INSERT,SELECT",
+		"tariff_tiers SELECT",
+		"tariffs SELECT",
 		"users SELECT",
+		"vat_rates SELECT",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("app table grants:\n got %q\nwant %q", got, want)

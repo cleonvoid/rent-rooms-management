@@ -28,8 +28,8 @@ type Line struct {
 	// Electricity priced from the tariff only.
 	VATWindow          Period    // [to − 1, to + 7)
 	ReconciliationDate time.Time // zero when none was given
-	TariffID           int64
-	VATRateID          int64
+	TariffID           string
+	VATRateID          string
 	Basis              Basis
 	Tiers              []TierRow
 }

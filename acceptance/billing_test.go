@@ -27,20 +27,20 @@ var (
 		{Tier: 4, Upper: 700, Price: 3456}, {Tier: 5, Price: 3844}}
 	inventedTiers = []billing.Tier{{Tier: 1, Upper: 100, Price: 2000}, {Tier: 2, Upper: 200, Price: 2400}, {Tier: 3, Upper: 400, Price: 3000},
 		{Tier: 4, Upper: 700, Price: 3600}, {Tier: 5, Price: 4000}}
-	vat8  = billing.VATRate{ID: 10, BP: 800, From: d(2025, 7, 1), To: d(2027, 1, 1), Source: "TEST FIXTURE (invented)"}
-	vat10 = billing.VATRate{ID: 11, BP: 1000, From: d(2027, 1, 1), Source: "TEST FIXTURE (invented)"}
+	vat8  = billing.VATRate{ID: "vat-8", BP: 800, From: d(2025, 7, 1), To: d(2027, 1, 1), Source: "TEST FIXTURE (invented)"}
+	vat10 = billing.VATRate{ID: "vat-10", BP: 1000, From: d(2027, 1, 1), Source: "TEST FIXTURE (invented)"}
 )
 
 // seedOnly is the seed tariff, open, with 8% and 10%.
 func seedOnly() billing.Rates {
-	return billing.Rates{Tariffs: []billing.Tariff{{ID: 1, From: d(2026, 11, 1), Tiers: seedTiers}}, VAT: []billing.VATRate{vat8, vat10}}
+	return billing.Rates{Tariffs: []billing.Tariff{{ID: "seed", From: d(2026, 11, 1), Tiers: seedTiers}}, VAT: []billing.VATRate{vat8, vat10}}
 }
 
 // split is the seed tariff closed on change, followed by the invented tariff.
 func split(change time.Time) billing.Rates {
 	return billing.Rates{Tariffs: []billing.Tariff{
-		{ID: 1, From: d(2026, 11, 1), To: change, Tiers: seedTiers},
-		{ID: 2, From: change, Tiers: inventedTiers},
+		{ID: "seed", From: d(2026, 11, 1), To: change, Tiers: seedTiers},
+		{ID: "invented", From: change, Tiers: inventedTiers},
 	}, VAT: []billing.VATRate{vat8, vat10}}
 }
 
@@ -112,9 +112,9 @@ func TestTieredPricing(t *testing.T) {
 			continue
 		}
 		l := first.Lines[0]
-		if l.BeforeVAT != c.before || l.VATBP != 800 || l.Code != billing.CodeMeteredTiered || l.TariffID != 1 || l.VATRateID != 10 ||
+		if l.BeforeVAT != c.before || l.VATBP != 800 || l.Code != billing.CodeMeteredTiered || l.TariffID != "seed" || l.VATRateID != "vat-8" ||
 			l.Basis != b || first.VATFrom != billing.FromWindow || !l.ReconciliationDate.IsZero() {
-			t.Errorf("%d kWh, %d quarters: line %+v; want before VAT %d at 800 bp, tariff 1, VAT rate 10, from the window", c.kwh, c.quarters, l, c.before)
+			t.Errorf("%d kWh, %d quarters: line %+v; want before VAT %d at 800 bp, the seed tariff, the 8%% rate, from the window", c.kwh, c.quarters, l, c.before)
 		}
 		if l.VATWindow != period(d(2026, 11, 30), d(2026, 12, 8)) {
 			t.Errorf("VAT window %v, want [2026-11-30, 2026-12-08)", l.VATWindow)
@@ -172,7 +172,7 @@ func TestTariffSplit(t *testing.T) {
 	p, err := billing.PriceTiered(billing.Metered{Period: nd, KWh: 120}, billing.Full, split(d(2026, 12, 1)))
 	priced(t, "even split", p, err, 127_375, 133_920)
 	if err == nil && len(p.Lines) == 2 {
-		if !reflect.DeepEqual(beforeVAT(p), []int64{117_940, 124_000}) || p.Lines[0].TariffID != 1 || p.Lines[1].TariffID != 2 ||
+		if !reflect.DeepEqual(beforeVAT(p), []int64{117_940, 124_000}) || p.Lines[0].TariffID != "seed" || p.Lines[1].TariffID != "invented" ||
 			p.Lines[0].Period != period(d(2026, 11, 16), d(2026, 12, 1)) || p.Lines[1].Period != period(d(2026, 12, 1), d(2026, 12, 16)) {
 			t.Errorf("even split lines: %+v", p.Lines)
 		}
@@ -208,13 +208,13 @@ func TestVATWindow(t *testing.T) {
 	mid := period(d(2026, 12, 16), d(2027, 1, 16))
 	p, err := billing.PriceTiered(billing.Metered{Period: mid, KWh: 120}, billing.Full, seedOnly())
 	priced(t, "window wholly at 10%", p, err, 259_468)
-	if err == nil && (p.VATFrom != billing.FromWindow || len(p.Lines) != 1 || p.Lines[0].VATRateID != 11) {
+	if err == nil && (p.VATFrom != billing.FromWindow || len(p.Lines) != 1 || p.Lines[0].VATRateID != "vat-10") {
 		t.Errorf("window wholly at 10%%: %+v", p)
 	}
 	// Window holding 8% and 10%, no date: held, with a preview at each rate.
 	dec := period(d(2026, 12, 1), d(2027, 1, 1))
 	p, err = billing.PriceTiered(billing.Metered{Period: dec, KWh: 120}, billing.Full, seedOnly())
-	wantPreview := []billing.PreviewAmount{{VATRateID: 10, VATBP: 800, Amount: 254_750}, {VATRateID: 11, VATBP: 1000, Amount: 259_468}}
+	wantPreview := []billing.PreviewAmount{{VATRateID: "vat-8", VATBP: 800, Amount: 254_750}, {VATRateID: "vat-10", VATBP: 1000, Amount: 259_468}}
 	if err != nil || p.Hold != billing.VATDateUnconfirmed || len(p.Lines) != 0 || p.Amount != 0 ||
 		!reflect.DeepEqual(p.Preview, wantPreview) || !p.Uncovered.IsZero() {
 		t.Errorf("8%% and 10%% window, no date: %+v, %v; want held vat_date_unconfirmed with preview %v", p, err, wantPreview)
@@ -225,12 +225,12 @@ func TestVATWindow(t *testing.T) {
 	for _, c := range []struct {
 		date time.Time
 		want int64
-		id   int64
-	}{{d(2026, 12, 31), 254_750, 10}, {d(2027, 1, 3), 259_468, 11}} {
+		id   string
+	}{{d(2026, 12, 31), 254_750, "vat-8"}, {d(2027, 1, 3), 259_468, "vat-10"}} {
 		p, err := billing.PriceTiered(billing.Metered{Period: dec, KWh: 120, ReconciliationDate: c.date}, billing.Full, seedOnly())
 		priced(t, "reconciliation date "+c.date.Format(time.DateOnly), p, err, c.want)
 		if err == nil && (p.VATFrom != billing.FromReconciliationDate || p.Lines[0].VATRateID != c.id || !p.Lines[0].ReconciliationDate.Equal(c.date)) {
-			t.Errorf("reconciliation date %s: %+v; want VAT rate %d, marked as from the reconciliation date", c.date.Format(time.DateOnly), p, c.id)
+			t.Errorf("reconciliation date %s: %+v; want VAT rate %s, marked as from the reconciliation date", c.date.Format(time.DateOnly), p, c.id)
 		}
 	}
 	for _, date := range []time.Time{d(2026, 12, 30), d(2027, 1, 8)} {

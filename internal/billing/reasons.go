@@ -64,3 +64,18 @@ func Date(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0
 
 // Period is [From, To).
 type Period struct{ From, To time.Time }
+
+// check refuses dates that aren't midnight in Asia/Ho_Chi_Minh (invalid_input) and an empty or reversed period (empty_period, FR-10).
+func (p Period) check() error {
+	if !isDate(p.From) || !isDate(p.To) {
+		return &Error{Reason: InvalidInput}
+	}
+	if !p.To.After(p.From) {
+		return &Error{Reason: EmptyPeriod}
+	}
+	return nil
+}
+
+func isDate(t time.Time) bool {
+	return t.Location() == VN && t.Equal(Date(t.Year(), t.Month(), t.Day()))
+}
