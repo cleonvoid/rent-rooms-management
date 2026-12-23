@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nhà trọ · Quản lý nhà trọ</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    /* Preview controls stay outside the application screens (same as admin.html). */
+    .mockup-shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+    .mockup-shell .page { flex: 1 0 auto; min-height: auto; }
+    .mockup-bar {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 6px;
+      background: #171a19; color: #ffffff; font-size: 1rem;
+    }
+    .mockup-bar button {
+      border: 1px solid #a9b3bb; border-radius: 8px; background: #262a2e; color: inherit; font: inherit;
+      min-height: 44px; padding: 4px 10px; cursor: pointer;
+    }
+    .mockup-bar button[aria-pressed="true"] { background: #ffffff; color: #171a19; font-weight: 700; text-decoration: underline; }
+    .shot-mode .mockup-bar, [data-show-in][hidden] { display: none; }
+  </style>
+</head>
+<body class="mockup-shell">
+  <!-- SPEC-03 §3 Screens, C-03-002. Invented data. ?state=…&lang=en&shot=1&text=200&check=1 as in admin.html. -->
+  <nav class="mockup-bar" aria-label="Mock-up">
+    <button type="button" data-pick-state="buildings-empty">Chưa có nhà</button>
+    <button type="button" data-pick-state="building">Nhà</button>
+    <button type="button" data-pick-state="room-error">Lỗi thêm phòng</button>
+    <button type="button" data-pick-state="add-fee">Thêm khoản</button>
+    <button type="button" data-pick-state="room">Phòng</button>
+    <button type="button" data-pick-state="room-archived">Phòng đã cất</button>
+    <button type="button" data-pick-state="fee">Lịch sử giá</button>
+    <button type="button" data-pick-state="fee-error">Lỗi đổi giá</button>
+  </nav>
+
+  <div class="page">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand brand-link" href="/">
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M8.5 13h7"></path><path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="app.name">Quản lý nhà trọ</span>
+        </a>
+        <form class="lang-form" method="post" action="/lang" data-lang-form>
+          <input type="hidden" name="lang" value="en" data-lang-input>
+          <button class="lang-btn" type="submit" data-lang-btn aria-label="Chuyển sang tiếng Anh (English)">
+            <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle><path d="M2.5 12h19"></path><path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+            </svg>
+            <span data-i18n="lang.switch" data-lang-switch-label lang="en">English</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <div class="page-body">
+
+      <!-- ==================== GET /buildings, none yet ==================== -->
+      <main class="main" data-show-in="buildings-empty">
+        <h1 class="page-title" data-i18n="buildings.title">Nhà trọ của tôi</h1>
+        <section class="home-card" aria-labelledby="nb-empty">
+          <div class="home-icon-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M12 11v6"></path><path d="M9 14h6"></path></svg>
+          </div>
+          <h2 id="nb-empty" class="home-card-title" data-i18n="buildings.empty_title">Chưa có nhà trọ nào</h2>
+          <p class="home-card-body" data-i18n="buildings.empty_body">Thêm nhà trọ của bạn trước, rồi thêm phòng và cách tính tiền.</p>
+        </section>
+        <form class="stack-form" method="post" action="/buildings">
+          <div class="field">
+            <label for="b-name" data-i18n="building.name">Tên nhà trọ</label>
+            <input id="b-name" name="name" type="text" autocomplete="off" required>
+          </div>
+          <div class="field">
+            <label for="b-address"><span data-i18n="building.address">Địa chỉ</span> <span class="field-optional" data-i18n="form.optional">(không bắt buộc)</span></label>
+            <input id="b-address" name="address" type="text" autocomplete="off">
+          </div>
+          <div class="action-footer">
+            <button class="btn btn-primary" type="submit" data-i18n="buildings.add">Thêm nhà trọ</button>
+          </div>
+        </form>
+      </main>
+
+      <!-- ==================== GET /buildings/{id} ==================== -->
+      <main class="main" data-show-in="building room-error">
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="building.eyebrow">Nhà trọ</p>
+          <h1 class="page-title">Nhà trọ Hoa Mai</h1>
+          <p class="muted">25 Đường Số 7, Phường 4, Quận 8</p>
+        </div>
+
+        <section class="section" aria-labelledby="rooms-h">
+          <h2 id="rooms-h" class="section-title"><span data-i18n="building.rooms">Phòng</span> <span class="count">3</span></h2>
+          <ul class="admin-list">
+            <li class="admin-row list-link" data-room="r1" data-status="vacant">
+              <a class="row-link" href="?state=room">
+                <span class="admin-row-name">P101</span>
+                <span class="row-detail"><span data-i18n="room.list_rent">Giá thuê</span> 3.000.000 đ</span>
+              </a>
+              <p class="status status-on">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+                <span data-i18n="room.status_vacant">Trống</span>
+              </p>
+            </li>
+            <li class="admin-row list-link" data-room="r2" data-status="vacant">
+              <a class="row-link" href="?state=room">
+                <span class="admin-row-name">P102</span>
+                <span class="row-detail"><span data-i18n="room.list_rent">Giá thuê</span> 2.800.000 đ</span>
+              </a>
+              <p class="status status-on">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+                <span data-i18n="room.status_vacant">Trống</span>
+              </p>
+            </li>
+            <li class="admin-row list-link" data-room="r3" data-status="repair">
+              <a class="row-link" href="?state=room">
+                <span class="admin-row-name">P201</span>
+                <span class="row-detail" data-i18n="room.no_list_rent">Chưa có giá thuê</span>
+              </a>
+              <p class="status status-warn">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"></path></svg>
+                <span data-i18n="room.status_repair">Đang sửa</span>
+              </p>
+            </li>
+          </ul>
+
+          <form class="stack-form inline-card" method="post" action="/buildings/b1/rooms" novalidate>
+            <h3 class="card-title" data-i18n="room.add_title">Thêm phòng</h3>
+            <div class="alert alert-error" role="alert" data-show-in="room-error">
+              <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+              <p data-i18n="form.not_saved">Chưa lưu. Sửa chỗ được đánh dấu rồi bấm lại.</p>
+            </div>
+            <div class="field">
+              <label for="r-name" data-i18n="room.name">Tên phòng</label>
+              <p class="field-error" id="r-name-err" data-show-in="room-error" data-i18n="room.error_name_taken">Nhà này đã có phòng P101. Đặt tên khác.</p>
+              <input id="r-name" name="name" type="text" autocomplete="off" value="" data-error-value="P101" aria-describedby="r-name-err">
+            </div>
+            <div class="field">
+              <label for="r-rent"><span data-i18n="room.list_rent">Giá thuê</span> <span class="field-optional" data-i18n="form.optional">(không bắt buộc)</span></label>
+              <p class="field-hint" data-i18n="room.list_rent_hint">Giá chào thuê. Đổi giá này không đổi tiền thuê đã thỏa thuận.</p>
+              <div class="money-input"><input id="r-rent" name="list_rent" type="text" inputmode="numeric" autocomplete="off" value="" data-error-value="3.000.000"><span aria-hidden="true">đ</span></div>
+            </div>
+            <label class="check-row"><input type="checkbox" name="under_repair"> <span data-i18n="room.under_repair">Phòng đang sửa</span></label>
+            <button class="btn btn-secondary" type="submit" data-i18n="room.add">Thêm phòng</button>
+          </form>
+        </section>
+
+        <section class="section" aria-labelledby="fees-h">
+          <h2 id="fees-h" class="section-title" data-i18n="building.fees">Cách tính tiền</h2>
+          <p class="muted" data-i18n="building.fees_month">Giá áp dụng tháng 01/2027</p>
+          <ul class="admin-list">
+            <li class="admin-row list-link"><a class="row-link" href="?state=fee">
+              <span class="admin-row-name">Điện</span>
+              <span class="row-detail"><span data-i18n="method.metered_flat">Theo chỉ số đồng hồ</span> · <strong>3.500 đ/kWh</strong></span></a></li>
+            <li class="admin-row list-link"><a class="row-link" href="?state=fee">
+              <span class="admin-row-name">Nước</span>
+              <span class="row-detail"><span data-i18n="method.metered_flat">Theo chỉ số đồng hồ</span> · <strong>18.000 đ/m³</strong></span></a></li>
+            <li class="admin-row list-link"><a class="row-link" href="?state=fee">
+              <span class="admin-row-name">Rác</span>
+              <span class="row-detail"><span data-i18n="method.per_room">Theo phòng</span> · <strong>20.000 đ/phòng</strong></span></a></li>
+            <li class="admin-row list-link"><a class="row-link" href="?state=fee">
+              <span class="admin-row-name">Giữ xe</span>
+              <span class="row-detail"><span data-i18n="method.per_vehicle">Theo xe</span> · <strong>100.000 đ/xe</strong></span></a></li>
+            <li class="admin-row list-link"><a class="row-link" href="?state=fee">
+              <span class="admin-row-name">Wifi</span>
+              <span class="row-detail status-off-text" data-i18n="fee.not_charged_month">Không tính tháng này</span></a></li>
+          </ul>
+          <a class="btn btn-secondary" href="?state=add-fee" data-i18n="fee.add">Thêm khoản tiền</a>
+        </section>
+
+        <div class="link-row">
+          <a href="?state=building" data-i18n="building.edit">Sửa tên, địa chỉ nhà</a>
+          <a href="?state=buildings-empty" data-i18n="buildings.add_another">Thêm nhà trọ khác</a>
+        </div>
+      </main>
+
+      <!-- ==================== add fee: POST /buildings/{id}/fees ==================== -->
+      <main class="main" data-show-in="add-fee">
+        <a class="back-link" href="?state=building">‹ Nhà trọ Hoa Mai</a>
+        <h1 class="page-title" data-i18n="fee.add_title">Thêm khoản tiền</h1>
+        <form class="stack-form" method="post" action="/buildings/b1/fees">
+          <div class="field">
+            <label for="f-name" data-i18n="fee.name">Tên khoản</label>
+            <p class="field-hint" data-i18n="fee.name_hint">Ví dụ: Điện, Nước, Rác, Giữ xe, Wifi</p>
+            <input id="f-name" name="name" type="text" autocomplete="off" value="Giữ xe">
+          </div>
+          <fieldset class="field choice-group">
+            <legend data-i18n="fee.kind">Đây là tiền gì?</legend>
+            <label class="check-row"><input type="radio" name="kind" value="electricity"> <span data-i18n="kind.electricity">Điện</span></label>
+            <label class="check-row"><input type="radio" name="kind" value="water"> <span data-i18n="kind.water">Nước</span></label>
+            <label class="check-row"><input type="radio" name="kind" value="other" checked> <span data-i18n="kind.other">Khoản khác</span></label>
+          </fieldset>
+          <fieldset class="field choice-group">
+            <legend data-i18n="fee.method">Tính thế nào?</legend>
+            <label class="check-row"><input type="radio" name="method" value="per_room"> <span data-i18n="method.per_room_long">Mỗi phòng một khoản cố định</span></label>
+            <label class="check-row"><input type="radio" name="method" value="per_person"> <span data-i18n="method.per_person_long">Theo số người ở</span></label>
+            <label class="check-row"><input type="radio" name="method" value="per_vehicle" checked> <span data-i18n="method.per_vehicle_long">Theo số xe</span></label>
+            <p class="field-hint" data-i18n="fee.method_hint_electricity">Điện chỉ tính theo chỉ số đồng hồ: một giá cho mỗi kWh, hoặc giá bậc thang EVN.</p>
+          </fieldset>
+          <div class="field">
+            <label for="f-price" data-i18n="fee.price">Giá (đã gồm VAT)</label>
+            <p class="field-hint" data-i18n="fee.price_hint">Ghi 0 nếu không thu khoản này.</p>
+            <div class="money-input"><input id="f-price" name="price" type="text" inputmode="numeric" autocomplete="off" value="100.000"><span aria-hidden="true">đ</span></div>
+          </div>
+          <div class="field">
+            <label for="f-from" data-i18n="rule.from">Áp dụng từ tháng</label>
+            <input id="f-from" name="from" type="month" value="2027-01">
+          </div>
+          <div class="action-footer">
+            <button class="btn btn-primary" type="submit" data-i18n="fee.add_submit">Lưu khoản tiền</button>
+          </div>
+        </form>
+      </main>
+
+      <!-- ==================== GET /rooms/{id}?month= ==================== -->
+      <main class="main" data-show-in="room room-archived">
+        <a class="back-link" href="?state=building">‹ Nhà trọ Hoa Mai</a>
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="room.eyebrow">Phòng</p>
+          <h1 class="page-title">P102</h1>
+        </div>
+
+        <div class="alert alert-warn" role="status" data-show-in="room-archived">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"></rect><path d="M5 9v10h14V9"></path><path d="M10 13h4"></path></svg>
+          <p data-i18n="room.archived_note">Phòng này đã cất đi. Chỉ xem lại được, không sửa được.</p>
+        </div>
+
+        <form class="stack-form inline-card" method="post" action="/rooms/r2" data-show-in="room">
+          <div class="field">
+            <label for="e-name" data-i18n="room.name">Tên phòng</label>
+            <input id="e-name" name="name" type="text" value="P102">
+          </div>
+          <div class="field">
+            <label for="e-rent" data-i18n="room.list_rent">Giá thuê</label>
+            <div class="money-input"><input id="e-rent" name="list_rent" type="text" inputmode="numeric" value="2.800.000"><span aria-hidden="true">đ</span></div>
+          </div>
+          <label class="check-row"><input type="checkbox" name="under_repair"> <span data-i18n="room.under_repair">Phòng đang sửa</span></label>
+          <button class="btn btn-secondary" type="submit" data-i18n="form.save">Lưu</button>
+        </form>
+
+        <section class="section" aria-labelledby="room-fees-h">
+          <h2 id="room-fees-h" class="section-title" data-i18n="room.fees">Tiền phải trả mỗi tháng</h2>
+          <nav class="month-switch" aria-label="Tháng" data-i18n-aria="month.nav">
+            <a class="btn btn-secondary" href="?state=room" aria-label="Tháng trước" data-i18n-aria="month.prev">‹</a>
+            <span class="month-label">01/2027</span>
+            <a class="btn btn-secondary" href="?state=room" aria-label="Tháng sau" data-i18n-aria="month.next">›</a>
+          </nav>
+          <ul class="admin-list">
+            <li class="admin-row" data-fee="f1" data-source="building">
+              <span class="admin-row-name">Điện</span>
+              <span class="row-detail"><span data-i18n="method.metered_flat">Theo chỉ số đồng hồ</span> · <strong>3.500 đ/kWh</strong></span>
+              <span class="tag" data-i18n="source.building">Giá chung của nhà</span>
+              <a class="btn btn-secondary btn-small" href="?state=fee" data-show-in="room" data-i18n="rule.add_own">Đặt giá riêng cho phòng</a>
+            </li>
+            <li class="admin-row" data-fee="f3" data-source="own">
+              <span class="admin-row-name">Rác</span>
+              <span class="row-detail"><span data-i18n="method.per_room">Theo phòng</span> · <strong>0 đ</strong> · <span data-i18n="fee.not_charged">không thu</span></span>
+              <span class="tag tag-own" data-i18n="source.own">Giá riêng của phòng</span>
+              <span class="row-detail muted"><span data-i18n="rule.since">Từ</span> 01/2027 · <span data-i18n="rule.no_end">chưa có ngày kết thúc</span></span>
+              <a class="btn btn-secondary btn-small" href="?state=fee" data-show-in="room" data-i18n="rule.end_own">Thôi giá riêng từ tháng…</a>
+            </li>
+            <li class="admin-row" data-fee="f5" data-source="none">
+              <span class="admin-row-name">Wifi</span>
+              <span class="tag tag-none" data-i18n="source.none">Không tính tháng này</span>
+            </li>
+          </ul>
+        </section>
+
+        <div class="link-row" data-show-in="room">
+          <form method="post" action="/rooms/r2/archive"><button class="btn btn-secondary" type="submit" data-i18n="room.archive">Cất phòng này đi</button></form>
+          <form method="post" action="/rooms/r2/delete"><button class="btn btn-secondary" type="submit" data-i18n="room.delete">Xóa phòng (nhập nhầm)</button></form>
+        </div>
+      </main>
+
+      <!-- ==================== GET /fees/{id} ==================== -->
+      <main class="main" data-show-in="fee fee-error">
+        <a class="back-link" href="?state=building">‹ Nhà trọ Hoa Mai</a>
+        <div class="page-header">
+          <p class="eyebrow"><span data-i18n="kind.water">Nước</span></p>
+          <h1 class="page-title">Nước</h1>
+        </div>
+
+        <form class="stack-form inline-card" method="post" action="/fees/f2/rules" novalidate>
+          <h2 class="card-title" data-i18n="rule.new_title">Đổi giá</h2>
+          <div class="alert alert-error" role="alert" data-show-in="fee-error">
+            <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+            <p data-i18n="rule.error_later">Đã có giá mới từ tháng 06/2027. Muốn đổi giá sớm hơn thì xóa giá đó trước.</p>
+          </div>
+          <fieldset class="field choice-group">
+            <legend data-i18n="fee.method">Tính thế nào?</legend>
+            <label class="check-row"><input type="radio" name="method" value="metered_flat" checked> <span data-i18n="method.metered_flat">Theo chỉ số đồng hồ</span></label>
+            <label class="check-row"><input type="radio" name="method" value="per_person"> <span data-i18n="method.per_person_long">Theo số người ở</span></label>
+            <label class="check-row"><input type="radio" name="method" value="per_room"> <span data-i18n="method.per_room_long">Mỗi phòng một khoản cố định</span></label>
+          </fieldset>
+          <div class="field">
+            <label for="n-price" data-i18n="fee.price">Giá (đã gồm VAT)</label>
+            <div class="money-input"><input id="n-price" name="price" type="text" inputmode="numeric" value="" data-error-value="19.000"><span aria-hidden="true">đ/m³</span></div>
+          </div>
+          <div class="field">
+            <label for="n-from" data-i18n="rule.from">Áp dụng từ tháng</label>
+            <input id="n-from" name="from" type="month" value="" data-error-value="2027-03" aria-invalid="false">
+            <p class="field-hint" data-i18n="rule.from_hint">Giá cũ dùng đến hết tháng trước đó. Phiếu đã chốt không đổi.</p>
+          </div>
+          <button class="btn btn-primary" type="submit" data-i18n="rule.new_submit">Lưu giá mới</button>
+        </form>
+
+        <section class="section" aria-labelledby="hist-h">
+          <h2 id="hist-h" class="section-title" data-i18n="fee.history">Lịch sử giá</h2>
+          <h3 class="card-title" data-i18n="fee.history_building">Giá chung của nhà</h3>
+          <ul class="admin-list">
+            <li class="admin-row" data-rule="x3">
+              <span class="admin-row-name">20.000 đ/m³</span>
+              <span class="row-detail"><span data-i18n="rule.since">Từ</span> 06/2027 · <span data-i18n="rule.no_end">chưa có ngày kết thúc</span></span>
+              <div class="row-actions">
+                <a class="btn btn-secondary" href="?state=fee" data-i18n="rule.end">Kết thúc từ tháng…</a>
+                <form method="post" action="/rules/x3/delete"><button class="btn btn-secondary" type="submit" data-i18n="rule.delete">Xóa giá này</button></form>
+              </div>
+            </li>
+            <li class="admin-row" data-rule="x1">
+              <span class="admin-row-name">18.000 đ/m³</span>
+              <span class="row-detail">01/2027 – 05/2027</span>
+            </li>
+          </ul>
+          <h3 class="card-title" data-i18n="fee.history_rooms">Giá riêng của phòng</h3>
+          <ul class="admin-list">
+            <li class="admin-row" data-rule="x2">
+              <span class="admin-row-name">P201 · <span data-i18n="method.per_room">Theo phòng</span> 100.000 đ</span>
+              <span class="row-detail">02/2027 – 05/2027 · <span class="muted" data-i18n="room.archived">đã cất</span></span>
+            </li>
+          </ul>
+        </section>
+
+        <div class="link-row">
+          <form method="post" action="/fees/f2/delete"><button class="btn btn-secondary" type="submit" data-i18n="fee.delete">Xóa khoản này (nhập nhầm)</button></form>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const messages = {
+        vi: {},
+        en: {
+          "app.name": "Rent Rooms", "lang.switch": "Tiếng Việt", "lang.switch_aria": "Switch language to Vietnamese (Tiếng Việt)",
+          "buildings.title": "My buildings", "buildings.empty_title": "No buildings yet",
+          "buildings.empty_body": "Add your building first, then its rooms and how you charge.",
+          "building.name": "Building name", "building.address": "Address", "form.optional": "(optional)",
+          "buildings.add": "Add building", "building.eyebrow": "Building", "building.rooms": "Rooms",
+          "room.list_rent": "Asking rent", "room.no_list_rent": "No asking rent yet",
+          "room.status_vacant": "Vacant", "room.status_repair": "Under repair", "room.add_title": "Add a room",
+          "form.not_saved": "Not saved. Fix what's marked and tap again.",
+          "room.name": "Room name", "room.error_name_taken": "This building already has a room P101. Choose another name.",
+          "room.list_rent_hint": "The price you ask. Changing it doesn't change a rent already agreed.",
+          "room.under_repair": "Room under repair", "room.add": "Add room",
+          "building.fees": "How you charge", "building.fees_month": "Prices for 01/2027",
+          "method.metered_flat": "By meter reading", "method.metered_tiered": "EVN tiered price",
+          "method.per_room": "Per room", "method.per_person": "Per person", "method.per_vehicle": "Per vehicle",
+          "method.per_room_long": "A fixed amount per room", "method.per_person_long": "By number of people",
+          "method.per_vehicle_long": "By number of vehicles",
+          "fee.not_charged_month": "Not charged this month", "fee.add": "Add a charge",
+          "building.edit": "Edit building name and address", "buildings.add_another": "Add another building",
+          "fee.add_title": "Add a charge", "fee.name": "Name", "fee.name_hint": "For example: Electricity, Water, Rubbish, Parking, Wifi",
+          "fee.kind": "What is it for?", "kind.electricity": "Electricity", "kind.water": "Water", "kind.other": "Something else",
+          "fee.method": "How is it charged?",
+          "fee.method_hint_electricity": "Electricity is charged by meter only: one price per kWh, or EVN's tiered price.",
+          "fee.price": "Price (VAT included)", "fee.price_hint": "Enter 0 if you don't charge it.",
+          "rule.from": "From month", "fee.add_submit": "Save charge",
+          "room.eyebrow": "Room", "room.archived_note": "This room has been put away. You can look but not change it.",
+          "form.save": "Save", "room.fees": "Charged each month",
+          "month.nav": "Month", "month.prev": "Previous month", "month.next": "Next month",
+          "source.building": "Building price", "source.own": "This room's own price", "source.none": "Not charged this month",
+          "rule.add_own": "Set a price for this room", "fee.not_charged": "not charged",
+          "rule.since": "From", "rule.no_end": "no end date", "rule.end_own": "Stop this room's price from…",
+          "room.archive": "Put this room away", "room.delete": "Delete room (typed by mistake)",
+          "rule.new_title": "Change the price",
+          "rule.error_later": "A new price already starts in 06/2027. To change the price earlier, delete that one first.",
+          "rule.from_hint": "The old price runs to the end of the month before. Issued bills don't change.",
+          "rule.new_submit": "Save new price", "fee.history": "Price history",
+          "fee.history_building": "Building price", "fee.history_rooms": "Rooms' own prices",
+          "rule.end": "End from month…", "rule.delete": "Delete this price", "room.archived": "put away",
+          "fee.delete": "Delete this charge (typed by mistake)"
+        }
+      };
+      // Vietnamese is what the page is written in.
+      document.querySelectorAll("[data-i18n]").forEach(function (el) { messages.vi[el.dataset.i18n] = el.textContent; });
+      document.querySelectorAll("[data-i18n-aria]").forEach(function (el) { messages.vi[el.dataset.i18nAria] = el.getAttribute("aria-label"); });
+      messages.vi["lang.switch_aria"] = "Chuyển sang tiếng Anh (English)";
+      messages.vi["lang.switch"] = "English";
+
+      const params = new URLSearchParams(window.location.search);
+      let state = params.get("state") || "building";
+      let lang = params.get("lang") === "en" ? "en" : "vi";
+      if (params.get("shot") === "1") {
+        document.body.classList.remove("mockup-shell");
+        document.body.classList.add("shot-mode");
+      }
+      if (params.get("text") === "200") document.documentElement.style.fontSize = "200%";
+
+      function render() {
+        const dict = messages[lang];
+        document.documentElement.lang = lang;
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.querySelectorAll("[data-i18n-aria]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n-aria");
+          if (dict[key]) el.setAttribute("aria-label", dict[key]);
+        });
+        document.querySelectorAll("[data-show-in]").forEach(function (el) {
+          el.hidden = !el.getAttribute("data-show-in").split(" ").includes(state);
+        });
+        // The error states show what she typed, marked.
+        const failed = state === "room-error" || state === "fee-error";
+        document.querySelectorAll("[data-error-value]").forEach(function (i) { i.value = failed ? i.dataset.errorValue : ""; });
+        document.getElementById("r-name").setAttribute("aria-invalid", state === "room-error" ? "true" : "false");
+        document.getElementById("n-from").setAttribute("aria-invalid", state === "fee-error" ? "true" : "false");
+        const other = lang === "vi" ? "en" : "vi";
+        document.querySelectorAll("[data-lang-input]").forEach(function (i) { i.value = other; });
+        document.querySelectorAll("[data-lang-btn]").forEach(function (b) { b.setAttribute("aria-label", dict["lang.switch_aria"]); });
+        document.querySelectorAll("[data-lang-switch-label]").forEach(function (el) { el.setAttribute("lang", other); });
+        document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+          b.setAttribute("aria-pressed", b.dataset.pickState === state ? "true" : "false");
+        });
+      }
+
+      document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+        b.addEventListener("click", function () { state = b.dataset.pickState; render(); window.scrollTo(0, 0); });
+      });
+      document.querySelectorAll("a[href^='?state=']").forEach(function (a) {
+        a.addEventListener("click", function (e) { e.preventDefault(); state = new URLSearchParams(a.getAttribute("href")).get("state"); render(); window.scrollTo(0, 0); });
+      });
+      document.querySelectorAll("form").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+          e.preventDefault(); // the preview sends nothing
+          if (form.hasAttribute("data-lang-form")) { lang = lang === "vi" ? "en" : "vi"; render(); }
+        });
+      });
+      render();
+      if (params.get("check") === "1") {
+        const de = document.documentElement;
+        const clipped = Array.from(document.querySelectorAll("main:not([hidden]) *")).filter(function (el) {
+          return el.offsetParent && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible";
+        }).length;
+        document.body.setAttribute("data-check", "sideways=" + (de.scrollWidth > de.clientWidth) + " clipped=" + clipped);
+      }
+    })();
+  </script>
+</body>
+</html>
