@@ -99,17 +99,27 @@ func race(t *testing.T, env *testdb.Env, l testdb.Landlord, fns ...func(tx pgx.T
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	errs := make([]error, len(fns))
+	var ready sync.WaitGroup // every transaction is open before any runs fn
+	ready.Add(len(fns))
 	for i, fn := range fns {
 		wg.Go(func() {
+			signalled := false
 			errs[i] = db.InTx(t.Context(), env.App, l.ID, l.UserID, func(tx pgx.Tx) error {
-				if _, err := tx.Exec(t.Context(), `SELECT 1`); err != nil {
+				_, err := tx.Exec(t.Context(), `SELECT 1`)
+				signalled = true
+				ready.Done()
+				if err != nil {
 					return err
 				}
 				<-start
 				return fn(tx)
 			})
+			if !signalled {
+				ready.Done() // the transaction never opened
+			}
 		})
 	}
+	ready.Wait()
 	close(start)
 	wg.Wait()
 	return errs
@@ -336,6 +346,58 @@ func TestContractTablesLogged(t *testing.T) {
 // ---- C-04-005: deposits, settlements, cancel and delete ----
 
 // AC-4: the opening deposit by mode, confirm-0 and its correction, refusals on the wrong contract.
+// AC-5, AC-12, FR-4, FR-11: database rules the code relies on, reached by direct inserts as app (review of C-04-003).
+func TestContractIntegrity(t *testing.T) {
+	env := testdb.Open(t)
+	l := env.NewLandlord(t)
+	tx := settingsTx(t, env, l)
+	setupRow(t, tx, l, "2027-01-01", "app")
+	b, r1, r2, _ := lettable(t, tx, l)
+	c := contractRow(t, tx, l, b, r1, "2025-06-10", "", true)
+
+	// A reversal naming its own id passes the foreign key; the trigger must refuse it (held would go negative).
+	sqlRefused(t, tx, "P0001", `INSERT INTO deposit_entries (id, landlord_id, contract_id, type, amount, entry_date, reverses_id, request_id)
+		VALUES ('0190a5e2-0000-7000-8000-000000000001', $1, $2, 'reversal', 3000000, '2027-01-01',
+		'0190a5e2-0000-7000-8000-000000000001', gen_random_uuid())`, l.ID, c)
+	sqlRefused(t, tx, "P0001", `INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, reverses_id, request_id)
+		VALUES ($1, $2, 'reversal', 1, '2027-01-01', gen_random_uuid(), gen_random_uuid())`, l.ID, c) // no such entry
+
+	// A confirmed 0 and a live opening entry exclude each other, both ways.
+	open := entryRow(t, tx, l, c, "opening", 2_000_000, "")
+	sqlRefused(t, tx, "P0001", `UPDATE contracts SET opening_confirmed = true WHERE id = $1`, c)
+	entryRow(t, tx, l, c, "reversal", 2_000_000, open)
+	fixture(t, tx, `UPDATE contracts SET opening_confirmed = true WHERE id = $1`, c)
+	sqlRefused(t, tx, "P0001", `INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, request_id)
+		VALUES ($1, $2, 'opening', 1000000, '2027-01-01', gen_random_uuid())`, l.ID, c)
+
+	// A cancelled contract never changes again.
+	cc := contractRow(t, tx, l, b, r2, "2027-02-01", "", false)
+	fixture(t, tx, `UPDATE contracts SET cancelled_at = now(), cancel_reason = 'duplicate' WHERE id = $1`, cc)
+	sqlRefused(t, tx, "P0001", `UPDATE contracts SET cancelled_at = NULL, cancel_reason = NULL WHERE id = $1`, cc)
+	sqlRefused(t, tx, "P0001", `UPDATE contracts SET moved_out_on = '2027-03-01' WHERE id = $1`, cc)
+	held := contractRow(t, tx, l, b, r2, "2027-03-01", "", false)
+	entryRow(t, tx, l, held, "received", 3_000_000, "")
+	sqlRefused(t, tx, "P0001", `UPDATE contracts SET cancelled_at = now(), cancel_reason = 'duplicate' WHERE id = $1`, held)
+
+	// One live settlement at a time; after an undo a new one is allowed. moved_out_on follows it.
+	settle := `INSERT INTO paper_settlements (landlord_id, contract_id, moved_out_on, request_id)
+		VALUES ($1, $2, $3::date, gen_random_uuid()) RETURNING id`
+	immediate := `SET CONSTRAINTS contracts_move_out_agrees, paper_settlements_move_out_agrees IMMEDIATE`
+	fixture(t, tx, `UPDATE contracts SET moved_out_on = '2027-02-01' WHERE id = $1`, c)
+	s1 := insertID(t, tx, settle, l.ID, c, "2027-02-01")
+	sqlRefused(t, tx, "P0001", settle, l.ID, c, "2027-02-05")
+	sqlRefused(t, tx, "P0001", `INSERT INTO paper_settlements (id, landlord_id, contract_id, undoes_id, request_id)
+		VALUES ('0190a5e2-0000-7000-8000-000000000002', $1, $2, '0190a5e2-0000-7000-8000-000000000002', gen_random_uuid())`, l.ID, c) // undoes itself
+	fixture(t, tx, immediate)
+	fixture(t, tx, `SET CONSTRAINTS ALL DEFERRED`)
+	fixture(t, tx, `INSERT INTO paper_settlements (landlord_id, contract_id, undoes_id, request_id) VALUES ($1, $2, $3, gen_random_uuid())`, l.ID, c, s1)
+	fixture(t, tx, `UPDATE contracts SET moved_out_on = NULL WHERE id = $1`, c)
+	fixture(t, tx, immediate)
+	fixture(t, tx, `SET CONSTRAINTS ALL DEFERRED`)
+	insertID(t, tx, settle, l.ID, c, "2027-02-05") // allowed after the undo, but the contract isn't moved out: refused at commit
+	sqlRefused(t, tx, "23514", immediate)
+}
+
 func TestOpeningDeposit(t *testing.T) {
 	env := testdb.Open(t)
 	l := env.NewLandlord(t)
@@ -951,15 +1013,17 @@ func TestSetupContractRace(t *testing.T) {
 				MoveIn: day(2027, 2, 10), Rent: 1, Tenants: oneTenant("Người Thử Đua"), Readings: map[string]int64{"electricity": 1}})
 			return err
 		})
+	// The contract is valid under either setup, so it always succeeds; the setup change wins only if it commits first.
+	if errs[1] != nil {
+		t.Fatalf("contract: %v", errs[1])
+	}
 	if errs[0] != nil {
 		wantRental(t, "setup change after the contract", errs[0], rental.SetupFixed)
 	}
-	consistent := readOne[int](t, env, l, `SELECT count(*) FROM contracts c JOIN rental_setup s ON s.landlord_id = c.landlord_id
-		WHERE c.room_id = $1 AND c.existing <> (c.start_date < s.first_period)`, r1)
-	if consistent != 0 {
-		t.Error("a contract's existing flag disagrees with the setup that stands")
-	}
-	if wins(errs) == 0 {
-		t.Errorf("neither the setup change nor the contract succeeded: %v", errs)
+	agree := readOne[int](t, env, l, `SELECT count(*) FROM contracts c JOIN rental_setup s ON s.landlord_id = c.landlord_id
+		WHERE c.room_id = $1 AND c.existing = (c.start_date < s.first_period)`, r1)
+	total := readOne[int](t, env, l, `SELECT count(*) FROM contracts WHERE room_id = $1`, r1)
+	if total != 1 || agree != 1 {
+		t.Errorf("%d contracts, %d agreeing with the setup that stands; want exactly 1 and 1", total, agree)
 	}
 }

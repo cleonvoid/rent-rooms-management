@@ -98,38 +98,41 @@ Rates (migration 3): `app` has `SELECT` only. A trigger refuses every update, de
 `app` updates only `buildings (name, address)`, `rooms (name, list_rent, under_repair, archived_at)` and
 `charge_rules (valid_to)`; it never updates `fees` (SPEC-03 §3). A room's status isn't stored. "Occupied" means it has an active contract, so the two can never disagree.
 
-### Tenants and contracts (row 4)
+### Tenants and contracts (row 4, migration 5, SPEC-04)
 
 | Table | Main columns | Keys and constraints |
 |---|---|---|
-| `rental_setup` L | first_period, existing_deposit_mode | unique landlord_id, mode is app or notebook |
-| `tenants` L | full_name, phone, id_number_encrypted | |
-| `contracts` L | room_id, start_date, planned_end_date, moved_out_on, existing_at_setup | **no overlap per room** on start_date → moved_out_on |
-| `contract_occupants` L | contract_id, tenant_id, valid dates, is_representative | one representative at a time |
-| `contract_terms` L | contract_id, rent, vehicle_count, valid dates | no overlap per contract |
-| `deposit_entries` L | contract_id, type (opening, received, applied, refunded), amount, date, note, request_id | insert only, amount > 0, unique (landlord_id, request_id) |
+| `rental_setup` L | first_period, deposit_mode | unique landlord_id; first_period on day 1; mode `app` or `notebook`; fixed once any contract exists, cancelled ones included (trigger) |
+| `tenants` L | full_name, phone, id_number (AES-GCM ciphertext) | name not blank; **no log trigger**, so no personal data reaches `activity_log` |
+| `contracts` L | room_id, start_date, moved_out_on, existing, opening_confirmed, cancelled_at, cancel_reason, request_id | **no overlap per room** on `[start_date, moved_out_on)` among contracts not cancelled; fixed cancel reasons; unique (landlord_id, request_id); a settled contract or one holding a deposit can't be cancelled; a cancelled one never changes; a confirmed 0 never stands beside a live opening entry |
+| `paper_settlements` L | contract_id, moved_out_on, undoes_id, request_id | insert only for every role; an undo names one existing settlement (not an undo) of the same contract, once; a cancelled contract can't be settled; one live settlement per contract; `contracts.moved_out_on` equals the live settlement's date (deferred check at commit) |
+| `contract_rents` L | contract_id, rent, valid dates | no overlap per contract; starts on move-in or a day 1 |
+| `contract_vehicles` L | contract_id, count, valid dates | no overlap per contract; any date |
+| `contract_occupants` L | contract_id, tenant_id, valid dates, representative | no overlap per tenant; one representative at a time |
+| `contract_evn_facts` L | contract_id, valid dates, category, fully_declared, declared_people, direct_supplier, lease_end | no overlap per contract; empty = not known yet |
+| `deposit_entries` L | contract_id, type (opening, received, reversal), amount, entry_date, reverses_id, request_id | insert only for every role; amount > 0; a reversal names an existing opening or received entry of its contract, same amount, once; one live opening, only for an existing contract in `app` mode and not while a 0 is confirmed; none on a settled or cancelled contract |
 
 - The overlap rule uses the real move-out date, not the planned end: many tenants stay on after a lease ends without a new contract.
-- Keep dated evidence for the [EVN comparison](domain.md#evn-comparison-rules-q-1) with the contract terms. Record renter
-  category, lease duration, direct supplier contract status, declaration status and confirmed quota or headcount.
-  An unknown declaration is distinct from a confirmed inability to declare all users.
+- Dated rows start inside their contract and only their open `valid_to` may be set, once. A same-day typo fix deletes and inserts.
+- The four dated tables and start readings go with a deleted contract (`ON DELETE CASCADE`); deposit entries and settlements block it.
+- A room with a live or coming contract can't be archived (trigger on `rooms`). Creating a contract and undoing a settlement lock the
+  room `FOR SHARE`, archiving holds its row lock, so the two never cross.
 - Existing contracts keep their original dates. Create no opening bill, adjustment or payment for prior debt or credit (Q-15).
-- Apply the account choice to all existing contracts (Q-16). In app mode require an explicit amount before completing setup.
-  A positive amount creates a single opening entry, unique per contract. A confirmed zero needs no money entry.
-  In notebook mode there is no opening entry and settlement flags a manual check. Test both modes, retries and new deposits.
-- ID numbers use AES-256-GCM from the Go standard library. The key comes from the environment and is **never stored with the database
-  backup**. If the key is lost, the ID numbers are lost, so it needs its own safe copy.
+- Apply the account choice to all existing contracts (Q-16). In app mode require an explicit amount; 0 sets `opening_confirmed` with no
+  entry. In notebook mode there is no opening entry and settlement flags a manual check.
+- ID numbers use AES-256-GCM from the Go standard library: version byte, random nonce, the landlord and tenant ids as additional data.
+  The key (`ID_KEY`) comes from `server.env` and is **never stored with the database backup**. If the key is lost, the ID numbers are
+  lost, so it needs its own safe copy.
 - For every deposit change, [lock the contract row](https://www.postgresql.org/docs/19/explicit-locking.html#LOCKING-ROWS)
-  before reading the entries. Recheck the amount held in the same transaction. Reject an application or refund above that amount.
-  An application and its one linked payment must belong to the same contract and commit with the log entries, or all roll back.
-  Test two concurrent requests that could each succeed alone but together would overdraw the deposit.
+  before reading the entries. Rows 7 and 10 add applications and refunds, which recheck the amount held in the same transaction and
+  test two concurrent requests that together would overdraw the deposit.
 
 ### Readings (starting values in row 4, monthly readings in row 5)
 
 | Table | Main columns | Keys and constraints |
 |---|---|---|
-| `meters` L | room_id, kind (electricity, water), installed_on, start_value, removed_on, final_value | one active meter per room and kind |
-| `readings` L | room_id, contract_id, meter_id, type (start, monthly, final), period, value, read_on, accepted_warning, version | one monthly reading per contract, meter and period, value ≥ 0 |
+| `meters` L | room_id, kind (electricity, water); row 5 adds replacement | one meter per room and kind, kept across contracts |
+| `readings` L | room_id, contract_id, meter_id, type (`start` in row 4; monthly, final in row 5), value, read_on; row 5 adds period, accepted_warning, version | one start reading per contract and meter, value ≥ 0; only start readings may be deleted, and only with their contract |
 | `evn_invoices` L | building_id, period, kwh, amount | one per building and period |
 
 - Row 4 records the last billed readings for existing rentals and move-in readings for new ones. Row 5 uses these for the first month.

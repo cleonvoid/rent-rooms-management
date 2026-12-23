@@ -42,15 +42,23 @@ func TestNoContextNoRows(t *testing.T) {
 	if n != 0 {
 		t.Errorf("app role without a landlord sees %d landlords, want 0", n)
 	}
-	// SPEC-03 AC-6: the same for every settings table, with rows of a real landlord present.
+	// SPEC-03 AC-6 and SPEC-04 AC-13: the same for every settings and contract table, with rows of a real landlord present.
 	l := env.NewLandlord(t)
 	if err := db.InTx(t.Context(), env.App, l.ID, l.UserID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(t.Context(), `INSERT INTO buildings (landlord_id, name) VALUES ($1, 'Nhà Ẩn')`, l.ID)
+		_, err := tx.Exec(t.Context(), `
+			WITH b AS (INSERT INTO buildings (landlord_id, name) VALUES ($1, 'Nhà Ẩn') RETURNING id),
+			     r AS (INSERT INTO rooms (landlord_id, building_id, name) SELECT $1, id, 'P1' FROM b RETURNING id, building_id),
+			     s AS (INSERT INTO rental_setup (landlord_id, first_period, deposit_mode) VALUES ($1, '2027-01-01', 'app')),
+			     t AS (INSERT INTO tenants (landlord_id, full_name) VALUES ($1, 'Người Ẩn'))
+			INSERT INTO contracts (landlord_id, building_id, room_id, start_date, existing, request_id)
+			SELECT $1, building_id, id, '2027-02-01', false, gen_random_uuid() FROM r`, l.ID)
 		return err
 	}); err != nil {
 		t.Fatalf("blocked setup: %v", err)
 	}
-	for _, table := range []string{"buildings", "rooms", "fees", "charge_rules", "activity_log"} {
+	for _, table := range []string{"buildings", "rooms", "fees", "charge_rules", "activity_log", "rental_setup", "tenants",
+		"contracts", "paper_settlements", "contract_rents", "contract_vehicles", "contract_occupants", "contract_evn_facts",
+		"meters", "readings", "deposit_entries"} {
 		if err := env.App.QueryRow(t.Context(), `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 0 {
 			t.Errorf("app role without a landlord sees %d rows of %s (err %v), want 0", n, table, err)
 		}
@@ -165,15 +173,26 @@ func TestLoginTableGrants(t *testing.T) {
 		"admin_sessions DELETE,INSERT,SELECT",
 		"buildings DELETE,INSERT,SELECT",
 		"charge_rules DELETE,INSERT,SELECT",
+		"contract_evn_facts DELETE,INSERT,SELECT",
+		"contract_occupants DELETE,INSERT,SELECT",
+		"contract_rents DELETE,INSERT,SELECT",
+		"contract_vehicles DELETE,INSERT,SELECT",
+		"contracts DELETE,INSERT,SELECT",
+		"deposit_entries INSERT,SELECT",
 		"fees DELETE,INSERT,SELECT",
 		"landlords SELECT",
 		"login_attempts DELETE,INSERT,SELECT",
 		"login_waits DELETE,INSERT,SELECT,UPDATE",
 		"memberships SELECT",
+		"meters INSERT,SELECT",
+		"paper_settlements INSERT,SELECT",
+		"readings INSERT,SELECT",
+		"rental_setup INSERT,SELECT",
 		"rooms DELETE,INSERT,SELECT",
 		"sessions DELETE,INSERT,SELECT",
 		"tariff_tiers SELECT",
 		"tariffs SELECT",
+		"tenants DELETE,INSERT,SELECT",
 		"users SELECT",
 		"vat_rates SELECT",
 	}
@@ -191,7 +210,11 @@ func TestLoginTableGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = []string{"admin_sessions.last_seen_at", "buildings.address", "buildings.name", "charge_rules.valid_to",
-		"rooms.archived_at", "rooms.list_rent", "rooms.name", "rooms.under_repair", "users.language"}
+		"contract_evn_facts.valid_to", "contract_occupants.valid_to", "contract_rents.valid_to", "contract_vehicles.valid_to",
+		"contracts.cancel_reason", "contracts.cancelled_at", "contracts.moved_out_on", "contracts.opening_confirmed",
+		"rental_setup.deposit_mode", "rental_setup.first_period",
+		"rooms.archived_at", "rooms.list_rent", "rooms.name", "rooms.under_repair",
+		"tenants.full_name", "tenants.id_number", "tenants.phone", "users.language"}
 	if !slices.Equal(got, want) {
 		t.Errorf("app column UPDATE grants (besides login_waits): got %q, want %q", got, want)
 	}
