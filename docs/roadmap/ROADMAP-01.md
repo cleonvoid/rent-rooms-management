@@ -10,7 +10,7 @@ Drafted from: `docs/RENT_ROOM_KICKOFF.md` and the owner's answers of 2026-12-22
 | # | Feature | Serves (goal) | Why here: needs / priority | Done when | Status |
 |---|---|---|---|---|---|
 | 1 | Foundation and login | Her data is hers alone | needs: nothing · Q-10 answered | She signs in with her phone number and password in either language. Landlord A can't reach B's data | Done 2026-12-23 (iPad and phone checks open) |
-| 2 | Billing calculations | Correct totals | needs: 1, Q-4 · Q-1 answered | Golden tests and EVN cases pass. Unconfirmed cases are held | Building (PLAN-02) |
+| 2 | Billing calculations | Correct totals | needs: 1, Q-4 · Q-1 answered | Golden tests and EVN cases pass. Unconfirmed cases are held | Done 2026-12-23 (DEC-6, Q-18, Q-19, Q-2 open; held until answered) |
 | 3 | Buildings, rooms, prices | Each landlord's own policy | needs: 1, 2 | Her building is set up with all her fees, and one room can have its own price | todo |
 | 4 | Tenants, contracts, deposits | Debt belongs to the right person | needs: 3 · Q-15 and Q-16 answered | Existing contracts start without old debt or credit. One deposit choice covers the landlord's account. Overlapping contracts are refused | todo |
 | 5 | Monthly readings | Faster than paper | needs: 4, Q-6 | She beats her paper time with the same rooms. A lost signal or a delayed save never loses her correction | todo |
