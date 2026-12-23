@@ -1,0 +1,10 @@
+# HTTPS for testing on a phone or iPad on the same Wi-Fi (dev/PHONE.md). Development only; deployment is roadmap row 8.
+# LAN_IP is this computer's Wi-Fi address. Phones send no SNI to an IP address, so default_sni picks the certificate.
+{
+	default_sni {$LAN_IP}
+}
+
+https://{$LAN_IP} {
+	tls internal
+	reverse_proxy host.docker.internal:8080
+}

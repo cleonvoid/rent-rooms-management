@@ -1,0 +1,16 @@
+# Caddy in front of the app for device testing: LAN_IP=192.168.1.5 docker compose -f dev/compose.yaml up -d (dev/PHONE.md).
+services:
+  caddy:
+    image: caddy:2.11.9
+    environment:
+      LAN_IP: ${LAN_IP:?set LAN_IP to this computer's Wi-Fi address}
+    ports:
+      - "443:443"
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # the app runs on the host, not in Docker
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # holds the local root certificate; keep it, or every device must trust a new one
+
+volumes:
+  caddy_data:

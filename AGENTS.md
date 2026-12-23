@@ -37,7 +37,36 @@ HTMX 4 is not HTMX 2, so don't write it from memory (docs: https://four.htmx.org
 
 ## Commands
 
-None yet. The first BUILD adds the real ones here.
+Needs only Go and Docker. Run from the repo root. Never `docker compose down -v`: it deletes the database.
+
+```sh
+cp .env.example .env                  # once; Compose reads it, Go commands need: set -a; . ./.env; set +a
+docker compose up -d --wait db        # PostgreSQL; a new volume runs db/init/roles.sh (roles and all three databases)
+set -a; . ./.env; set +a
+go run ./cmd/admin migrate            # as owner on rentrooms; tests migrate their own databases
+go run ./cmd/admin create-admin       # asks for the phone number, prints the password once
+go run ./cmd/admin create-landlord    # a test landlord: use an invented name and number
+go run ./cmd/admin reset-password     # new password for a number; also clears its sign-in wait
+go run ./cmd/server                   # http://localhost:8080 (phone or iPad: dev/PHONE.md)
+```
+
+Checks, all must pass before a merge (the database must be up):
+
+```sh
+go vet ./...
+test -z "$(gofmt -l .)"               # prints nothing when formatted; gofmt -w . fixes
+go test -shuffle=on -count=1 ./...
+go test -race -shuffle=on -count=1 ./...   # optional: needs cgo and a C compiler (macOS has one)
+```
+
+Roles or passwords changed on an existing volume (`roles.sh` is safe to re-run):
+`docker compose exec db sh /docker-entrypoint-initdb.d/roles.sh`
+
+Account audit (SPEC-01 DEC-12), latest 50 entries, read as `owner`:
+
+```sh
+docker compose exec db psql -U owner -d rentrooms -c "SELECT at AT TIME ZONE 'Asia/Ho_Chi_Minh' AS at_vn, channel, action, outcome, reason, target_landlord_id, actor_user_id, request_id FROM account_audit ORDER BY at DESC LIMIT 50"
+```
 
 ## Hard rules
 
