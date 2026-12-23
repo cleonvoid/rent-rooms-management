@@ -35,23 +35,23 @@
           <a class="btn btn-secondary" href="/rooms/{{.Room.ID}}?month={{.Next.Format "2006-01"}}" aria-label="{{t "month.next"}}"><span aria-hidden="true">{{"›"}}</span></a>
         </nav>
         {{if .Fees}}<ul class="admin-list">
-          {{$room := .Room}}{{$v := .}}{{range .Fees}}<li class="admin-row" data-fee="{{.FeeID}}" data-source="{{.Source}}">
+          {{$room := .Room}}{{$v := .}}{{range .Fees}}<li class="admin-row" id="fee-{{.FeeID}}" data-fee="{{.FeeID}}" data-source="{{.Source}}">
             <span class="admin-row-name">{{.Fee}}</span>
             {{if eq (print .Source) "none"}}<span class="tag tag-none">{{t "source.none"}}</span>
-            {{else}}<span class="row-detail"><span>{{t (print "method." .Rule.Method)}}</span>{{if .Rule.Price}} {{"·"}} <strong>{{money (deref .Rule.Price)}}{{t (unit .Rule.Method .Kind)}}</strong>{{end}}</span>
+            {{else}}<span class="row-detail"><span>{{t (print "method." .Rule.Method)}}</span>{{if .Rule.Price}} {{"·"}} <strong>{{money (deref .Rule.Price)}}{{t (unit .Rule.Method .Kind)}}</strong>{{if eq (deref .Rule.Price) 0}} {{"·"}} <span>{{t "price.free"}}</span>{{end}}{{end}}</span>
             {{if eq (print .Source) "own"}}<span class="tag tag-own">{{t "source.own"}}</span>
             <span class="row-detail muted"><span>{{t "rule.since"}}</span> {{month .Rule.From}} {{"·"}} {{if .Rule.To.IsZero}}<span>{{t "rule.no_end"}}</span>{{else}}<span>{{t "rule.until"}}</span> {{month (lastMonth .Rule.To)}}{{end}}</span>
             {{if and (not $room.Archived) .Rule.To.IsZero}}<details class="inline-card">
               <summary>{{t "rule.end_own"}}</summary>
-              <form class="stack-form" method="post" action="/rules/{{.Rule.ID}}/end" novalidate>
+              <form class="stack-form" method="post" action="/rules/{{.Rule.ID}}/end#rule-{{.Rule.ID}}" novalidate>
                 {{template "end-fields" (ruleForm (form0) nil .Rule.ID)}}
                 <button class="btn btn-secondary" type="submit">{{t "rule.end_submit"}}</button>
               </form>
             </details>{{end}}
             {{else}}<span class="tag">{{t "source.building"}}</span>{{end}}{{end}}
             {{if not $room.Archived}}<details class="inline-card"{{if eq $v.RuleFee .FeeID}} open{{end}}>
-              <summary>{{t "rule.add_own"}}</summary>
-              <form class="stack-form" method="post" action="/rooms/{{$room.ID}}/fees/{{.FeeID}}/rules" novalidate>
+              <summary>{{if and (eq (print .Source) "own") .Rule.To.IsZero}}{{t "rule.change_own"}}{{else}}{{t "rule.add_own"}}{{end}}</summary>
+              <form class="stack-form" method="post" action="/rooms/{{$room.ID}}/fees/{{.FeeID}}/rules#fee-{{.FeeID}}" novalidate>
                 {{if eq $v.RuleFee .FeeID}}{{template "form-alert" $v.RuleForm}}{{template "rule-fields" (ruleForm $v.RuleForm .Methods (print "o-" .FeeID))}}{{else}}{{template "rule-fields" (ruleForm (form0) .Methods (print "o-" .FeeID))}}{{end}}
                 <button class="btn btn-secondary" type="submit">{{t "rule.add_own_submit"}}</button>
               </form>

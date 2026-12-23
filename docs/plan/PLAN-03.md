@@ -1,6 +1,6 @@
 # PLAN-03: Buildings, rooms and prices
 
-Status: Proof — next: review round against the mock-up, full checks, PROOF log
+Status: Done 2026-12-23 — page review round 1 and the owner's archived-room fix applied; human checks on her iPad still to do
 Spec: docs/spec/SPEC-03.md (approved 2026-12-23, revision 2)
 Branch: `feat/03-buildings-rooms-prices`
 
@@ -99,9 +99,65 @@ Rough time for the whole build: 6–8 hours of agent time, plus the waits at thr
 
 ## 6. PROOF log (step 5)
 
-- Checks: [ ]
-- Human checks (only a person in a browser can do them): month picker in Safari on her iPad; rotation and 200% text on the building and
-  room pages · Result: [ ]
-- Attack: [ ]
-- Every AC: [ ]
-- Result: [ ]
+Run on 2026-12-23, branch `feat/03-buildings-rooms-prices` at `77402f0` plus the review-round fixes (not yet committed), macOS,
+Go 1.27.5, `postgres:19.0-alpine3.25`.
+
+- Review round 1: a fresh subagent compared the built pages (`screenshots/proof-03/`) with the mock-up (`screenshots/c03-002/`).
+  - Fixed:
+    - A refused form inside a collapsed section scrolled back to the top. Each form's action now ends with a fragment
+      (`#add-fee`, `#edit`, `#fee-{id}`, `#rule-{id}`), so the page opens at the error.
+    - "Change the price" now pre-selects the latest building method.
+    - The EVN hint shows only for electricity.
+    - A price of 0 adds "không thu / not charged" on the building, room and fee pages.
+    - While a room's own price is open, its expander reads "Đổi giá riêng cho phòng" ("Change this room's price").
+    - `<summary>` text is bold, with a 48/56 px target.
+    - "Delete this charge" shows only when the charge has no prices; while prices exist only the hint shows.
+  - Kept:
+    - Every method listed in "Add a charge" (filtering by kind needs JS; the server refuses a wrong pair with
+      `method_not_allowed`).
+    - The delete button on closed prices (FR-11).
+    - "đ" after the price input; the unit depends on the method, which she may not have picked yet.
+  - Re-shot in `screenshots/proof-03-r2/`. No second round: the remaining differences are the deliberate ones above.
+- Owner's review (must fix): an archived room's rule could still be ended or deleted, and the fee page offered both.
+  - Fixed: `ruleOwner` now opens the room for a room rule, so `POST /rules/{id}/end` and `/delete` give 409 `room.error_archived`
+    (SPEC-03 §3). The fee page hides the actions on an archived room's rules.
+  - Tests:
+    - `TestBuildingsRoomsDeleteAndArchive` now checks both POSTs → 409 with the rule unchanged, and no action links in the
+      history.
+    - `TestFeesRulesDelete` (C-03-001) had deleted the archived room's rule so it could delete the fee, which contradicted §3. It
+      now expects 409 there and for the fee, and proves "a fee with no prices deletes" on a second fee.
+  - Consequence: a charge that an archived room's own price refers to can't be deleted. Its history is kept, as AC-9 requires.
+- Checks:
+  - `go vet ./...` → ok · `gofmt -l .` → empty
+  - `go test -shuffle=on -count=1 ./...` → acceptance ok 18.4s after the owner's fix (18.5s before), internal/auth ok, internal/web ok
+  - `go test -race -shuffle=on -count=1 ./...` → acceptance ok 120.8s, internal/auth ok, internal/web ok
+- Real database (development): migration 4 applied as `owner`. Invented landlord "Nhà trọ Thử Ảnh" with 1 building, 3 rooms, 5 fees, a
+  room's own price of 0 and future prices. The pages were used through the running server.
+- Attack, real calls to `localhost:8080`:
+  - Not signed in: GET building, POST add fee and POST end rule → 303 `/login`.
+  - Signed in: a random uuid → 404; a malformed id (`1' OR 1=1`) → 404; a room id on the fee route → 404.
+  - A cross-site POST to delete a fee → 403. Deleting a fee that still has prices → 409.
+  - `psql -U app`, no landlord set: `SELECT count(*) FROM buildings` → 0. `UPDATE` / `DELETE activity_log` → permission denied.
+  - The cross-landlord cases on every route are in `TestBuildingsRoomsIsolation` and `TestFeesRulesIsolation`.
+- Human checks (open, need a person):
+  - the month picker in Safari on her iPad;
+  - rotation and 200% text on the building and room pages;
+  - that a refused "Add a charge" opens at the error in Safari (the fragment).
+- Every AC, from `go test -v` (all PASS):
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-1 | pass | `TestBuildingsAndRooms` |
+| AC-2 | pass | `TestFeesPerMethod` |
+| AC-3 | pass | `TestEffectiveRule` · `TestRoomRuleWins` · room page shows "Giá riêng của phòng · 0 đ/phòng · không thu" (`proof-03-r2/room-vi-768.png`) |
+| AC-4 | pass | `TestRuleMonthsAndImmutability` |
+| AC-5 | pass | `TestRuleOverlap` |
+| AC-6 | pass | `TestBuildingsRoomsIsolation` · `TestFeesRulesIsolation` · `TestEveryLandlordTableHasForcedPolicy` · `TestNoContextNoRows` |
+| AC-7 | pass | `TestRuleCrossLinks` |
+| AC-8 | pass | `TestActivityLog` · `TestSettingsGrants` · `TestLoginTableGrants` · `TestBuildingsRoomsLogged` · `TestFeesRulesLogged` |
+| AC-9 | pass | `TestBuildingsRoomsDeleteAndArchive` · `TestFeesRulesDelete` |
+| AC-10 | pass (human checks open) | `TestEveryKeyInBothLanguages` · `TestPagesHaveNoHardCodedText` · screenshots at 360, 768 and 1024 in both languages, no clipping |
+| AC-11 | pass | `TestBuildingsRoomsNeedLandlord` · `TestFeesRulesNeedLandlord` · the attack calls above |
+| AC-12 | pass | `TestAddRuleCases` · `TestAddRuleRace` · `TestAddRuleRollback` · `TestRuleFormErrors` |
+
+- Result: all 12 ACs pass. Approved by the owner on 2026-12-23, with the `TestFeesRulesDelete` change. Human checks on her iPad still to do.

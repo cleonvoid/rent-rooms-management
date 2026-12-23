@@ -693,6 +693,9 @@ func (a *app) showFee(w http.ResponseWriter, r *http.Request, s session, f form,
 		case ruleID != "":
 			v.EndForm, v.EndRule, v.Form = f, ruleID, form{}
 		}
+		if v.Form.Values == nil && len(v.BuildingRules) > 0 { // a new price keeps the latest method unless she picks another
+			v.Form.Values = url.Values{"method": {v.BuildingRules[0].Method}}
+		}
 		return v, nil
 	})
 }
@@ -747,8 +750,9 @@ func ruleOwner(r *http.Request, tx pgx.Tx, id string) (string, error) {
 	if err := tx.QueryRow(r.Context(), `SELECT fee_id::text, coalesce(room_id::text, '') FROM charge_rules WHERE id = $1`, id).Scan(&fee, &room); err != nil {
 		return "", noRows(err)
 	}
-	if room != "" {
-		return "/rooms/" + room, nil
+	if room != "" { // an archived room's rules are history: no end, no delete (SPEC-03 §3 → 409)
+		_, err := openRoom(r, tx, room)
+		return "/rooms/" + room, err
 	}
 	return "/fees/" + fee, nil
 }

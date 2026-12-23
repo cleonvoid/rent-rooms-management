@@ -298,8 +298,22 @@ func TestBuildingsRoomsDeleteAndArchive(t *testing.T) {
 		t.Error("unused room not deleted")
 	}
 
+	b.sent("/buildings/"+full+"/fees", url.Values{"name": {"Rác"}, "kind": {"other"}, "method": {"per_room"}, "price": {"20000"}, "from": {"2027-01"}})
+	f := feeID(t, s.env, full, "Rác")
+	b.sent("/rooms/"+p1+"/fees/"+f+"/rules", url.Values{"method": {"per_room"}, "price": {"0"}, "from": {"2027-02"}})
+	own := one(t, s.env, `SELECT id::text FROM charge_rules WHERE room_id = $1`, p1)
+
 	b.sent("/rooms/"+p1+"/archive", nil)
 	wantNotIn(t, b.get("/buildings/"+full), `data-room="`+p1+`"`)
+	// its rule stays in the fee history, with no end or delete, and both routes refuse
+	history := b.get("/fees/" + f)
+	wantIn(t, history, `data-rule="`+own+`"`)
+	wantNotIn(t, history, `/rules/`+own+`/end`, `/rules/`+own+`/delete`)
+	wantStatus(t, b.send("/rules/"+own+"/end", url.Values{"to": {"2027-05"}}), http.StatusConflict)
+	wantStatus(t, b.send("/rules/"+own+"/delete", nil), http.StatusConflict)
+	if n := one(t, s.env, `SELECT count(*)::text FROM charge_rules WHERE id = $1 AND valid_to IS NULL`, own); n != "1" {
+		t.Error("an archived room's rule was ended or deleted")
+	}
 	page := b.get("/rooms/" + p1)
 	wantStatus(t, page, http.StatusOK)
 	wantNotIn(t, page, `action="/rooms/`+p1+`"`)
@@ -525,10 +539,15 @@ func TestFeesRulesDelete(t *testing.T) {
 	wantStatus(t, b.send("/rooms/"+p1+"/fees/"+f+"/rules", url.Values{"method": {"per_room"}, "price": {"1"}, "from": {"2027-05"}}), http.StatusConflict)
 
 	wantStatus(t, b.send("/fees/"+f+"/delete", nil), http.StatusConflict)
-	b.sent("/rules/"+own+"/delete", nil)
+	wantStatus(t, b.send("/rules/"+own+"/delete", nil), http.StatusConflict) // an archived room's rule is history (SPEC-03 §3)
 	b.sent("/rules/"+building+"/delete", nil)
-	b.sent("/fees/"+f+"/delete", nil)
-	if n := one(t, s.env, `SELECT count(*)::text FROM fees WHERE id = $1`, f); n != "0" {
+	wantStatus(t, b.send("/fees/"+f+"/delete", nil), http.StatusConflict) // the archived room's rule still refers to it
+
+	b.sent("/buildings/"+bid+"/fees", url.Values{"name": {"Wifi"}, "kind": {"other"}, "method": {"per_room"}, "price": {"50000"}, "from": {"2027-01"}})
+	wifi := feeID(t, s.env, bid, "Wifi")
+	b.sent("/rules/"+one(t, s.env, `SELECT id::text FROM charge_rules WHERE fee_id = $1`, wifi)+"/delete", nil)
+	b.sent("/fees/"+wifi+"/delete", nil)
+	if n := one(t, s.env, `SELECT count(*)::text FROM fees WHERE id = $1`, wifi); n != "0" {
 		t.Error("fee without rules not deleted")
 	}
 }

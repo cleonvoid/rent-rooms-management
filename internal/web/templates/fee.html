@@ -35,10 +35,10 @@
       </section>
 
       <div class="link-row">
-        <form method="post" action="/fees/{{.Fee.ID}}/delete">
-          <p class="field-hint">{{t "fee.delete_hint"}}</p>
+        {{if or .BuildingRules .RoomRules}}<p class="field-hint">{{t "fee.delete_hint"}}</p>
+        {{else}}<form method="post" action="/fees/{{.Fee.ID}}/delete">
           <button class="btn btn-secondary" type="submit">{{t "fee.delete"}}</button>
-        </form>
+        </form>{{end}}
       </div>
     </main>
   </div>
@@ -47,17 +47,17 @@
 </html>
 
 {{/* . is a ruleRowView: one stored rule on the fee page. */}}
-{{define "rule-row"}}{{$r := .Rule}}<li class="admin-row" data-rule="{{$r.ID}}">
-  <span class="admin-row-name">{{if $r.RoomID}}{{$r.RoomName}} {{"·"}} {{end}}{{if $r.Price}}{{money (deref $r.Price)}}{{t (unit $r.Method .Kind)}}{{else}}{{t (print "method." $r.Method)}}{{end}}</span>
+{{define "rule-row"}}{{$r := .Rule}}<li class="admin-row" id="rule-{{$r.ID}}" data-rule="{{$r.ID}}">
+  <span class="admin-row-name">{{if $r.RoomID}}{{$r.RoomName}} {{"·"}} {{end}}{{if $r.Price}}{{money (deref $r.Price)}}{{t (unit $r.Method .Kind)}}{{if eq (deref $r.Price) 0}} {{"·"}} <span>{{t "price.free"}}</span>{{end}}{{else}}{{t (print "method." $r.Method)}}{{end}}</span>
   <span class="row-detail"><span>{{t (print "method." $r.Method)}}</span> {{"·"}} {{month $r.From}} {{"–"}} {{if $r.To.IsZero}}<span>{{t "rule.no_end"}}</span>{{else}}{{month (lastMonth $r.To)}}{{end}}{{if $r.RoomArchived}} {{"·"}} <span class="muted">{{t "room.archived"}}</span>{{end}}</span>
-  <div class="row-actions">
+  {{if not $r.RoomArchived}}<div class="row-actions">
     {{if or $r.To.IsZero (eq .EndRule $r.ID)}}<details{{if eq .EndRule $r.ID}} open{{end}}>
       <summary class="btn btn-secondary">{{t "rule.end"}}</summary>
-      <form class="stack-form" method="post" action="/rules/{{$r.ID}}/end" novalidate>
+      <form class="stack-form" method="post" action="/rules/{{$r.ID}}/end#rule-{{$r.ID}}" novalidate>
         {{if eq .EndRule $r.ID}}{{template "end-fields" (ruleForm .EndForm nil $r.ID)}}{{else}}{{template "end-fields" (ruleForm (form0) nil $r.ID)}}{{end}}
         <button class="btn btn-secondary" type="submit">{{t "rule.end_submit"}}</button>
       </form>
     </details>{{end}}
     <form method="post" action="/rules/{{$r.ID}}/delete"><button class="btn btn-secondary" type="submit">{{t "rule.delete"}}</button></form>
-  </div>
+  </div>{{end}}
 </li>{{end}}

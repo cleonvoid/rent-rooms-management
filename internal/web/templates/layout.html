@@ -135,7 +135,7 @@
 </fieldset>
 <div class="field">
   <label for="{{$id}}-price">{{t "fee.price"}}</label>
-  <p class="field-hint">{{t "fee.price_hint"}}</p>
+  <p class="field-hint"><span>{{t "fee.price_hint"}}</span>{{range .Methods}}{{if eq . "metered_tiered"}} <span>{{t "fee.price_hint_evn"}}</span>{{end}}{{end}}</p>
   {{if $f.Bad "price"}}<p class="field-error" id="{{$id}}-price-err">{{tf $f.Key $f.Arg}}</p>{{end}}
   <div class="money-input"><input id="{{$id}}-price" name="price" type="text" inputmode="numeric" autocomplete="off" value="{{$f.V "price"}}"{{if $f.Bad "price"}} aria-invalid="true" aria-describedby="{{$id}}-price-err"{{end}}><span aria-hidden="true">{{"đ"}}</span></div>
 </div>

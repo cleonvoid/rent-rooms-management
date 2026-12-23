@@ -1,6 +1,6 @@
 # INTENT-03: Buildings, rooms and prices
 
-Status: Approved 2026-12-23
+Status: Done 2026-12-23
 Roadmap: ROADMAP-01 row 3
 Asked by: the owner · Written: 2026-12-23 · Approved: 2026-12-23
 

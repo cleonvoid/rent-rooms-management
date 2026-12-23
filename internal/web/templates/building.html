@@ -42,14 +42,14 @@
         {{if .Fees}}<ul class="admin-list">
           {{range .Fees}}<li class="admin-row list-link"><a class="row-link" href="/fees/{{.ID}}">
             <span class="admin-row-name">{{.Name}}</span>
-            {{if .Method}}<span class="row-detail"><span>{{t (print "method." .Method)}}</span>{{if .Price}} {{"·"}} <strong>{{money (deref .Price)}}{{t (unit .Method .Kind)}}</strong>{{end}}</span>
+            {{if .Method}}<span class="row-detail"><span>{{t (print "method." .Method)}}</span>{{if .Price}} {{"·"}} <strong>{{money (deref .Price)}}{{t (unit .Method .Kind)}}</strong>{{if eq (deref .Price) 0}} {{"·"}} <span>{{t "price.free"}}</span>{{end}}{{end}}</span>
             {{else}}<span class="row-detail status-off-text">{{t "fee.not_charged_month"}}</span>{{end}}
           </a></li>{{end}}
         </ul>{{else}}<p class="muted">{{t "building.no_fees"}}</p>{{end}}
 
-        <details class="inline-card"{{if .FeeOpen}} open{{end}}>
+        <details class="inline-card" id="add-fee"{{if .FeeOpen}} open{{end}}>
           <summary class="card-title">{{t "fee.add"}}</summary>
-          <form class="stack-form" method="post" action="/buildings/{{.Building.ID}}/fees" novalidate>
+          <form class="stack-form" method="post" action="/buildings/{{.Building.ID}}/fees#add-fee" novalidate>
             {{template "form-alert" .FeeForm}}
             <div class="field">
               <label for="f-name">{{t "fee.name"}}</label>
@@ -70,9 +70,9 @@
         </details>
       </section>
 
-      <details class="inline-card"{{if .EditOpen}} open{{end}}>
+      <details class="inline-card" id="edit"{{if .EditOpen}} open{{end}}>
         <summary class="card-title">{{t "building.edit"}}</summary>
-        <form class="stack-form" method="post" action="/buildings/{{.Building.ID}}" novalidate>
+        <form class="stack-form" method="post" action="/buildings/{{.Building.ID}}#edit" novalidate>
           {{template "form-alert" .EditForm}}
           {{template "building-fields" .EditForm}}
           <button class="btn btn-secondary" type="submit">{{t "form.save"}}</button>

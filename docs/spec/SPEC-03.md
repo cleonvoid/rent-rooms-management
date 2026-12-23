@@ -1,6 +1,6 @@
 # SPEC-03: Buildings, rooms and prices
 
-Status: Approved 2026-12-23 (revision 2)
+Status: Done 2026-12-23 (revision 2)
 Approved by the owner on 2026-12-23: DEC-1 to DEC-5 as recommended (a); §4 as marked in brackets.
 Intent: docs/intent/INTENT-03.md (approved 2026-12-23, Q-20 to Q-25 answered)
 
