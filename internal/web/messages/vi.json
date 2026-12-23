@@ -10,5 +10,13 @@
   "login.error_generic": "Số điện thoại hoặc mật khẩu không đúng. Vui lòng kiểm tra và thử lại.",
   "login.error_rate_limited": "Quá nhiều lần nhập sai. Vui lòng đợi %d phút rồi thử đăng nhập lại.",
   "login.error_empty": "Vui lòng nhập cả số điện thoại và mật khẩu.",
-  "error.unavailable": "Hệ thống tạm thời gián đoạn. Vui lòng thử lại sau ít phút."
+  "error.unavailable": "Hệ thống tạm thời gián đoạn. Vui lòng thử lại sau ít phút.",
+  "home.nav_title": "Trang chính",
+  "home.landlord_label": "Chủ trọ",
+  "home.empty_title": "Chưa có dữ liệu nào",
+  "home.empty_body": "Khi có phòng, bạn có thể ghi điện nước và theo dõi tiền phòng tại đây.",
+  "home.sign_out": "Đăng xuất",
+  "lang.switch": "English",
+  "admin.badge": "Admin",
+  "admin.placeholder": "Trang quản trị đang được xây dựng."
 }

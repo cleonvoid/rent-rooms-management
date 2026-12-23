@@ -33,15 +33,20 @@ type loginView struct {
 
 func (a *app) renderLogin(w http.ResponseWriter, status int, v loginView) {
 	v.Lang = "vi"
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	if err := a.pages.ExecuteTemplate(w, "login.html", v); err != nil {
-		a.Logger.Error("render login", "err", err)
-	}
+	a.render(w, status, "login.html", v)
 }
 
+// loginPage is GET /login; someone signed in goes to /.
 func (a *app) loginPage(w http.ResponseWriter, r *http.Request) {
-	a.renderLogin(w, http.StatusOK, loginView{})
+	s, err := a.session(r, false)
+	switch {
+	case err != nil:
+		a.unavailable(w, err)
+	case s.signedIn():
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	default:
+		a.renderLogin(w, http.StatusOK, loginView{})
+	}
 }
 
 // attempt is the result of one sign-in: a session token, or how long to wait (429), or neither (401).
@@ -67,7 +72,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		number = phone // a malformed number is an ordinary failure, throttled under what was typed
 	}
 	var res attempt
-	err = pgx.BeginFunc(r.Context(), a.DB, func(tx pgx.Tx) error {
+	err = a.inTx(r.Context(), "", "", func(tx pgx.Tx) error {
 		var err error
 		res, err = a.signIn(r.Context(), tx, auth.Key(a.LoginKey, auth.ClientAddr(r, a.TrustedProxy)),
 			auth.Key(a.LoginKey, number), number, valid, password)

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/app.css">
+<title>{{t "home.nav_title"}}</title></head>
+<body>
+<main>
+<p><span>{{t "home.landlord_label"}}</span> <strong>{{.Name}}</strong></p>
+<h1>{{t "home.empty_title"}}</h1>
+<p>{{t "home.empty_body"}}</p>
+<form method="post" action="/lang"><input type="hidden" name="lang" value="en"><input type="hidden" name="back" value="/"><button type="submit">{{t "lang.switch"}}</button></form>
+<form method="post" action="/logout"><button type="submit">{{t "home.sign_out"}}</button></form>
+</main>
+</body>
+</html>

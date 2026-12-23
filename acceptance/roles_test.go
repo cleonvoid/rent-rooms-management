@@ -84,3 +84,13 @@ func TestAdminSeesNoLandlordRows(t *testing.T) {
 		}
 	}
 }
+
+// AC-13, FR-11, review of C-01-006: other methods on /admin itself are guarded too: 404 for a landlord, /login when signed out.
+func TestAdminPathOtherMethodsGuarded(t *testing.T) {
+	s := newServer(t, opts{})
+	_, b := signedIn(t, s)
+	if got := b.post("/admin", url.Values{}); got.StatusCode != http.StatusNotFound {
+		t.Errorf("landlord POST /admin: status %d, want 404", got.StatusCode)
+	}
+	wantRedirect(t, s.browser(t).post("/admin", url.Values{}), "/login")
+}

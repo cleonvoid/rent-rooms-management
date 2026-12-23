@@ -58,3 +58,13 @@ func TestStaticAndLangDontExtend(t *testing.T) {
 	b.idle(10 * time.Minute)
 	wantRedirect(t, b.get("/admin"), "/login")
 }
+
+// AC-16, FR-11, review of C-01-006: a GET to an /admin URL that doesn't exist is not activity.
+func TestUnknownAdminURLDoesntExtend(t *testing.T) {
+	s := newServer(t, opts{})
+	b := adminIn(t, s, s.env.SharedAdmin(t))
+	b.idle(20 * time.Minute)
+	b.get("/admin/missing")
+	b.idle(10 * time.Minute)
+	wantRedirect(t, b.get("/admin"), "/login")
+}

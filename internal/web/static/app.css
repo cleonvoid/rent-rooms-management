@@ -1,0 +1,1048 @@
+/* Base stylesheet for the landlord web app (phone and iPad).
+ * Written in C-01-002 to be reused directly as internal/web/static/app.css in C-01-007. */
+
+:root {
+  color-scheme: light;
+  --bg: #f2eee4;
+  --surface: #ffffff;
+  --surface-subtle: #e9e4d7;
+  --ink: #171a19;
+  --ink-muted: #454d4a;
+  --border: #c5bfb0;
+  --border-input: #525c59;
+
+  --shell-bg: #0e4f42;
+  --shell-ink: #ffffff;
+  --shell-border: #09382f;
+  --shell-btn-bg: rgba(255, 255, 255, 0.12);
+  --shell-btn-hover: rgba(255, 255, 255, 0.22);
+  --shell-btn-active: #09382f;
+  --shell-btn-border: rgba(255, 255, 255, 0.52);
+
+  --primary: #0f5c4d;
+  --primary-hover: #0b493d;
+  --primary-active: #08382f;
+  --primary-ink: #ffffff;
+  --focus: #0a49b5;
+  --selection-bg: #cfe6df;
+
+  --error-bg: #fdf1f0;
+  --error-border: #b42318;
+  --error-ink: #7a1710;
+
+  --warn-bg: #fef6e6;
+  --warn-border: #9a5504;
+  --warn-ink: #5c3200;
+
+  --shadow-card: 0 4px 16px rgba(14, 42, 36, 0.08), 0 1px 3px rgba(14, 42, 36, 0.06);
+
+  --radius: 12px;
+  --radius-sm: 10px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+::selection {
+  background-color: var(--selection-bg);
+  color: var(--ink);
+}
+
+html {
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 1.125rem;
+  overflow-wrap: break-word;
+  text-underline-offset: 0.16em;
+  line-height: 1.5;
+}
+
+.page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Pinned full-width Operate shell header */
+.topbar {
+  width: 100%;
+  background-color: var(--shell-bg);
+  color: var(--shell-ink);
+  border-bottom: 2px solid var(--shell-border);
+}
+
+.topbar-inner {
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 700;
+  color: var(--shell-ink);
+  line-height: 1.25;
+}
+
+.brand-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  color: var(--shell-ink);
+}
+
+/* Language switch: quiet shell-integrated toggle, 48px+ phone / 56px+ iPad */
+.lang-form {
+  margin: 0;
+  max-width: 100%;
+}
+
+.lang-btn {
+  appearance: none;
+  border: 1.5px solid var(--shell-btn-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--shell-btn-bg);
+  color: var(--shell-ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 var(--space-3);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+
+.lang-btn:hover {
+  background-color: var(--shell-btn-hover);
+  border-color: var(--shell-ink);
+}
+
+.lang-btn:active {
+  background-color: var(--shell-btn-active);
+}
+
+.lang-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--shell-ink);
+}
+
+/* Centered reading column below the pinned topbar */
+.page-body {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+  padding: var(--space-3) var(--space-4);
+  padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+}
+
+/* Main content area */
+.main {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.page-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.eyebrow {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.page-title {
+  margin: 0;
+  font-size: 1.625rem; /* 26px */
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+/* Alert banners: uniform full border + tinted fill + icon + high-contrast text (never color alone) */
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 10px var(--space-3);
+  border-radius: var(--radius);
+  border: 2px solid transparent;
+  line-height: 1.4;
+}
+
+.alert-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  margin-block-start: 2px;
+}
+
+.alert p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.alert-error {
+  background-color: var(--error-bg);
+  border-color: var(--error-border);
+  color: var(--error-ink);
+}
+
+.alert-warn {
+  background-color: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+}
+
+/* Forms */
+.stack-form {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px var(--space-3);
+}
+
+.field label {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.field input[type="tel"],
+.field input[type="password"],
+.field input[type="text"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 52px;
+  padding: var(--space-3) var(--space-4);
+  font: inherit;
+  font-size: 1.1875rem; /* 19px: easy to read, prevents iOS zoom */
+  color: var(--ink);
+  caret-color: var(--primary);
+  background-color: var(--surface);
+  border: 2px solid var(--border-input);
+  border-radius: var(--radius);
+  transition: border-color 140ms ease-out;
+}
+
+.field input[type="tel"] {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--error-border);
+  box-shadow: inset 0 0 0 1px var(--error-border);
+}
+
+/* Nested inside the password field so checkbox stays visually grouped with its input. */
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+  font-weight: 500;
+  padding-block: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.check-row[hidden] {
+  display: none;
+}
+
+.check-row input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+  background-color: var(--surface);
+  border: 2px solid var(--border-input);
+  border-radius: 6px;
+  display: grid;
+  place-content: center;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+
+.check-row input[type="checkbox"]:checked {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4 6.5 11.7 12.8 4.8'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 78%;
+}
+
+/* Action area: attached to the form on tall screens (Split View / iPad);
+   bottom-pinned within thumb reach on compact phones below. */
+.action-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-start: var(--space-1);
+}
+
+@media (max-width: 480px) and (max-height: 960px) {
+  .action-footer {
+    margin-block-start: auto;
+    padding-block-start: var(--space-1);
+  }
+}
+
+.form-notes {
+  color: var(--ink-muted);
+  line-height: 1.35;
+}
+
+.form-notes p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+/* Buttons */
+.btn {
+  appearance: none;
+  width: 100%;
+  min-height: 54px;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius);
+  border: 2px solid transparent;
+  font: inherit;
+  font-size: 1.1875rem; /* 19px */
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  text-decoration: none;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, transform 80ms ease-out;
+}
+
+.btn:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.24);
+}
+
+.btn-primary {
+  background-color: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}
+
+.btn-primary:hover {
+  background-color: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+.btn-primary:active {
+  background-color: var(--primary-active);
+  border-color: var(--primary-active);
+}
+
+.btn-secondary {
+  background-color: var(--surface);
+  color: var(--ink);
+  border-color: var(--border-input);
+}
+
+.btn-secondary:hover {
+  background-color: var(--surface-subtle);
+}
+
+.btn-secondary:active {
+  background-color: var(--border);
+}
+
+.btn-icon {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+/* Home screen: Monumental ledger masthead + paper-framed workspace */
+.home-main {
+  gap: var(--space-5);
+}
+
+.home-masthead {
+  padding-block: var(--space-2) var(--space-4);
+  border-bottom: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.home-title {
+  margin: 0;
+  max-width: 100%;
+  font-size: clamp(2.125rem, 6vw, 3rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+.home-role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background-color: #e4efec;
+  border: 1.5px solid #b5d2ca;
+  color: var(--primary);
+  font-size: 0.95em;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.home-card {
+  background-color: #faf7f0;
+  border: 2px solid var(--border);
+  border-radius: 16px;
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.home-icon-badge {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background-color: #e4efec;
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.home-icon-badge svg {
+  width: 30px;
+  height: 30px;
+}
+
+.home-card-title {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.28;
+  color: var(--ink);
+}
+
+.home-card-body {
+  margin: 0;
+  color: var(--ink-muted);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.home-logout-btn {
+  background-color: var(--surface-subtle);
+  color: var(--ink);
+  border-color: var(--border-input);
+}
+
+.home-logout-btn:hover {
+  background-color: #dfd8c7;
+}
+
+/* Cards (future summaries) */
+.card {
+  background-color: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-6) var(--space-5);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.empty-state {
+  align-items: flex-start;
+}
+
+.empty-icon {
+  width: 40px;
+  height: 40px;
+  color: var(--primary);
+}
+
+.card-title {
+  margin: 0;
+  font-size: 1.25rem; /* 20px */
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.card-body {
+  margin: 0;
+  color: var(--ink-muted);
+  line-height: 1.55;
+}
+
+/* Tablet / iPad layout: pinned shell header, elevated reading card anchored with upper bias
+   so error/wait banners expand downward without shifting the header or title. */
+@media (min-width: 640px) {
+  body {
+    font-size: 1.375rem; /* 22px */
+  }
+
+  .topbar-inner {
+    max-width: 672px;
+    padding: 12px 24px;
+  }
+
+  .page-body {
+    max-width: 672px;
+    padding: 24px;
+    padding-block-end: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .main {
+    flex: none;
+    gap: 20px;
+  }
+
+  .login-panel {
+    margin-block-start: clamp(12px, 4vh, 44px);
+    margin-block-end: auto;
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius: 18px;
+    padding: 28px 32px;
+    box-shadow: var(--shadow-card);
+  }
+
+  .stack-form {
+    gap: 20px;
+  }
+
+  .page-title {
+    font-size: 2.125rem; /* 34px */
+  }
+
+  .brand-icon,
+  .alert-icon,
+  .check-row input[type="checkbox"] {
+    width: 30px;
+    height: 30px;
+  }
+
+  .lang-icon,
+  .btn-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .lang-btn,
+  .check-row {
+    min-height: 56px;
+  }
+
+  .lang-btn {
+    padding-inline: 16px;
+  }
+
+  .field input:is([type="tel"], [type="password"], [type="text"]),
+  .btn {
+    min-height: 60px;
+    font-size: 1.5rem; /* 24px */
+  }
+
+  .action-footer {
+    gap: 14px;
+    padding-block-start: 4px;
+  }
+
+  .form-notes {
+    font-size: 1.25rem; /* 20px: calm secondary guidance, still easy to read on iPad */
+  }
+
+  .card {
+    padding: 32px;
+  }
+
+  .card-title {
+    font-size: 1.75rem;
+  }
+
+  .empty-icon {
+    width: 52px;
+    height: 52px;
+  }
+
+  .home-main {
+    gap: 24px;
+    margin-block-start: clamp(8px, 3vh, 32px);
+  }
+
+  .home-card {
+    padding: 32px;
+    gap: 16px;
+  }
+
+  .home-icon-badge {
+    width: 64px;
+    height: 64px;
+  }
+
+  .home-icon-badge svg {
+    width: 34px;
+    height: 34px;
+  }
+
+  .home-card-title {
+    font-size: 1.75rem;
+  }
+}
+
+/* iPad landscape & compact tablet heights: fit even error/wait states inside Safari toolbars */
+@media (min-width: 640px) and (max-height: 800px) {
+  .topbar-inner {
+    padding-block: 8px;
+  }
+
+  .page-body {
+    padding-block: 14px;
+  }
+
+  .login-panel {
+    margin-block-start: 2px;
+    padding: 18px 28px;
+  }
+
+  .main,
+  .stack-form {
+    gap: 12px;
+  }
+
+  .page-title {
+    font-size: 1.875rem; /* 30px */
+  }
+
+  .alert {
+    padding: 10px 14px;
+    line-height: 1.38;
+  }
+
+  .field {
+    gap: 6px;
+  }
+
+  .field input:is([type="tel"], [type="password"], [type="text"]),
+  .btn {
+    min-height: 56px;
+    padding-block: 8px;
+  }
+
+  .check-row {
+    min-height: 56px;
+    padding-block: 4px;
+  }
+
+  .action-footer {
+    gap: 10px;
+    padding-block-start: 2px;
+  }
+
+  .form-notes {
+    font-size: 1.1875rem; /* keeps the English note on one line so the action stays above Safari's toolbar */
+    line-height: 1.35;
+  }
+}
+
+/* Focus indicators: high-contrast visible ring with clear separation from filled buttons */
+:where(a, button, input, select, textarea, [tabindex="-1"]):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.btn-primary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--bg);
+}
+
+@media (min-width: 640px) {
+  .login-panel .btn-primary:focus-visible {
+    box-shadow: 0 0 0 3px var(--surface);
+  }
+}
+
+.topbar :where(a, button):focus-visible {
+  outline: 3px solid var(--shell-ink);
+  outline-offset: 2px;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+
+  .btn:active {
+    transform: none;
+  }
+}
+
+/* Visually hidden utility for screen readers */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* High Contrast / Forced Colors support */
+@media (forced-colors: active) {
+  .topbar {
+    border-bottom: 2px solid CanvasText;
+  }
+
+  .btn-primary {
+    border: 2px solid ButtonText;
+    forced-color-adjust: auto;
+  }
+
+  .alert {
+    border: 2px solid CanvasText;
+  }
+
+  .field input[aria-invalid="true"] {
+    border-width: 3px;
+  }
+
+  .check-row input[type="checkbox"] {
+    appearance: auto;
+    -webkit-appearance: auto;
+  }
+
+  .card,
+  .home-card,
+  .home-role-pill,
+  .home-icon-badge,
+  .login-panel {
+    border: 1.5px solid CanvasText;
+  }
+}
+
+/* ==================== Admin (C-01-011) ====================
+ * Added after the Login/Home rules and changes none of them. Reused by C-01-012. */
+
+.admin-pill {
+  background-color: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
+}
+
+.admin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.admin-row,
+.summary-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.admin-row-name {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.admin-row-meta,
+.summary-card dl {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  color: var(--ink-muted);
+}
+
+.admin-row-meta div,
+.summary-card dl div {
+  display: flex;
+  gap: 0.35em;
+}
+
+.admin-row-meta dt,
+.summary-card dt {
+  font-weight: 400;
+}
+
+.admin-row-meta dd,
+.summary-card dd {
+  margin: 0;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 700;
+}
+
+.status svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.status-on { color: var(--primary); }
+
+/* Destructive confirmation (Disable): red, and its label says what happens. */
+.btn-danger {
+  background-color: var(--error-border);
+  color: #ffffff;
+  border-color: var(--error-border);
+}
+
+.btn-danger:hover,
+.btn-danger:active {
+  background-color: var(--error-ink);
+  border-color: var(--error-ink);
+}
+.status-off { color: var(--error-ink); }
+
+.row-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-2);
+  padding-block-start: var(--space-1);
+}
+
+.row-actions .btn {
+  min-height: 48px;
+  padding-inline: var(--space-3);
+}
+
+/* Create stays in thumb reach on phones while the list scrolls; on iPad it sits under the title. */
+@media (max-width: 639px) {
+  /* A solid bar from the button to the screen's bottom edge, so no card shows beneath it. */
+  .admin-create {
+    order: 4;
+    position: sticky;
+    bottom: 0;
+    margin-inline: calc(-1 * var(--space-4));
+    padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom));
+    background: var(--bg);
+    border-top: 1.5px solid var(--border);
+  }
+
+  .admin-main > .admin-list,
+  .admin-main > .home-card {
+    order: 3;
+  }
+
+  .admin-main > .action-footer {
+    order: 5;
+  }
+}
+
+.field-group-rule {
+  margin: var(--space-2) 0 0;
+  border: 0;
+  border-top: 1.5px solid var(--border);
+}
+
+.summary-card {
+  background: var(--surface-subtle);
+}
+
+.summary-card .admin-row-name {
+  font-size: 1.375rem;
+}
+
+.what-happens {
+  margin: 0;
+  padding-inline-start: 1.2em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.alert-ok {
+  background-color: #eef7f3;
+  border-color: var(--primary);
+  color: var(--primary-active);
+}
+
+.password-reveal {
+  background: var(--surface);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.password-reveal-label {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.password-type-hint {
+  margin: 0;
+  font-weight: 700;
+}
+
+.password-words {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+}
+
+.password-words span {
+  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
+  padding: 2px 10px;
+}
+
+.password-words .sep {
+  background: none;
+  padding: 2px 0;
+  color: var(--ink-muted);
+}
+
+.password-note {
+  margin: 0;
+  color: var(--ink);
+}
+
+
+@media (min-width: 640px) {
+  .admin-row,
+  .summary-card,
+  .password-reveal {
+    padding: 20px 24px;
+  }
+
+  .admin-row-name {
+    font-size: 1.625rem;
+  }
+
+  .summary-card .admin-row-name {
+    font-size: 1.75rem;
+  }
+
+  .status svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .row-actions .btn {
+    min-height: 56px;
+  }
+
+  .password-reveal-label {
+    font-size: 1.5rem;
+  }
+
+  .password-words {
+    font-size: 2.5rem;
+  }
+}

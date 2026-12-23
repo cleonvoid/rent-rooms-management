@@ -1,19 +1,69 @@
-// Command server runs the web app.
+// Command server runs the web app as the app database role.
+//
+//	APP_DATABASE_URL=postgres://app:…@localhost:5432/rentrooms LOGIN_KEY=… [TRUSTED_PROXY=127.0.0.1] [ADDR=:8080] go run ./cmd/server
 package main
 
 import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/web"
 )
 
 func main() {
-	addr := ":8080"
-	slog.Info("listening", "addr", addr)
-	if err := http.ListenAndServe(addr, web.New(web.Config{})); err != nil {
+	if err := run(); err != nil {
 		slog.Error("server stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+func run() error {
+	key := os.Getenv("LOGIN_KEY") // shared with the owner command, which clears waits with it
+	if len(key) < 32 {
+		return errors.New("LOGIN_KEY must be set, at least 32 bytes")
+	}
+	proxy := os.Getenv("TRUSTED_PROXY") // a typo would otherwise throttle every user as the proxy's one address
+	if _, err := netip.ParseAddr(proxy); proxy != "" && err != nil {
+		return fmt.Errorf("TRUSTED_PROXY is not an IP address: %w", err)
+	}
+	url := os.Getenv("APP_DATABASE_URL")
+	if url == "" {
+		return errors.New("APP_DATABASE_URL is not set")
+	}
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return errors.New("APP_DATABASE_URL is not a valid connection string") // the parse error may echo the password
+	}
+	if !strings.Contains(url, "pool_max_conns") {
+		cfg.MaxConns = 16 // a sign-in holds a connection while it hashes; the default (CPUs, at least 4) could starve pages
+	}
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	srv := &http.Server{
+		Addr: cmp.Or(os.Getenv("ADDR"), ":8080"),
+		Handler: web.New(web.Config{
+			DB:           pool,
+			LoginKey:     []byte(key),
+			TrustedProxy: proxy,
+		}),
+		ReadHeaderTimeout: 10 * time.Second, // slow or stuck phone connections don't hold the server
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	slog.Info("listening", "addr", srv.Addr)
+	return srv.ListenAndServe()
 }

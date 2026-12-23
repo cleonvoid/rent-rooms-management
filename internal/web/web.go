@@ -36,6 +36,9 @@ var templateFiles embed.FS
 //go:embed messages/*.json
 var messageFiles embed.FS
 
+//go:embed static
+var staticFiles embed.FS
+
 type app struct {
 	Config
 	pages     *template.Template
@@ -59,10 +62,18 @@ func New(cfg Config) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /login", a.loginPage)
 	mux.HandleFunc("POST /login", a.login)
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /logout", a.logout)
+	mux.HandleFunc("POST /lang", a.setLang)
+	mux.HandleFunc("GET /{$}", a.home)
+	mux.Handle("GET /static/", http.FileServerFS(staticFiles))
+	mux.HandleFunc("GET /admin", a.admin(true, a.adminPlaceholder))
+	mux.HandleFunc("GET /admin/landlords/new", a.admin(true, a.adminPlaceholder))
+	notYet := a.admin(false, func(w http.ResponseWriter, r *http.Request) { // the rest of the Admin routes: C-01-012
 		http.Error(w, "not implemented", http.StatusNotImplemented)
 	})
-	return mux
+	mux.HandleFunc("/admin", notYet) // any other method on /admin is still guarded: 404 for a landlord, not 405
+	mux.HandleFunc("/admin/", notYet)
+	return http.NewCrossOriginProtection().Handler(mux) // every route, before any session check (SPEC-01 §3)
 }
 
 // messages returns the template function t for lang. shortcut: Vietnamese only until C-01-007 adds the language choice.
@@ -83,8 +94,8 @@ func messages(lang string) func(string) string {
 	}
 }
 
-// unavailable answers a database failure without leaking it; the error is logged without request data.
+// unavailable answers a database failure with the error page, without leaking it; the error is logged without request data.
 func (a *app) unavailable(w http.ResponseWriter, err error) {
 	a.Logger.Error("request failed", "err", err)
-	http.Error(w, a.t("error.unavailable"), http.StatusServiceUnavailable)
+	a.render(w, http.StatusServiceUnavailable, "error.html", pageView{Lang: "vi"})
 }
