@@ -225,7 +225,7 @@ Every VAT rate below, 8% included, is an invented test fixture until DEC-6 is co
 - Who may do what: `app` reads the rate tables. Only migrations (run as `owner`) write them. No route, no landlord data, no personal data.
 - Abuse: none reachable from the web in this row. The risk is wrong money, covered by tests against the real database for FR-8 and by the
   examples above.
-- No money is written, so there is no activity log entry (that starts in row 6).
+- No money is written, so there is no activity log entry. (It starts in row 3 for changes that affect charges: Q-25, 2026-12-23.)
 
 ## 6. Decisions (the owner decides)
 

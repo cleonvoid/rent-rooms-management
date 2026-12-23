@@ -30,6 +30,12 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 
 | Date | Question | Answer |
 |---|---|---|
+| 2026-12-23 | Q-20 · Real or invented numbers for row 3? | Invented numbers, one fee per method. Her real rooms and prices go in after row 8. Q-5 stays open |
+| 2026-12-23 | Q-21 · What does "one room can have its own price" mean? | Both: a room's own list rent, and its own fee rule, which may change the method as well as the price |
+| 2026-12-23 | Q-22 · Can rooms and fee rules be deleted? | Only while nothing refers to them. After that a rule is ended on a date and a room is archived (history kept), which is not "under repair" |
+| 2026-12-23 | Q-23 · One building or several? | The data and screens allow several. The app opens straight into the building when there is only one. Her real count is part of Q-5 |
+| 2026-12-23 | Q-24 · A landlord price changes mid-period? | Changes start on the first day of a billing period, using the Q-6 convention (default: calendar month). Applies to price changes, method changes and ending a room rule (SPEC-03) |
+| 2026-12-23 | Q-25 · Are price changes logged? | Yes, from row 3. Every change that affects charges, creation and deletion included, goes into `activity_log` in the same transaction. Corrects SPEC-02 §5, which said row 6 |
 | 2026-12-22 | Q-1 · Which EVN comparison applies? | She has both types of renters. Use the [confirmed cases](domain.md#evn-comparison-rules-q-1) and hold unconfirmed cases. For non-family students or workers, tier 2 for all metered use requires both a lease under 12 months and inability to declare all users |
 | 2026-12-22 | Q-3 · What if electricity charges exceed the invoice? | Block a confirmed covered excess. Hold mixed cases for a documented determination of coverage, then recheck covered charges. [Invoice checks](domain.md#two-checks-before-issuing). Q-17 remains open |
 | 2026-12-23 | Q-4 · Tariff or VAT rate changes inside a billing period? | Tariff change: split usage and tier limits by number of days, then price each part. VAT change (narrowed with SPEC-02 DEC-9): no split; one rate from the VAT window, or a hold (Q-18) |
