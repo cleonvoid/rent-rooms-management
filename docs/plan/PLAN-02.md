@@ -1,6 +1,6 @@
 # PLAN-02: Billing calculations
 
-Status: Approved 2026-12-23
+Status: Building (C-02-002) — next: migration 3 and the rate loader, then stop for the owner's OK
 Spec: docs/spec/SPEC-02.md (approved 2026-12-23, revision 5)
 Branch: `feat/02-billing-calculations`
 
@@ -18,20 +18,20 @@ Database tests follow one pattern (risks in §4):
 
 | AC | Test (card that turns it green) | Fails now? (real output) |
 |---|---|---|
-| AC-1 | `TestTieredPricing` (004): the four golden amounts for a given basis, each run twice · `TestComparisonGolden` (005): the same cases chosen from room facts, the two-room example, `metered_tiered` = comparison | [ ] |
-| AC-2 | `TestTierBoundaries` (004) | [ ] |
-| AC-3 | `TestComparisonCases` (005): every case and hold, lease boundaries, zero quota, other renters · `TestRegularMonth` (005): consecutive schedules | [ ] |
-| AC-4 | `TestRoomCheck` (005) | [ ] |
-| AC-5 | `TestTariffSplit` (004): 127,375 / 133,920, uneven 107,241 / 105,770 = 213,011, flat 3,001 and a per-room line stay one line · `TestComparisonSplit` (005): tier 2 for all 148,327 / 155,520 | [ ] |
-| AC-6 | `TestRatesLoader` (002): `no_tariff` 2026-10-15, a gap, four broken tariffs → `tariff_invalid`, an uncovered VAT window is returned empty, not refused · `TestRatesPricing` (004): `no_vat_rate` on the migrated database (2026-11-30); January 2027 with the fixture → `no_vat_rate` 2027-01-31, with date 2027-02-03 → `no_vat_rate` 2027-02-03, with 2027-02-08 → `invalid_vat_date`; with the 8% fixture, 2026-11-01 to 2026-12-01 prices and the line carries tariff id, VAT rate id, quota and tier rows; `empty_period` | [ ] |
-| AC-7 | `TestRent` (003) | [ ] |
-| AC-8 | `TestUsage` (003) | [ ] |
-| AC-9 | `TestFinalPriceLines` (003) | [ ] |
-| AC-10 | `TestRatesGrantsAndImmutability` (002): `app` can only read; overlap, missing `confirmed_on`, zero-length row, every forbidden change, delete and truncate refused; closing the seed and adding a successor works, and the loader returns the right tariff before and across the change · `TestLoginTableGrants` (002, updated there) · `TestRatesPricing` (004): those periods price from the right rows | [ ] |
-| AC-11 | `TestOverflow` (003) | [ ] |
-| AC-12 | `TestInvalidInput` (003) | [ ] |
-| AC-13 | `TestVATWindow` (004, value fixtures) · `TestRatesPricing` (004, the database cases with only the 8% fixture) | [ ] |
-| (risk) | `TestRatesDateRoundTrip` (002): a tariff and a VAT row starting and ending on given dates come back from the loader as the same calendar dates at midnight `Asia/Ho_Chi_Minh` | [ ] |
+| AC-1 | `TestTieredPricing` (004): the four golden amounts for a given basis, each run twice · `TestComparisonGolden` (005): the same cases chosen from room facts, the two-room example, `metered_tiered` = comparison | yes: failing assertion, "not implemented" (skeleton) |
+| AC-2 | `TestTierBoundaries` (004) | yes: failing assertion, "not implemented" (skeleton) |
+| AC-3 | `TestComparisonCases` (005): every case and hold, lease boundaries, zero quota, other renters · `TestRegularMonth` (005): consecutive schedules | yes: failing assertion, "not implemented"; `TestRegularMonth` and `AddMonths` fail on zero values from the skeleton |
+| AC-4 | `TestRoomCheck` (005) | yes: failing assertion, "not implemented" (skeleton) |
+| AC-5 | `TestTariffSplit` (004): 127,375 / 133,920, uneven 107,241 / 105,770 = 213,011, flat 3,001 and a per-room line stay one line · `TestComparisonSplit` (005): tier 2 for all 148,327 / 155,520 | yes: failing assertion, "not implemented" (skeleton) |
+| AC-6 | `TestRatesLoader` (002): `no_tariff` 2026-10-15, a gap, four broken tariffs → `tariff_invalid`, an uncovered VAT window is returned empty, not refused · `TestRatesPricing` (004): `no_vat_rate` on the migrated database (2026-11-30); January 2027 with the fixture → `no_vat_rate` 2027-01-31, with date 2027-02-03 → `no_vat_rate` 2027-02-03, with 2027-02-08 → `invalid_vat_date`; with the 8% fixture, 2026-11-01 to 2026-12-01 prices and the line carries tariff id, VAT rate id, quota and tier rows; `empty_period` | yes: blocked setup, `relation "tariffs"` or `"vat_rates" does not exist` (SQLSTATE 42P01) · `TestRatesPricing` subtest on the migrated database: "not implemented" |
+| AC-7 | `TestRent` (003) | yes: failing assertion, "not implemented" (skeleton) |
+| AC-8 | `TestUsage` (003) | yes: failing assertion, "not implemented" (skeleton) |
+| AC-9 | `TestFinalPriceLines` (003) | yes: failing assertion, "not implemented" (skeleton) |
+| AC-10 | `TestRatesGrantsAndImmutability` (002): `app` can only read; overlap, missing `confirmed_on`, zero-length row, every forbidden change, delete and truncate refused; closing the seed and adding a successor works, and the loader returns the right tariff before and across the change · `TestLoginTableGrants` (002, updated there) · `TestRatesPricing` (004): those periods price from the right rows | yes: blocked setup, `relation "tariffs"` or `"vat_rates" does not exist` (SQLSTATE 42P01) |
+| AC-11 | `TestOverflow` (003) | yes: failing assertion, "not implemented" (skeleton) |
+| AC-12 | `TestInvalidInput` (003) · `TestTierBoundaries` (004): negative quota | yes: failing assertion, "not implemented" (skeleton); the negative quota is checked in `TestTierBoundaries` (004), since `PriceTiered` takes the quota |
+| AC-13 | `TestVATWindow` (004, value fixtures) · `TestRatesPricing` (004, the database cases with only the 8% fixture) | yes: failing assertion, "not implemented" (skeleton) (`TestVATWindow`; `VATWindow` fails on zero values) · yes: blocked setup, `relation "tariffs"` or `"vat_rates" does not exist` (SQLSTATE 42P01) (`TestRatesPricing`) |
+| (risk) | `TestRatesDateRoundTrip` (002): a tariff and a VAT row starting and ending on given dates come back from the loader as the same calendar dates at midnight `Asia/Ho_Chi_Minh` | yes: blocked setup, `relation "tariffs"` or `"vat_rates" does not exist` (SQLSTATE 42P01) |
 
 At each stop the card runs its own tests with `-v`, and the tests log the amounts SPEC-02 §3 names, so the numbers are visible in the
 output shown to the owner.
