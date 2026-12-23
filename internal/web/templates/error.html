@@ -1,11 +1,22 @@
 <!doctype html>
-<html lang="{{.Lang}}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/static/app.css">
-<title>{{t "app.name"}}</title></head>
+<title>{{t "app.name"}}</title>
+</head>
 <body>
-<main>
-<p class="alert-error" role="alert">{{t "error.unavailable"}}</p>
-</main>
+<div class="page">
+  {{template "topbar" "app.name"}}
+  <div class="page-body">
+    <main class="main login-panel">
+      <div class="alert alert-error" role="alert">
+        {{template "error-icon"}}
+        <p>{{t "error.unavailable"}}</p>
+      </div>
+    </main>
+  </div>
+</div>
 </body>
 </html>

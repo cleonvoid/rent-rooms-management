@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -29,5 +30,21 @@ func TestDatabaseDownShowsErrorPage(t *testing.T) {
 	}
 	if strings.Contains(s.logs.String(), phone[1:]) {
 		t.Error("log contains the phone number")
+	}
+}
+
+// AC-10 (C-01-006 review): the error page follows the lang cookie, which needs no database.
+func TestDatabaseDownFollowsLangCookie(t *testing.T) {
+	pool, err := pgxpool.New(t.Context(), "postgres://app:x@127.0.0.1:1/rentrooms_test?connect_timeout=1&sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	b := newServer(t, opts{pool: pool}).browser(t)
+	wantRedirect(t, b.post("/lang", url.Values{"lang": {"en"}, "back": {"/login"}}), "/login")
+	r := b.login("0912000111", "some-long-password-here")
+	wantStatus(t, r, http.StatusServiceUnavailable)
+	if !strings.Contains(r.body, `lang="en"`) {
+		t.Error(`error page is not in English after choosing English`)
 	}
 }

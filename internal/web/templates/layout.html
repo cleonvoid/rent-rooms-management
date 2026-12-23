@@ -1,0 +1,30 @@
+{{define "topbar"}}<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 10.5 12 3l9 7.5"></path>
+        <path d="M5 9.5V20h14V9.5"></path>
+        <path d="M8.5 13h7"></path>
+        <path d="M8.5 16.5h4.5"></path>
+      </svg>
+      <span>{{t .}}</span>
+    </div>
+    <form class="lang-form" method="post" action="/lang">
+      <input type="hidden" name="lang" value="{{other}}">
+      <button class="lang-btn" type="submit" aria-label="{{t "lang.switch_aria"}}">
+        <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9.5"></circle>
+          <path d="M2.5 12h19"></path>
+          <path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+        </svg>
+        <span lang="{{other}}">{{t "lang.switch"}}</span>
+      </button>
+    </form>
+  </div>
+</header>{{end}}
+
+{{define "error-icon"}}<svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="9.5"></circle>
+  <path d="M12 7.5v5.5"></path>
+  <circle cx="12" cy="16.5" r="0.9" fill="currentColor" stroke="none"></circle>
+</svg>{{end}}

@@ -26,14 +26,14 @@ const (
 )
 
 // loginView is what login.html shows. Phone is shown back only to the person who just typed it, never logged.
+// Minutes is set only when rate-limited; Hours too when the wait is over an hour (shown as hours, SPEC-01 §3 Login).
 type loginView struct {
-	Lang, Phone, Error string
-	Minutes            int
+	Phone, Error   string
+	Minutes, Hours int
 }
 
-func (a *app) renderLogin(w http.ResponseWriter, status int, v loginView) {
-	v.Lang = "vi"
-	a.render(w, status, "login.html", v)
+func (a *app) renderLogin(w http.ResponseWriter, r *http.Request, status int, v loginView) {
+	a.render(w, status, pageLang(r, session{}), "login.html", v)
 }
 
 // loginPage is GET /login; someone signed in goes to /.
@@ -41,11 +41,11 @@ func (a *app) loginPage(w http.ResponseWriter, r *http.Request) {
 	s, err := a.session(r, false)
 	switch {
 	case err != nil:
-		a.unavailable(w, err)
+		a.unavailable(w, r, err)
 	case s.signedIn():
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	default:
-		a.renderLogin(w, http.StatusOK, loginView{})
+		a.renderLogin(w, r, http.StatusOK, loginView{})
 	}
 }
 
@@ -63,7 +63,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	view := loginView{Phone: phone}
 	if phone == "" || password == "" { // before any throttle or hash, and never recorded (SPEC-01 §3 Login)
 		view.Error = "login.error_empty"
-		a.renderLogin(w, http.StatusBadRequest, view)
+		a.renderLogin(w, r, http.StatusBadRequest, view)
 		return
 	}
 	number, err := auth.NormalizePhone(phone)
@@ -75,12 +75,12 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	err = a.inTx(r.Context(), "", "", func(tx pgx.Tx) error {
 		var err error
 		res, err = a.signIn(r.Context(), tx, auth.Key(a.LoginKey, auth.ClientAddr(r, a.TrustedProxy)),
-			auth.Key(a.LoginKey, number), number, valid, password)
+			auth.Key(a.LoginKey, number), number, valid, password, cookieLang(r))
 		return err
 	})
 	switch {
 	case err != nil:
-		a.unavailable(w, err)
+		a.unavailable(w, r, err)
 	case res.token != "":
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: res.token, Path: "/", MaxAge: int(res.maxAge.Seconds()),
 			HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
@@ -88,16 +88,19 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	case res.wait > 0:
 		w.Header().Set("Retry-After", strconv.Itoa(int((res.wait+time.Second-1)/time.Second)))
 		view.Error, view.Minutes = "login.error_rate_limited", int((res.wait+time.Minute-1)/time.Minute)
-		a.renderLogin(w, http.StatusTooManyRequests, view)
+		if view.Minutes > 60 {
+			view.Hours = int((res.wait + time.Hour - 1) / time.Hour)
+		}
+		a.renderLogin(w, r, http.StatusTooManyRequests, view)
 	default:
 		view.Error = "login.error_generic"
-		a.renderLogin(w, http.StatusUnauthorized, view)
+		a.renderLogin(w, r, http.StatusUnauthorized, view)
 	}
 }
 
 // signIn runs one attempt in tx. Attempts for the same address or number wait for each other, so concurrent ones can't pass a
-// limit; locks are always taken address first, then number.
-func (a *app) signIn(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte, number string, valid bool, password string) (attempt, error) {
+// limit; locks are always taken address first, then number. lang, if set, is a choice made before sign-in and is saved (FR-7).
+func (a *app) signIn(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte, number string, valid bool, password, lang string) (attempt, error) {
 	for _, k := range [][]byte{addrKey, phoneKey} {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(binary.BigEndian.Uint64(k))); err != nil {
 			return attempt{}, err
@@ -175,6 +178,11 @@ func (a *app) signIn(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte, n
 
 	if _, err := tx.Exec(ctx, `DELETE FROM login_waits WHERE phone_key = $1`, phoneKey); err != nil {
 		return attempt{}, err
+	}
+	if lang != "" {
+		if _, err := tx.Exec(ctx, `UPDATE users SET language = $1 WHERE id = $2`, lang, userID); err != nil {
+			return attempt{}, err
+		}
 	}
 	raw := make([]byte, 32)
 	rand.Read(raw)

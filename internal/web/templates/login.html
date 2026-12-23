@@ -1,20 +1,62 @@
 <!doctype html>
-<html lang="{{.Lang}}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{t "login.title"}} · {{t "app.name"}}</title></head>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/login.js" defer></script>
+<title>{{if .Error}}{{printf "%s: " (t "login.title_error")}}{{end}}{{printf "%s · %s" (t "login.title") (t "app.name")}}</title>
+</head>
 <body>
-<main>
-<h1 id="login-title">{{t "login.title"}}</h1>
-{{with .Error}}<p class="alert-error" role="alert">{{if eq . "login.error_rate_limited"}}{{printf (t "login.error_rate_limited") $.Minutes}}{{else}}{{t .}}{{end}}</p>{{end}}
-<form method="post" action="/login" aria-labelledby="login-title" novalidate>
-<label for="phone">{{t "login.phone_label"}}</label> <span>{{t "login.phone_hint"}}</span>
-<input id="phone" name="phone" type="tel" autocomplete="username" value="{{.Phone}}">
-<label for="password">{{t "login.password_label"}}</label>
-<input id="password" name="password" type="password" autocomplete="current-password">
-<label><input type="checkbox" data-show-password> {{t "login.show_password"}}</label>
-<button type="submit">{{t "login.submit"}}</button>
-</form>
-<p>{{t "login.footer_help"}}</p>
-</main>
+<div class="page">
+  {{template "topbar" "app.name"}}
+  <div class="page-body">
+    <main class="main login-panel">
+      <div class="page-header">
+        <h1 id="login-title" class="page-title">{{t "login.title"}}</h1>
+      </div>
+      {{if .Minutes}}
+      <div id="login-alert" class="alert alert-warn" role="alert">
+        <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9.5"></circle>
+          <path d="M12 7v5l3.5 2"></path>
+        </svg>
+        <p>{{if .Hours}}{{printf (t "login.error_rate_limited_hours") .Hours}}{{else}}{{printf (t "login.error_rate_limited") .Minutes}}{{end}}</p>
+      </div>
+      {{else if .Error}}
+      <div id="login-alert" class="alert alert-error" role="alert">
+        {{template "error-icon"}}
+        <p>{{t .Error}}</p>
+      </div>
+      {{end}}
+      <form class="stack-form" method="post" action="/login" aria-labelledby="login-title" novalidate>
+        <div class="field">
+          <div class="field-head">
+            <label for="phone">{{t "login.phone_label"}}</label>
+            <span id="phone-hint" class="field-hint">{{t "login.phone_hint"}}</span>
+          </div>
+          <input id="phone" name="phone" type="tel" autocomplete="username" inputmode="tel" spellcheck="false"
+            autocapitalize="none" autocorrect="off" aria-describedby="phone-hint{{if .Error}} login-alert{{end}}" required value="{{.Phone}}">
+        </div>
+        <div class="field field-password">
+          <label for="password">{{t "login.password_label"}}</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="none"
+            autocorrect="off" spellcheck="false" enterkeyhint="go" required{{if .Error}} aria-describedby="login-alert"{{end}}>
+          <label class="check-row" for="show-password" data-show-password-row hidden>
+            <input id="show-password" type="checkbox">
+            <span>{{t "login.show_password"}}</span>
+          </label>
+        </div>
+        <div class="action-footer">
+          {{if .Minutes}}<button class="btn btn-secondary" type="submit">{{t "login.submit_retry"}}</button>
+          {{else}}<button class="btn btn-primary" type="submit">{{t "login.submit"}}</button>{{end}}
+          <div class="form-notes">
+            <p>{{t "login.footer_help"}}</p>
+          </div>
+        </div>
+      </form>
+    </main>
+  </div>
+</div>
 </body>
 </html>

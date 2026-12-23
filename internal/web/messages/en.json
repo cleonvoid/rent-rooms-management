@@ -18,5 +18,9 @@
   "home.sign_out": "Sign out",
   "lang.switch": "Tiếng Việt",
   "admin.badge": "Admin",
-  "admin.placeholder": "The Admin pages are being built."
+  "admin.placeholder": "The Admin pages are being built.",
+  "lang.switch_aria": "Switch language to Vietnamese (Tiếng Việt)",
+  "login.title_error": "Error",
+  "login.submit_retry": "Try signing in again",
+  "login.error_rate_limited_hours": "Too many wrong attempts. Please wait %d hours and try signing in again."
 }

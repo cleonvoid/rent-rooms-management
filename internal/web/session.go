@@ -18,6 +18,7 @@ import (
 // session is who sent the request. A landlord session carries a landlord; an Admin session never does (FR-5, FR-11).
 type session struct {
 	userID, landlordID string
+	language           string // users.language
 	admin              bool
 }
 
@@ -47,20 +48,20 @@ func (a *app) session(r *http.Request, activity bool) (session, error) {
 		return s, nil
 	}
 	err := a.inTx(r.Context(), "", "", func(tx pgx.Tx) error {
-		err := tx.QueryRow(r.Context(), `SELECT s.user_id::text, s.landlord_id::text FROM sessions s JOIN users u ON u.id = s.user_id
-			WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.disabled_at IS NULL`, token, a.Now()).Scan(&s.userID, &s.landlordID)
+		err := tx.QueryRow(r.Context(), `SELECT s.user_id::text, s.landlord_id::text, u.language FROM sessions s JOIN users u ON u.id = s.user_id
+			WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.disabled_at IS NULL`, token, a.Now()).Scan(&s.userID, &s.landlordID, &s.language)
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		live := `s.token_hash = $1 AND u.id = s.user_id AND u.is_admin AND u.disabled_at IS NULL
 			AND s.expires_at > now() AND s.last_seen_at > now() - interval '30 minutes'`
-		q := `SELECT s.user_id::text FROM admin_sessions s, users u WHERE ` + live
+		q := `SELECT s.user_id::text, u.language FROM admin_sessions s, users u WHERE ` + live
 		if activity { // checked and recorded in one statement: a session deleted meanwhile is refused, and an older
 			// request (earlier now()) never moves a newer request's activity back
 			q = `UPDATE admin_sessions s SET last_seen_at = greatest(s.last_seen_at, now()) FROM users u WHERE ` + live +
-				` RETURNING s.user_id::text`
+				` RETURNING s.user_id::text, u.language`
 		}
-		err = tx.QueryRow(r.Context(), q, token).Scan(&s.userID)
+		err = tx.QueryRow(r.Context(), q, token).Scan(&s.userID, &s.language)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -81,13 +82,13 @@ func (a *app) inTx(ctx context.Context, landlordID, userID string, fn func(pgx.T
 }
 
 type pageView struct {
-	Lang, Name string
+	Name string
 }
 
-func (a *app) render(w http.ResponseWriter, status int, page string, v any) {
+func (a *app) render(w http.ResponseWriter, status int, lang, page string, v any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := a.pages.ExecuteTemplate(w, page, v); err != nil {
+	if err := a.pages[lang].ExecuteTemplate(w, page, v); err != nil {
 		a.Logger.Error("render", "page", page, "err", err)
 	}
 }
@@ -97,7 +98,7 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 	s, err := a.session(r, false)
 	switch {
 	case err != nil:
-		a.unavailable(w, err)
+		a.unavailable(w, r, err)
 		return
 	case !s.signedIn():
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -106,15 +107,15 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin", http.StatusSeeOther)
 		return
 	}
-	v := pageView{Lang: "vi"}
+	var v pageView
 	if err := a.inTx(r.Context(), s.landlordID, s.userID, func(tx pgx.Tx) error {
 		return tx.QueryRow(r.Context(), `SELECT name FROM landlords WHERE id = $1`, s.landlordID).Scan(&v.Name)
 	}); err != nil {
-		a.unavailable(w, err)
+		a.unavailable(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	a.render(w, http.StatusOK, "home.html", v)
+	a.render(w, http.StatusOK, pageLang(r, s), "home.html", v)
 }
 
 // admin guards every /admin route: a landlord gets 404, a signed-out request goes to /login (FR-11). Only a GET to an existing
@@ -125,7 +126,7 @@ func (a *app) admin(known bool, next http.HandlerFunc) http.HandlerFunc {
 		s, err := a.session(r, known && r.Method == http.MethodGet)
 		switch {
 		case err != nil:
-			a.unavailable(w, err)
+			a.unavailable(w, r, err)
 		case s.signedIn() && !s.admin:
 			http.NotFound(w, r)
 		case !s.signedIn():
@@ -139,7 +140,7 @@ func (a *app) admin(known bool, next http.HandlerFunc) http.HandlerFunc {
 
 // adminPlaceholder stands in for the Admin pages until C-01-012.
 func (a *app) adminPlaceholder(w http.ResponseWriter, r *http.Request) {
-	a.render(w, http.StatusOK, "admin.html", pageView{Lang: "vi"})
+	a.render(w, http.StatusOK, pageLang(r, session{}), "admin.html", nil) // shortcut: cookie language only; C-01-012 passes the session
 }
 
 // logout is POST /logout: this session only, whichever role it belongs to.
@@ -152,7 +153,7 @@ func (a *app) logout(w http.ResponseWriter, r *http.Request) {
 			_, err := tx.Exec(r.Context(), `DELETE FROM admin_sessions WHERE token_hash = $1`, token)
 			return err
 		}); err != nil {
-			a.unavailable(w, err)
+			a.unavailable(w, r, err)
 			return
 		}
 	}
@@ -180,7 +181,7 @@ func (a *app) setLang(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if err != nil {
-		a.unavailable(w, err)
+		a.unavailable(w, r, err)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: langCookie, Value: lang, Path: "/", MaxAge: int((365 * 24 * time.Hour).Seconds()),

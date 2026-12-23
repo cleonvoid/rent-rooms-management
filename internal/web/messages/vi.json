@@ -18,5 +18,9 @@
   "home.sign_out": "Đăng xuất",
   "lang.switch": "English",
   "admin.badge": "Admin",
-  "admin.placeholder": "Trang quản trị đang được xây dựng."
+  "admin.placeholder": "Trang quản trị đang được xây dựng.",
+  "lang.switch_aria": "Chuyển sang tiếng Anh (English)",
+  "login.title_error": "Lỗi",
+  "login.submit_retry": "Thử đăng nhập lại",
+  "login.error_rate_limited_hours": "Quá nhiều lần nhập sai. Vui lòng đợi %d giờ rồi thử đăng nhập lại."
 }

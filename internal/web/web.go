@@ -41,10 +41,9 @@ var staticFiles embed.FS
 
 type app struct {
 	Config
-	pages     *template.Template
-	t         func(string) string
-	hashSlots chan struct{} // at most 4 password hashes at once (PLAN-01)
-	dummyHash string        // checked for unknown numbers, so timing doesn't reveal which exist (SPEC-01 §3)
+	pages     map[string]*template.Template // one set per language, each with its own t
+	hashSlots chan struct{}                 // at most 4 password hashes at once (PLAN-01)
+	dummyHash string                        // checked for unknown numbers, so timing doesn't reveal which exist (SPEC-01 §3)
 }
 
 // New returns the app's handler.
@@ -56,8 +55,11 @@ func New(cfg Config) http.Handler {
 		cfg.Logger = slog.Default()
 	}
 	a := &app{Config: cfg, hashSlots: make(chan struct{}, 4), dummyHash: auth.Hash(auth.Passphrase())}
-	a.t = messages("vi")
-	a.pages = template.Must(template.New("").Funcs(template.FuncMap{"t": a.t}).ParseFS(templateFiles, "templates/*.html"))
+	a.pages = map[string]*template.Template{}
+	for lang, other := range map[string]string{"vi": "en", "en": "vi"} {
+		funcs := template.FuncMap{"t": messages(lang), "lang": func() string { return lang }, "other": func() string { return other }}
+		a.pages[lang] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFiles, "templates/*.html"))
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /login", a.loginPage)
@@ -76,7 +78,7 @@ func New(cfg Config) http.Handler {
 	return http.NewCrossOriginProtection().Handler(mux) // every route, before any session check (SPEC-01 §3)
 }
 
-// messages returns the template function t for lang. shortcut: Vietnamese only until C-01-007 adds the language choice.
+// messages returns the template function t for lang.
 func messages(lang string) func(string) string {
 	data, err := messageFiles.ReadFile("messages/" + lang + ".json")
 	if err != nil {
@@ -95,7 +97,27 @@ func messages(lang string) func(string) string {
 }
 
 // unavailable answers a database failure with the error page, without leaking it; the error is logged without request data.
-func (a *app) unavailable(w http.ResponseWriter, err error) {
+// It follows the lang cookie, since the database may be what failed.
+func (a *app) unavailable(w http.ResponseWriter, r *http.Request, err error) {
 	a.Logger.Error("request failed", "err", err)
-	a.render(w, http.StatusServiceUnavailable, "error.html", pageView{Lang: "vi"})
+	a.render(w, http.StatusServiceUnavailable, pageLang(r, session{}), "error.html", nil)
+}
+
+// pageLang is the signed-in user's language, else the lang cookie's, else Vietnamese (FR-7).
+func pageLang(r *http.Request, s session) string {
+	if s.language != "" {
+		return s.language
+	}
+	if l := cookieLang(r); l != "" {
+		return l
+	}
+	return "vi"
+}
+
+// cookieLang is the language chosen on this device before sign-in, or "".
+func cookieLang(r *http.Request) string {
+	if c, err := r.Cookie(langCookie); err == nil && (c.Value == "vi" || c.Value == "en") {
+		return c.Value
+	}
+	return ""
 }
