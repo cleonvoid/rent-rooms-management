@@ -57,7 +57,8 @@ func New(cfg Config) http.Handler {
 	a := &app{Config: cfg, hashSlots: make(chan struct{}, 4), dummyHash: auth.Hash(auth.Passphrase())}
 	a.pages = map[string]*template.Template{}
 	for lang, other := range map[string]string{"vi": "en", "en": "vi"} {
-		funcs := template.FuncMap{"t": messages(lang), "lang": func() string { return lang }, "other": func() string { return other }}
+		funcs := template.FuncMap{"t": messages(lang), "lang": func() string { return lang }, "other": func() string { return other },
+			"bar": func(brand, back string) topbar { return topbar{brand, back} }}
 		a.pages[lang] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFiles, "templates/*.html"))
 	}
 
@@ -100,23 +101,27 @@ func messages(lang string) func(string) string {
 // It follows the lang cookie, since the database may be what failed.
 func (a *app) unavailable(w http.ResponseWriter, r *http.Request, err error) {
 	a.Logger.Error("request failed", "err", err)
-	a.render(w, http.StatusServiceUnavailable, pageLang(r, session{}), "error.html", nil)
+	a.render(w, http.StatusServiceUnavailable, pageLang(r, session{}), "error.html", r.URL.Path)
 }
+
+// topbar is what layout.html's top bar shows: the brand's message key and the path the language switch returns to.
+type topbar struct{ Brand, Back string }
 
 // pageLang is the signed-in user's language, else the lang cookie's, else Vietnamese (FR-7).
 func pageLang(r *http.Request, s session) string {
 	if s.language != "" {
 		return s.language
 	}
-	if l := cookieLang(r); l != "" {
+	if l := cookieLang(r, langCookie); l != "" {
 		return l
 	}
 	return "vi"
 }
 
-// cookieLang is the language chosen on this device before sign-in, or "".
-func cookieLang(r *http.Request) string {
-	if c, err := r.Cookie(langCookie); err == nil && (c.Value == "vi" || c.Value == "en") {
+// cookieLang is the language this device shows when signed out (langCookie), or the switch made while signed out that sign-in
+// still has to save (pendingLangCookie); "" if none.
+func cookieLang(r *http.Request, name string) string {
+	if c, err := r.Cookie(name); err == nil && (c.Value == "vi" || c.Value == "en") {
 		return c.Value
 	}
 	return ""

@@ -162,10 +162,13 @@ func (a *app) logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-const langCookie = "lang"
+const (
+	langCookie        = "lang"         // what this device shows when signed out
+	pendingLangCookie = "lang_pending" // a switch made while signed out, saved to users.language at the next sign-in (FR-7)
+)
 
 // setLang is POST /lang: remembers vi or en in a cookie and, when signed in, for that user only; then goes back to a local
-// path (FR-7). It is not Admin activity.
+// path (FR-7). It is not Admin activity. If the database fails, the cookie still switches this device, so the error page follows.
 func (a *app) setLang(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody) // too big: lang reads as empty → 400
 	lang := r.PostFormValue("lang")
@@ -181,12 +184,18 @@ func (a *app) setLang(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if err != nil {
-		a.unavailable(w, r, err)
-		return
+		a.Logger.Error("language not saved", "err", err)
 	}
-	http.SetCookie(w, &http.Cookie{Name: langCookie, Value: lang, Path: "/", MaxAge: int((365 * 24 * time.Hour).Seconds()),
-		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	setLangCookie(w, langCookie, lang, int((365 * 24 * time.Hour).Seconds()))
+	if err == nil && !s.signedIn() {
+		setLangCookie(w, pendingLangCookie, lang, 0) // until the browser closes: an old choice shouldn't wait for someone else's sign-in
+	}
 	http.Redirect(w, r, localPath(r.PostFormValue("back")), http.StatusSeeOther)
+}
+
+func setLangCookie(w http.ResponseWriter, name, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: true,
+		SameSite: http.SameSiteLaxMode})
 }
 
 // localPath returns back if it is a path on this site, else "/": no scheme, no host, no "//" or "/\" that browsers read as a host.

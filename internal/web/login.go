@@ -75,7 +75,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	err = a.inTx(r.Context(), "", "", func(tx pgx.Tx) error {
 		var err error
 		res, err = a.signIn(r.Context(), tx, auth.Key(a.LoginKey, auth.ClientAddr(r, a.TrustedProxy)),
-			auth.Key(a.LoginKey, number), number, valid, password, cookieLang(r))
+			auth.Key(a.LoginKey, number), number, valid, password, cookieLang(r, pendingLangCookie))
 		return err
 	})
 	switch {
@@ -84,6 +84,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	case res.token != "":
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: res.token, Path: "/", MaxAge: int(res.maxAge.Seconds()),
 			HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		setLangCookie(w, pendingLangCookie, "", -1) // saved by signIn: never again from this device
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	case res.wait > 0:
 		w.Header().Set("Retry-After", strconv.Itoa(int((res.wait+time.Second-1)/time.Second)))

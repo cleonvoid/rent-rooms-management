@@ -22,7 +22,7 @@ func TestSignInShowsOwnHome(t *testing.T) {
 	if !strings.Contains(r.body, l.Name) {
 		t.Errorf("Home does not show the landlord name %q", l.Name)
 	}
-	if !strings.Contains(r.body, `lang="vi"`) {
+	if !pageIn(r.body, "vi") {
 		t.Error(`Home is not in Vietnamese (no lang="vi")`)
 	}
 }
