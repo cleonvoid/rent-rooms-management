@@ -1081,12 +1081,14 @@ body {
 }
 
 .field input[type="month"],
+.field input[type="date"],
+.field select,
 .money-input input {
   width: 100%; min-width: 0; min-height: 52px; padding: var(--space-3) var(--space-4);
   font: inherit; font-size: 1.1875rem; font-variant-numeric: tabular-nums; color: var(--ink);
   background-color: var(--surface); border: 2px solid var(--border-input); border-radius: var(--radius);
 }
-.field input[type="month"][aria-invalid="true"] { border-color: var(--error-border); box-shadow: inset 0 0 0 1px var(--error-border); }
+.field input[type="month"][aria-invalid="true"], .field input[type="date"][aria-invalid="true"] { border-color: var(--error-border); box-shadow: inset 0 0 0 1px var(--error-border); }
 .money-input { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; }
 .money-input input { text-align: end; }
 
@@ -1118,7 +1120,10 @@ body {
   .list-link > .status { padding: 0 24px 20px; }
   .list-link > .row-link:only-child { padding-block-end: 20px; }
   .inline-card { padding: 20px 24px; }
-  .field input[type="month"], .money-input input { min-height: 56px; font-size: 1.5rem; }
+  .field input[type="month"], .field input[type="date"], .field select, .money-input input { min-height: 56px; font-size: 1.5rem; }
   .btn-small, .month-switch .btn, .back-link, .link-row a { min-height: 56px; }
   .check-row input[type="radio"] { width: 28px; height: 28px; }
 }
+
+/* Collapsed sections (copied from the built app.css, row 3). */
+details.inline-card > summary { font-weight: 700; min-height: 48px; display: flex; align-items: center; cursor: pointer; }

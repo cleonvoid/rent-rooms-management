@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cho thuê phòng · Quản lý nhà trọ</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    /* Preview controls stay outside the application screens (same as settings.html). */
+    .mockup-shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+    .mockup-shell .page { flex: 1 0 auto; min-height: auto; }
+    .mockup-bar {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 6px;
+      background: #171a19; color: #ffffff; font-size: 1rem;
+    }
+    .mockup-bar button {
+      border: 1px solid #a9b3bb; border-radius: 8px; background: #262a2e; color: inherit; font: inherit;
+      min-height: 44px; padding: 4px 10px; cursor: pointer;
+    }
+    .mockup-bar button[aria-pressed="true"] { background: #ffffff; color: #171a19; font-weight: 700; text-decoration: underline; }
+    .shot-mode .mockup-bar, [data-show-in][hidden] { display: none; }
+  </style>
+</head>
+<body class="mockup-shell">
+  <!-- SPEC-04 §3 Screens, C-04-002. Invented people and numbers. ?state=…&lang=en&shot=1&text=200&check=1 as in settings.html. -->
+  <nav class="mockup-bar" aria-label="Mock-up">
+    <button type="button" data-pick-state="home">Trang chính</button>
+    <button type="button" data-pick-state="setup">Bắt đầu</button>
+    <button type="button" data-pick-state="building">Nhà</button>
+    <button type="button" data-pick-state="new">Cho thuê</button>
+    <button type="button" data-pick-state="new-existing">Đang thuê từ trước</button>
+    <button type="button" data-pick-state="new-notebook">… cọc trong sổ</button>
+    <button type="button" data-pick-state="new-error">Lỗi cho thuê</button>
+    <button type="button" data-pick-state="room">Phòng đang thuê</button>
+    <button type="button" data-pick-state="contract">Hợp đồng</button>
+    <button type="button" data-pick-state="move-out">Trả phòng</button>
+    <button type="button" data-pick-state="settled">Đã tính theo sổ</button>
+    <button type="button" data-pick-state="tenant">Người thuê</button>
+    <button type="button" data-pick-state="tenant-shown">Xem số CCCD</button>
+  </nav>
+
+  <div class="page">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand brand-link" href="/">
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M8.5 13h7"></path><path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="app.name">Quản lý nhà trọ</span>
+        </a>
+        <form class="lang-form" method="post" action="/lang" data-lang-form>
+          <input type="hidden" name="lang" value="en" data-lang-input>
+          <button class="lang-btn" type="submit" data-lang-btn aria-label="Chuyển sang tiếng Anh (English)">
+            <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle><path d="M2.5 12h19"></path><path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+            </svg>
+            <span data-i18n="lang.switch" data-lang-switch-label lang="en">English</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <div class="page-body">
+
+      <!-- ==================== Home before setup ==================== -->
+      <main class="main" data-show-in="home">
+        <h1 class="page-title">Nhà trọ Thử</h1>
+        <section class="home-card" aria-labelledby="start-h">
+          <div class="home-icon-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>
+          </div>
+          <h2 id="start-h" class="home-card-title" data-i18n="setup.home_title">Bắt đầu ghi người thuê</h2>
+          <p class="home-card-body" data-i18n="setup.home_body">Chọn tháng đầu tiên tính tiền trong ứng dụng và cách giữ tiền cọc cũ. Chỉ làm một lần.</p>
+          <a class="btn btn-primary" href="?state=setup" data-i18n="setup.home_link">Bắt đầu</a>
+        </section>
+        <div class="link-row"><a href="?state=building" data-i18n="home.buildings">Nhà trọ</a></div>
+      </main>
+
+      <!-- ==================== GET /setup ==================== -->
+      <main class="main" data-show-in="setup">
+        <a class="back-link" href="?state=home">‹ <span data-i18n="nav.home">Trang chính</span></a>
+        <h1 class="page-title" data-i18n="setup.title">Bắt đầu dùng ứng dụng</h1>
+        <form class="stack-form" method="post" action="/setup" novalidate>
+          <div class="field">
+            <label for="s-first" data-i18n="setup.first_period">Tháng đầu tiên tính tiền trong ứng dụng</label>
+            <p class="field-hint" data-i18n="setup.first_period_hint">Tiền nợ và tiền dư trước tháng này vẫn ở trong sổ. Mỗi phòng bắt đầu trong ứng dụng với số nợ bằng 0.</p>
+            <input id="s-first" name="first_period" type="month" value="2027-01">
+          </div>
+          <fieldset class="field choice-group">
+            <legend data-i18n="setup.deposit_mode">Tiền cọc đang giữ của các phòng đang thuê</legend>
+            <label class="check-row"><input type="radio" name="deposit_mode" value="app" checked> <span data-i18n="setup.mode_app">Nhập vào ứng dụng: ghi số tiền cọc còn giữ của từng phòng, kể cả 0 đ</span></label>
+            <label class="check-row"><input type="radio" name="deposit_mode" value="notebook"> <span data-i18n="setup.mode_notebook">Để trong sổ: ứng dụng không tính tiền cọc cũ, khi trả phòng sẽ nhắc xem sổ</span></label>
+            <p class="field-hint" data-i18n="setup.mode_hint">Chọn một lần cho tất cả các phòng. Tiền cọc mới luôn ghi trong ứng dụng.</p>
+          </fieldset>
+          <div class="alert alert-warn" role="note">
+            <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+            <p data-i18n="setup.fixed_note">Sau khi cho thuê phòng đầu tiên, hai lựa chọn này không đổi được nữa.</p>
+          </div>
+          <div class="action-footer">
+            <button class="btn btn-primary" type="submit" data-i18n="setup.save">Lưu và bắt đầu</button>
+          </div>
+        </form>
+      </main>
+
+      <!-- ==================== GET /buildings/{id}: room status with contracts ==================== -->
+      <main class="main" data-show-in="building">
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="building.eyebrow">Nhà trọ</p>
+          <h1 class="page-title">Nhà trọ Hoa Mai</h1>
+        </div>
+        <section class="section" aria-labelledby="rooms-h">
+          <h2 id="rooms-h" class="section-title"><span data-i18n="building.rooms">Phòng</span> <span class="count">4</span></h2>
+          <ul class="admin-list">
+            <li class="admin-row list-link" data-room="r1" data-status="occupied">
+              <a class="row-link" href="?state=room"><span class="admin-row-name">P101</span><span class="row-detail">Nguyễn Thị Thử · 3.000.000 đ</span></a>
+              <p class="status status-on">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
+                <span data-i18n="room.status_occupied">Đang thuê</span>
+              </p>
+            </li>
+            <li class="admin-row list-link" data-room="r2" data-status="coming">
+              <a class="row-link" href="?state=room"><span class="admin-row-name">P102</span><span class="row-detail"><span data-i18n="room.moves_in">Vào ở từ</span> 01/03/2027</span></a>
+              <p class="status status-on">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"></rect><path d="M3 9h18"></path><path d="M8 2v4"></path><path d="M16 2v4"></path></svg>
+                <span data-i18n="room.status_coming">Sắp vào ở</span>
+              </p>
+            </li>
+            <li class="admin-row list-link" data-room="r3" data-status="occupied-repair">
+              <a class="row-link" href="?state=room"><span class="admin-row-name">P201</span><span class="row-detail">Trần Văn Thử · 2.800.000 đ</span></a>
+              <p class="status status-warn">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"></path></svg>
+                <span><span data-i18n="room.status_occupied">Đang thuê</span> · <span data-i18n="room.status_repair">Đang sửa</span></span>
+              </p>
+            </li>
+            <li class="admin-row list-link" data-room="r4" data-status="vacant">
+              <a class="row-link" href="?state=new"><span class="admin-row-name">P202</span><span class="row-detail"><span data-i18n="room.list_rent">Giá thuê</span> 2.500.000 đ</span></a>
+              <p class="status status-on">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+                <span data-i18n="room.status_vacant">Trống</span>
+              </p>
+            </li>
+          </ul>
+        </section>
+      </main>
+
+      <!-- ==================== GET /rooms/{id}/contracts/new ==================== -->
+      <main class="main" data-show-in="new new-existing new-notebook new-error">
+        <a class="back-link" href="?state=building">‹ P202</a>
+        <div class="page-header">
+          <p class="eyebrow">P202</p>
+          <h1 class="page-title" data-i18n="contract.new_title">Cho thuê phòng</h1>
+        </div>
+        <form class="stack-form" method="post" action="/rooms/r4/contracts" novalidate>
+          <input type="hidden" name="request_id" value="0190a5e2-…">
+          <div class="alert alert-error" role="alert" data-show-in="new-error">
+            <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+            <p data-i18n="form.not_saved">Chưa lưu. Sửa chỗ được đánh dấu rồi bấm lại.</p>
+          </div>
+
+          <div class="field">
+            <label for="c-in" data-i18n="contract.move_in">Ngày vào ở</label>
+            <p class="field-hint" data-i18n="contract.move_in_hint">Phòng đã cho thuê từ trước thì ghi đúng ngày vào ở thật.</p>
+            <input id="c-in" name="move_in" type="date" value="2027-03-05" data-existing-value="2025-06-10">
+          </div>
+          <div class="alert alert-warn" role="note" data-show-in="new-existing new-notebook">
+            <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h12v17H6a2 2 0 0 0-2 2"></path></svg>
+            <p data-i18n="contract.existing_note">Phòng này đã thuê từ trước tháng 01/2027. Tiền nợ và tiền dư trước đó vẫn ở trong sổ.</p>
+          </div>
+
+          <h2 class="section-title" data-i18n="contract.tenants">Người thuê</h2>
+          <fieldset class="inline-card stack-form">
+            <legend class="card-title"><span data-i18n="contract.tenant">Người thuê</span> 1</legend>
+            <div class="field">
+              <label for="t0-pick" data-i18n="tenant.pick">Chọn người đã có</label>
+              <select id="t0-pick" name="tenant_pick_0"><option value="" data-i18n="tenant.pick_none">— Người mới —</option><option>Lê Văn Thử</option></select>
+            </div>
+            <div class="field">
+              <label for="t0-name" data-i18n="tenant.full_name">Họ và tên</label>
+              <input id="t0-name" name="tenant_name_0" type="text" autocomplete="off" value="Nguyễn Thị Thử">
+            </div>
+            <div class="field">
+              <label for="t0-phone"><span data-i18n="tenant.phone">Số điện thoại</span> <span class="field-optional" data-i18n="form.optional">(không bắt buộc)</span></label>
+              <input id="t0-phone" name="tenant_phone_0" type="tel" inputmode="tel" autocomplete="off" value="0900 000 011">
+            </div>
+            <div class="field">
+              <label for="t0-id"><span data-i18n="tenant.id_number">Số CCCD hoặc hộ chiếu</span> <span class="field-optional" data-i18n="form.optional">(không bắt buộc)</span></label>
+              <p class="field-error" id="t0-id-err" data-show-in="new-error" data-i18n="tenant.error_id">Số này chỉ gồm chữ và số, từ 6 đến 20 ký tự. Vì an toàn, ô này đã được xóa: nhập lại.</p>
+              <p class="field-hint" data-i18n="tenant.id_hint">Được mã hóa, chỉ hiện 4 số cuối.</p>
+              <input id="t0-id" name="tenant_id_number_0" type="text" autocomplete="off" value="" aria-describedby="t0-id-err">
+            </div>
+            <label class="check-row"><input type="radio" name="representative" value="0" checked> <span data-i18n="contract.representative">Người đại diện (nhận phiếu tiền phòng)</span></label>
+          </fieldset>
+          <details class="inline-card">
+            <summary data-i18n="contract.add_tenant">Thêm người ở cùng</summary>
+            <div class="stack-form">
+              <div class="field">
+                <label for="t1-pick" data-i18n="tenant.pick">Chọn người đã có</label>
+                <select id="t1-pick" name="tenant_pick_1"><option value="" data-i18n="tenant.pick_none">— Người mới —</option><option>Lê Văn Thử</option></select>
+              </div>
+              <div class="field">
+                <label for="t1-name" data-i18n="tenant.full_name">Họ và tên</label>
+                <input id="t1-name" name="tenant_name_1" type="text" autocomplete="off">
+              </div>
+              <label class="check-row"><input type="radio" name="representative" value="1"> <span data-i18n="contract.representative">Người đại diện (nhận phiếu tiền phòng)</span></label>
+            </div>
+          </details>
+
+          <h2 class="section-title" data-i18n="contract.terms">Tiền thuê và xe</h2>
+          <div class="field">
+            <label for="c-rent" data-i18n="contract.rent">Tiền thuê mỗi tháng (đã thỏa thuận)</label>
+            <div class="money-input"><input id="c-rent" name="rent" type="text" inputmode="numeric" value="3.000.000"><span aria-hidden="true">đ</span></div>
+          </div>
+          <div class="field">
+            <label for="c-veh" data-i18n="contract.vehicles">Số xe gửi</label>
+            <input id="c-veh" name="vehicles" type="text" inputmode="numeric" value="1">
+          </div>
+
+          <h2 class="section-title" data-i18n="contract.readings">Chỉ số bắt đầu</h2>
+          <p class="field-hint" data-show-in="new new-error" data-i18n="contract.readings_new">Số trên đồng hồ ngày vào ở.</p>
+          <p class="field-hint" data-show-in="new-existing new-notebook" data-i18n="contract.readings_existing">Số cuối cùng đã tính tiền trong sổ. Tháng 01/2027 tính từ số này.</p>
+          <div class="field">
+            <label for="c-e" data-i18n="contract.reading_electricity">Số điện (kWh)</label>
+            <input id="c-e" name="reading_electricity" type="text" inputmode="numeric" value="1250">
+          </div>
+          <div class="field">
+            <label for="c-w" data-i18n="contract.reading_water">Số nước (m³)</label>
+            <input id="c-w" name="reading_water" type="text" inputmode="numeric" value="340">
+          </div>
+
+          <h2 class="section-title" data-i18n="contract.deposit">Tiền cọc</h2>
+          <div class="field" data-show-in="new-existing">
+            <label for="c-open" data-i18n="contract.opening_deposit">Tiền cọc còn giữ từ trước</label>
+            <p class="field-hint" data-i18n="contract.opening_hint">Bắt buộc. Không giữ cọc thì ghi 0.</p>
+            <div class="money-input"><input id="c-open" name="opening_deposit" type="text" inputmode="numeric" value="2.000.000"><span aria-hidden="true">đ</span></div>
+          </div>
+          <p class="summary-card" data-show-in="new-notebook" data-i18n="contract.opening_notebook">Tiền cọc cũ của phòng này để trong sổ. Khi trả phòng, ứng dụng nhắc xem sổ.</p>
+          <div class="field">
+            <label for="c-dep"><span data-i18n="contract.deposit_now">Tiền cọc nhận hôm nay</span> <span class="field-optional" data-i18n="form.optional">(không bắt buộc)</span></label>
+            <div class="money-input"><input id="c-dep" name="deposit" type="text" inputmode="numeric" value="3.000.000" data-existing-value=""><span aria-hidden="true">đ</span></div>
+          </div>
+
+          <details class="inline-card">
+            <summary data-i18n="contract.evn">Thông tin so sánh giá điện EVN (điền khi biết)</summary>
+            <div class="stack-form">
+              <p class="field-hint" data-i18n="contract.evn_hint">Chưa biết thì để trống. Phiếu sẽ chờ đến khi đủ thông tin.</p>
+              <fieldset class="field choice-group">
+                <legend data-i18n="evn.category">Người thuê là</legend>
+                <label class="check-row"><input type="radio" name="category" value=""> <span data-i18n="evn.unknown">Chưa biết</span></label>
+                <label class="check-row"><input type="radio" name="category" value="family"> <span data-i18n="evn.family">Hộ gia đình</span></label>
+                <label class="check-row"><input type="radio" name="category" value="student"> <span data-i18n="evn.student">Sinh viên</span></label>
+                <label class="check-row"><input type="radio" name="category" value="worker" checked> <span data-i18n="evn.worker">Người lao động</span></label>
+                <label class="check-row"><input type="radio" name="category" value="other"> <span data-i18n="evn.other">Khác</span></label>
+              </fieldset>
+              <fieldset class="field choice-group">
+                <legend data-i18n="evn.fully_declared">Đã kê khai đủ người ở với điện lực?</legend>
+                <label class="check-row"><input type="radio" name="fully_declared" value="" checked> <span data-i18n="evn.unknown">Chưa biết</span></label>
+                <label class="check-row"><input type="radio" name="fully_declared" value="yes"> <span data-i18n="evn.yes">Có</span></label>
+                <label class="check-row"><input type="radio" name="fully_declared" value="no"> <span data-i18n="evn.no">Không</span></label>
+              </fieldset>
+              <div class="field">
+                <label for="c-people" data-i18n="evn.declared_people">Số người đã kê khai</label>
+                <input id="c-people" name="declared_people" type="text" inputmode="numeric" value="">
+              </div>
+              <fieldset class="field choice-group">
+                <legend data-i18n="evn.direct_supplier">Người thuê tự ký hợp đồng mua điện với điện lực?</legend>
+                <label class="check-row"><input type="radio" name="direct_supplier" value="" checked> <span data-i18n="evn.unknown">Chưa biết</span></label>
+                <label class="check-row"><input type="radio" name="direct_supplier" value="yes"> <span data-i18n="evn.yes">Có</span></label>
+                <label class="check-row"><input type="radio" name="direct_supplier" value="no"> <span data-i18n="evn.no">Không</span></label>
+              </fieldset>
+              <div class="field">
+                <label for="c-end" data-i18n="evn.lease_end">Hợp đồng ghi đến ngày</label>
+                <input id="c-end" name="lease_end" type="date" value="2027-09-05">
+              </div>
+            </div>
+          </details>
+
+          <div class="action-footer">
+            <button class="btn btn-primary" type="submit" data-i18n="contract.save">Lưu hợp đồng</button>
+          </div>
+        </form>
+      </main>
+
+      <!-- ==================== GET /rooms/{id} with a contract ==================== -->
+      <main class="main" data-show-in="room">
+        <a class="back-link" href="?state=building">‹ Nhà trọ Hoa Mai</a>
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="room.eyebrow">Phòng</p>
+          <h1 class="page-title">P101</h1>
+          <p class="status status-on"><span data-i18n="room.status_occupied">Đang thuê</span></p>
+        </div>
+        <section class="summary-card" aria-labelledby="now-h">
+          <h2 id="now-h" class="card-title" data-i18n="room.contract_now">Hợp đồng hiện tại</h2>
+          <p class="admin-row-name">Nguyễn Thị Thử <span class="tag tag-own" data-i18n="contract.rep_tag">Đại diện</span></p>
+          <p class="row-detail">Lê Văn Thử</p>
+          <dl>
+            <div><dt data-i18n="contract.move_in">Ngày vào ở</dt><dd>05/03/2027</dd></div>
+            <div><dt data-i18n="contract.rent_short">Tiền thuê</dt><dd>3.000.000 đ</dd></div>
+            <div><dt data-i18n="contract.vehicles_short">Xe</dt><dd>1</dd></div>
+            <div><dt data-i18n="contract.deposit_held">Tiền cọc đang giữ</dt><dd>3.000.000 đ</dd></div>
+          </dl>
+          <a class="btn btn-secondary" href="?state=contract" data-i18n="room.open_contract">Xem hợp đồng</a>
+        </section>
+        <section class="section" aria-labelledby="past-h">
+          <h2 id="past-h" class="section-title" data-i18n="room.past_contracts">Hợp đồng trước</h2>
+          <ul class="admin-list">
+            <li class="admin-row list-link"><a class="row-link" href="?state=settled"><span class="admin-row-name">Phạm Thị Thử</span><span class="row-detail">10/06/2025 – 15/02/2027 · <span data-i18n="contract.settled_tag">đã tính theo sổ</span></span></a></li>
+          </ul>
+        </section>
+        <p class="muted" data-i18n="room.fees_below">Cách tính tiền của phòng ở bên dưới, như trước.</p>
+      </main>
+
+      <!-- ==================== GET /contracts/{id} ==================== -->
+      <main class="main" data-show-in="contract settled">
+        <a class="back-link" href="?state=room">‹ P101</a>
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="contract.eyebrow">Hợp đồng</p>
+          <h1 class="page-title">P101 · Nguyễn Thị Thử</h1>
+        </div>
+        <div class="alert alert-ok" role="status" data-show-in="settled">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+          <p><span data-i18n="contract.settled_note">Đã trả phòng và tính theo sổ ngày</span> 30/09/2027. <span data-i18n="contract.settled_frozen">Tiền cọc và tiền nợ dưới đây giữ nguyên như lúc đó.</span></p>
+        </div>
+        <section class="summary-card">
+          <dl>
+            <div><dt data-i18n="contract.move_in">Ngày vào ở</dt><dd>05/03/2027</dd></div>
+            <div><dt data-i18n="contract.rent_short">Tiền thuê</dt><dd>3.200.000 đ</dd></div>
+            <div><dt data-i18n="contract.vehicles_short">Xe</dt><dd>1</dd></div>
+            <div><dt data-i18n="contract.readings">Chỉ số bắt đầu</dt><dd><span data-i18n="kind.electricity">Điện</span> 1.250 · <span data-i18n="kind.water">Nước</span> 340</dd></div>
+          </dl>
+        </section>
+
+        <section class="section" aria-labelledby="occ-h">
+          <h2 id="occ-h" class="section-title" data-i18n="contract.tenants">Người thuê</h2>
+          <ul class="admin-list">
+            <li class="admin-row list-link"><a class="row-link" href="?state=tenant"><span class="admin-row-name">Nguyễn Thị Thử <span class="tag tag-own" data-i18n="contract.rep_tag">Đại diện</span></span><span class="row-detail"><span data-i18n="rule.since">Từ</span> 05/03/2027</span></a></li>
+            <li class="admin-row list-link"><a class="row-link" href="?state=tenant"><span class="admin-row-name">Lê Văn Thử</span><span class="row-detail"><span data-i18n="rule.since">Từ</span> 05/03/2027</span></a></li>
+          </ul>
+          <details class="inline-card" data-show-in="contract"><summary data-i18n="contract.add_tenant">Thêm người ở cùng</summary><p class="muted" data-i18n="contract.add_tenant_form">Họ tên, số điện thoại, số CCCD và ngày đến ở.</p></details>
+          <details class="inline-card" data-show-in="contract"><summary data-i18n="contract.leave">Có người chuyển đi</summary><p class="muted" data-i18n="contract.leave_form">Chọn người và ngày đi. Nếu là người đại diện, chọn người nhận phiếu thay.</p></details>
+        </section>
+
+        <section class="section" aria-labelledby="terms-h">
+          <h2 id="terms-h" class="section-title" data-i18n="contract.terms">Tiền thuê và xe</h2>
+          <ul class="admin-list">
+            <li class="admin-row"><span class="admin-row-name">3.200.000 đ</span><span class="row-detail" data-show-in="contract"><span data-i18n="rule.since">Từ</span> 01/05/2027 · <span data-i18n="rule.no_end">chưa có ngày kết thúc</span></span><span class="row-detail" data-show-in="settled">01/05/2027 – 30/09/2027</span></li>
+            <li class="admin-row"><span class="admin-row-name">3.000.000 đ</span><span class="row-detail">05/03/2027 – 30/04/2027</span></li>
+            <li class="admin-row"><span class="admin-row-name"><span data-i18n="contract.vehicles_short">Xe</span>: 1</span><span class="row-detail"><span data-i18n="rule.since">Từ</span> 05/03/2027</span></li>
+          </ul>
+          <details class="inline-card" data-show-in="contract"><summary data-i18n="contract.change_rent">Đổi tiền thuê từ tháng…</summary><p class="muted" data-i18n="contract.change_rent_hint">Tiền thuê mới bắt đầu từ ngày 1 của tháng.</p></details>
+          <details class="inline-card" data-show-in="contract"><summary data-i18n="contract.change_vehicles">Đổi số xe</summary><p class="muted" data-i18n="contract.change_vehicles_hint">Từ ngày nào cũng được. Phiếu tính số xe ngày cuối tháng.</p></details>
+        </section>
+
+        <section class="section" aria-labelledby="dep-h">
+          <h2 id="dep-h" class="section-title" data-i18n="contract.deposit">Tiền cọc</h2>
+          <p class="admin-row-name" data-deposit-held="3000000"><span data-show-in="contract" data-i18n="contract.deposit_held">Tiền cọc đang giữ</span><span data-show-in="settled" data-i18n="contract.deposit_at_settlement">Tiền cọc lúc trả phòng</span>: 3.000.000 đ</p>
+          <ul class="admin-list">
+            <li class="admin-row" data-entry="e1" data-type="received">
+              <span class="admin-row-name"><span data-i18n="deposit.received">Nhận cọc</span> 3.000.000 đ</span>
+              <span class="row-detail">05/03/2027</span>
+              <form method="post" action="/contracts/c1/deposits/e1/reverse" data-show-in="contract"><button class="btn btn-secondary btn-small" type="submit" data-i18n="deposit.reverse">Hủy khoản này (ghi nhầm)</button></form>
+            </li>
+            <li class="admin-row" data-entry="e2" data-type="received">
+              <span class="admin-row-name"><s><span data-i18n="deposit.received">Nhận cọc</span> 500.000 đ</s></span>
+              <span class="row-detail">05/03/2027 · <span data-i18n="deposit.reversed_on">đã hủy ngày</span> 06/03/2027</span>
+            </li>
+          </ul>
+          <details class="inline-card" data-show-in="contract"><summary data-i18n="deposit.add">Ghi nhận thêm tiền cọc</summary><p class="muted" data-i18n="deposit.add_form">Số tiền và ngày nhận.</p></details>
+        </section>
+
+        <div class="action-footer stack-form">
+          <a class="btn btn-primary" href="?state=move-out" data-show-in="contract" data-i18n="contract.move_out">Trả phòng</a>
+          <form method="post" action="/contracts/c1/settlements/s1/undo" data-show-in="settled"><button class="btn btn-secondary" type="submit" data-i18n="contract.undo">Hoàn tác trả phòng (ghi nhầm)</button></form>
+          <details class="inline-card" data-show-in="contract"><summary data-i18n="contract.cancel">Hủy hợp đồng (nhập nhầm)</summary><p class="muted" data-i18n="contract.cancel_hint">Chỉ khi không còn giữ tiền cọc. Hợp đồng vẫn hiện, đánh dấu đã hủy.</p></details>
+        </div>
+      </main>
+
+      <!-- ==================== GET /contracts/{id}/move-out ==================== -->
+      <main class="main" data-show-in="move-out">
+        <a class="back-link" href="?state=contract">‹ <span data-i18n="contract.eyebrow">Hợp đồng</span></a>
+        <h1 class="page-title"><span data-i18n="contract.move_out">Trả phòng</span> P101</h1>
+        <div class="alert alert-warn" role="note">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h12v17H6a2 2 0 0 0-2 2"></path></svg>
+          <p data-i18n="move_out.note">Ứng dụng chưa làm quyết toán trả phòng. Tính tiền và trả cọc theo sổ, rồi ghi ngày trả phòng ở đây.</p>
+        </div>
+        <ul class="admin-list">
+          <li class="admin-row" data-line="deposit-app"><span class="admin-row-name" data-i18n="move_out.deposit_app">Tiền cọc ghi trong ứng dụng</span><span class="row-detail"><strong>3.000.000 đ</strong></span></li>
+          <li class="admin-row" data-line="deposit-notebook"><span class="admin-row-name" data-i18n="move_out.deposit_notebook">Tiền cọc cũ trong sổ</span><span class="row-detail" data-i18n="move_out.notebook_check">Có. Xem sổ trước khi trả cọc.</span></li>
+          <li class="admin-row" data-line="balance"><span class="admin-row-name" data-i18n="move_out.balance">Còn nợ</span><span class="row-detail" data-i18n="move_out.no_bills">Chưa có phiếu nào trong ứng dụng</span></li>
+        </ul>
+        <form class="stack-form" method="post" action="/contracts/c1/move-out" novalidate>
+          <input type="hidden" name="request_id" value="0190a5e2-…"><input type="hidden" name="seen_held" value="3000000"><input type="hidden" name="seen_entry" value="e2">
+          <div class="field">
+            <label for="m-out" data-i18n="move_out.date">Ngày trả phòng</label>
+            <p class="field-hint" data-i18n="move_out.date_hint">Người mới có thể vào ở ngay ngày này.</p>
+            <input id="m-out" name="moved_out_on" type="date" value="2027-09-30">
+          </div>
+          <div class="action-footer">
+            <button class="btn btn-primary" type="submit" data-i18n="move_out.confirm">Đã tính theo sổ, trả phòng</button>
+          </div>
+        </form>
+      </main>
+
+      <!-- ==================== GET /tenants/{id} ==================== -->
+      <main class="main" data-show-in="tenant tenant-shown">
+        <a class="back-link" href="?state=contract">‹ <span data-i18n="contract.eyebrow">Hợp đồng</span></a>
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="tenant.eyebrow">Người thuê</p>
+          <h1 class="page-title">Nguyễn Thị Thử</h1>
+        </div>
+        <section class="summary-card">
+          <dl>
+            <div><dt data-i18n="tenant.phone">Số điện thoại</dt><dd>0900 000 011</dd></div>
+            <div><dt data-i18n="tenant.id_number">Số CCCD hoặc hộ chiếu</dt>
+              <dd data-show-in="tenant" data-id-masked="••••••••1234">••••••••1234</dd>
+              <dd data-show-in="tenant-shown" data-id-number="079300001234"><strong>079300001234</strong></dd></div>
+          </dl>
+          <form method="post" action="/tenants/t1/id-number" data-show-in="tenant"><button class="btn btn-secondary btn-small" type="submit" data-i18n="tenant.show_id">Xem số đầy đủ</button></form>
+          <p class="field-hint" data-show-in="tenant-shown" data-i18n="tenant.shown_note">Chỉ hiện lần này. Tải lại trang thì số lại được che.</p>
+        </section>
+        <section class="section" aria-labelledby="tc-h">
+          <h2 id="tc-h" class="section-title" data-i18n="tenant.contracts">Các hợp đồng</h2>
+          <ul class="admin-list">
+            <li class="admin-row list-link"><a class="row-link" href="?state=contract"><span class="admin-row-name">P101</span><span class="row-detail"><span data-i18n="rule.since">Từ</span> 05/03/2027</span></a></li>
+          </ul>
+        </section>
+        <details class="inline-card"><summary data-i18n="tenant.edit">Sửa thông tin</summary><p class="muted" data-i18n="tenant.edit_hint">Để trống ô số CCCD thì giữ số cũ.</p></details>
+        <p class="muted" data-i18n="tenant.delete_hint">Chỉ xóa được người không có trong hợp đồng nào.</p>
+      </main>
+
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const messages = {
+        en: {
+          "app.name": "Rental rooms", "lang.switch": "Tiếng Việt", "lang.switch_aria": "Switch to Vietnamese (Tiếng Việt)",
+          "nav.home": "Home", "home.buildings": "Buildings",
+          "setup.home_title": "Start recording tenants", "setup.home_body": "Choose the first month billed in the app and how old deposits are kept. You do this once.",
+          "setup.home_link": "Start", "setup.title": "Start using the app",
+          "setup.first_period": "First month billed in the app",
+          "setup.first_period_hint": "Debt and credit before this month stay in the notebook. Each room starts in the app owing nothing.",
+          "setup.deposit_mode": "Deposits you hold for rooms already let",
+          "setup.mode_app": "Enter them in the app: record the deposit still held for each room, including 0 đ",
+          "setup.mode_notebook": "Keep them in the notebook: the app leaves old deposits out and reminds you to check the notebook at move-out",
+          "setup.mode_hint": "One choice for every room. New deposits are always recorded in the app.",
+          "setup.fixed_note": "Once you let the first room, these two choices can't be changed.", "setup.save": "Save and start",
+          "building.eyebrow": "Building", "building.rooms": "Rooms", "room.list_rent": "Rent",
+          "room.status_occupied": "Occupied", "room.status_coming": "Moving in", "room.status_repair": "Under repair",
+          "room.status_vacant": "Vacant", "room.moves_in": "Moves in on",
+          "contract.new_title": "Let this room", "form.not_saved": "Not saved. Fix what is marked and try again.",
+          "contract.move_in": "Move-in date", "contract.move_in_hint": "For a room let before, enter the real move-in date.",
+          "contract.existing_note": "This room was let before 01/2027. Debt and credit from before stay in the notebook.",
+          "contract.tenants": "Tenants", "contract.tenant": "Tenant", "tenant.full_name": "Full name", "tenant.phone": "Phone number",
+          "form.optional": "(optional)", "tenant.id_number": "Citizen ID or passport number",
+          "tenant.error_id": "Use letters and digits only, 6 to 20 of them. For safety this box was cleared: type it again.",
+          "tenant.id_hint": "Encrypted; only the last 4 characters are shown.",
+          "contract.representative": "Representative (receives the bill)", "contract.add_tenant": "Add a roommate",
+          "tenant.pick": "Pick someone already recorded", "tenant.pick_none": "— Someone new —",
+          "contract.terms": "Rent and vehicles", "contract.rent": "Monthly rent (as agreed)", "contract.vehicles": "Vehicles parked",
+          "contract.readings": "Starting readings", "contract.readings_new": "The numbers on the meters on the move-in day.",
+          "contract.readings_existing": "The last numbers billed in the notebook. January 2027 is billed from these.",
+          "contract.reading_electricity": "Electricity (kWh)", "contract.reading_water": "Water (m³)",
+          "contract.deposit": "Deposit", "contract.opening_deposit": "Deposit still held from before",
+          "contract.opening_hint": "Required. Enter 0 if you hold none.",
+          "contract.opening_notebook": "This room's old deposit stays in the notebook. At move-out the app reminds you to check it.",
+          "contract.deposit_now": "Deposit received today",
+          "contract.evn": "Facts for the EVN price comparison (fill in when known)",
+          "contract.evn_hint": "Leave blank if you don't know yet. The bill waits until the facts are complete.",
+          "evn.category": "The tenants are", "evn.unknown": "Not known yet", "evn.family": "A family household", "evn.student": "Students",
+          "evn.worker": "Workers", "evn.other": "Other", "evn.fully_declared": "All occupants declared to the power company?",
+          "evn.yes": "Yes", "evn.no": "No", "evn.declared_people": "People declared", "evn.direct_supplier": "Did the tenants sign their own electricity supply contract with the power company?", "evn.lease_end": "Lease runs until",
+          "contract.save": "Save the contract",
+          "room.eyebrow": "Room", "room.contract_now": "Current contract", "contract.rep_tag": "Representative",
+          "contract.rent_short": "Rent", "contract.vehicles_short": "Vehicles", "contract.deposit_held": "Deposit held", "contract.deposit_at_settlement": "Deposit at move-out",
+          "room.open_contract": "Open the contract", "room.past_contracts": "Earlier contracts", "contract.settled_tag": "settled on paper",
+          "room.fees_below": "The room's charges follow below, as before.",
+          "contract.eyebrow": "Contract", "contract.settled_note": "Moved out and settled on paper on",
+          "contract.settled_frozen": "The deposit and balance below stay as they were then.", "kind.electricity": "Electricity", "kind.water": "Water",
+          "rule.since": "From", "rule.no_end": "no end date", "contract.add_tenant_form": "Name, phone, ID number and the date they move in.",
+          "contract.leave": "Someone moved out", "contract.leave_form": "Pick the person and the date. If it is the representative, pick who receives the bill instead.",
+          "contract.change_rent": "Change the rent from month…", "contract.change_rent_hint": "A new rent starts on the 1st of a month.",
+          "contract.change_vehicles": "Change the vehicles", "contract.change_vehicles_hint": "Any date. The bill counts the vehicles on the month's last day.",
+          "deposit.received": "Deposit received", "deposit.reverse": "Cancel this entry (typed by mistake)", "deposit.reversed_on": "cancelled on",
+          "deposit.add": "Record more deposit", "deposit.add_form": "Amount and date received.",
+          "contract.move_out": "Move out", "contract.undo": "Undo the move-out (recorded by mistake)",
+          "contract.cancel": "Cancel the contract (entered by mistake)", "contract.cancel_hint": "Only when no deposit is held. The contract stays visible, marked cancelled.",
+          "move_out.note": "The app doesn't settle move-outs yet. Work out the money and the deposit refund in the notebook, then record the move-out date here.",
+          "move_out.deposit_app": "Deposit recorded in the app", "move_out.deposit_notebook": "Old deposit in the notebook",
+          "move_out.notebook_check": "Yes. Check the notebook before refunding.", "move_out.balance": "Balance owed",
+          "move_out.no_bills": "No bills in the app yet", "move_out.date": "Move-out date",
+          "move_out.date_hint": "A new tenant can move in on this day.", "move_out.confirm": "Settled on paper, move out",
+          "tenant.eyebrow": "Tenant", "tenant.show_id": "Show the full number", "tenant.shown_note": "Shown this once. Reload the page and it is hidden again.",
+          "tenant.contracts": "Contracts", "tenant.edit": "Edit details", "tenant.edit_hint": "Leave the ID number empty to keep the stored one.",
+          "tenant.delete_hint": "Only someone in no contract can be deleted."
+        }
+      };
+      // Vietnamese is what the page is written in.
+      messages.vi = {};
+      document.querySelectorAll("[data-i18n]").forEach(function (el) { messages.vi[el.dataset.i18n] = el.textContent; });
+      messages.vi["lang.switch_aria"] = "Chuyển sang tiếng Anh (English)";
+      messages.vi["lang.switch"] = "English";
+      const params = new URLSearchParams(window.location.search);
+      let state = params.get("state") || "new";
+      let lang = params.get("lang") === "en" ? "en" : "vi";
+      if (params.get("shot") === "1") {
+        document.body.classList.remove("mockup-shell");
+        document.body.classList.add("shot-mode");
+      }
+      if (params.get("text") === "200") document.documentElement.style.fontSize = "200%";
+      function render() {
+        const dict = messages[lang];
+        document.documentElement.lang = lang;
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.querySelectorAll("[data-show-in]").forEach(function (el) {
+          el.hidden = !el.getAttribute("data-show-in").split(" ").includes(state);
+        });
+        // An existing rental: a move-in before the first period, no deposit received today.
+        const existing = state === "new-existing" || state === "new-notebook";
+        document.querySelectorAll("[data-existing-value]").forEach(function (i) {
+          if (!i.dataset.newValue) i.dataset.newValue = i.value;
+          i.value = existing ? i.dataset.existingValue : i.dataset.newValue;
+        });
+        document.getElementById("t0-id").setAttribute("aria-invalid", state === "new-error" ? "true" : "false");
+        const other = lang === "vi" ? "en" : "vi";
+        document.querySelectorAll("[data-lang-input]").forEach(function (i) { i.value = other; });
+        document.querySelectorAll("[data-lang-btn]").forEach(function (b) { b.setAttribute("aria-label", dict["lang.switch_aria"]); });
+        document.querySelectorAll("[data-lang-switch-label]").forEach(function (el) { el.setAttribute("lang", other); });
+        document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+          b.setAttribute("aria-pressed", b.dataset.pickState === state ? "true" : "false");
+        });
+      }
+      document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+        b.addEventListener("click", function () { state = b.dataset.pickState; render(); window.scrollTo(0, 0); });
+      });
+      document.querySelectorAll("a[href^='?state=']").forEach(function (a) {
+        a.addEventListener("click", function (e) { e.preventDefault(); state = new URLSearchParams(a.getAttribute("href")).get("state"); render(); window.scrollTo(0, 0); });
+      });
+      document.querySelectorAll("form").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+          e.preventDefault(); // the preview sends nothing
+          if (form.hasAttribute("data-lang-form")) { lang = lang === "vi" ? "en" : "vi"; render(); }
+        });
+      });
+      render();
+      if (params.get("check") === "1") {
+        const de = document.documentElement;
+        const clipped = Array.from(document.querySelectorAll("main:not([hidden]) *")).filter(function (el) {
+          return el.offsetParent && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible";
+        }).length;
+        document.body.setAttribute("data-check", "sideways=" + (de.scrollWidth > de.clientWidth) + " clipped=" + clipped);
+      }
+    })();
+  </script>
+</body>
+</html>
