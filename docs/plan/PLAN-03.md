@@ -1,6 +1,6 @@
 # PLAN-03: Buildings, rooms and prices
 
-Status: Building (C-03-006) — next: fee and rule pages
+Status: Proof — next: review round against the mock-up, full checks, PROOF log
 Spec: docs/spec/SPEC-03.md (approved 2026-12-23, revision 2)
 Branch: `feat/03-buildings-rooms-prices`
 

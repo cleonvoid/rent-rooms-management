@@ -125,3 +125,31 @@
   <div class="money-input"><input id="r-rent" name="list_rent" type="text" inputmode="numeric" autocomplete="off" value="{{.V "list_rent"}}"{{if .Bad "list_rent"}} aria-invalid="true" aria-describedby="r-rent-err"{{end}}><span aria-hidden="true">{{"đ"}}</span></div>
 </div>
 <label class="check-row"><input type="checkbox" name="under_repair"{{if .V "under_repair"}} checked{{end}}> <span>{{t "room.under_repair"}}</span></label>{{end}}
+
+{{/* . is a ruleFormView: method, price and month of a new rule. */}}
+{{define "rule-fields"}}{{$f := .Form}}{{$id := .ID}}<fieldset class="field choice-group">
+  <legend>{{t "fee.method"}}</legend>
+  {{if $f.Bad "method"}}<p class="field-error">{{tf $f.Key $f.Arg}}</p>{{end}}
+  {{range .Methods}}<label class="check-row"><input type="radio" name="method" value="{{.}}"{{if eq ($f.V "method") .}} checked{{end}}> <span>{{t (print "method." . "_long")}}</span></label>
+  {{end}}
+</fieldset>
+<div class="field">
+  <label for="{{$id}}-price">{{t "fee.price"}}</label>
+  <p class="field-hint">{{t "fee.price_hint"}}</p>
+  {{if $f.Bad "price"}}<p class="field-error" id="{{$id}}-price-err">{{tf $f.Key $f.Arg}}</p>{{end}}
+  <div class="money-input"><input id="{{$id}}-price" name="price" type="text" inputmode="numeric" autocomplete="off" value="{{$f.V "price"}}"{{if $f.Bad "price"}} aria-invalid="true" aria-describedby="{{$id}}-price-err"{{end}}><span aria-hidden="true">{{"đ"}}</span></div>
+</div>
+<div class="field">
+  <label for="{{$id}}-from">{{t "rule.from"}}</label>
+  {{if $f.Bad "from"}}<p class="field-error" id="{{$id}}-from-err">{{tf $f.Key $f.Arg}}</p>{{end}}
+  <input id="{{$id}}-from" name="from" type="month" value="{{$f.V "from"}}"{{if $f.Bad "from"}} aria-invalid="true" aria-describedby="{{$id}}-from-err"{{end}}>
+  <p class="field-hint">{{t "rule.from_hint"}}</p>
+</div>{{end}}
+
+{{/* . is a ruleFormView whose ID is the rule's id: the month a rule ends. */}}
+{{define "end-fields"}}{{$f := .Form}}<div class="field">
+  <label for="end-{{.ID}}">{{t "rule.end_label"}}</label>
+  {{if $f.Bad "to"}}<p class="field-error" id="end-{{.ID}}-err">{{tf $f.Key $f.Arg}}</p>{{end}}
+  <input id="end-{{.ID}}" name="to" type="month" value="{{$f.V "to"}}"{{if $f.Bad "to"}} aria-invalid="true" aria-describedby="end-{{.ID}}-err"{{end}}>
+  <p class="field-hint">{{t "rule.end_hint"}}</p>
+</div>{{end}}

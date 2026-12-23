@@ -4,6 +4,7 @@ package web
 import (
 	"embed"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -58,9 +59,20 @@ func New(cfg Config) http.Handler {
 	a := &app{Config: cfg, hashSlots: make(chan struct{}, 4), dummyHash: auth.Hash(auth.Passphrase())}
 	a.pages = map[string]*template.Template{}
 	for lang, other := range map[string]string{"vi": "en", "en": "vi"} {
-		funcs := template.FuncMap{"t": messages(lang), "lang": func() string { return lang }, "other": func() string { return other },
+		t := messages(lang)
+		funcs := template.FuncMap{"t": t, "lang": func() string { return lang }, "other": func() string { return other },
 			"bar": func(brand, back string) topbar { return topbar{brand, back} }, "money": formatMoney,
-			"deref": func(p *int64) int64 { return *p }}
+			"deref": func(p *int64) int64 { return *p }, "month": monthText, "groupDigits": groupDigits, "unit": unitKey,
+			"lastMonth": func(t time.Time) time.Time { return t.AddDate(0, -1, 0) }, // a rule's end is exclusive
+			"ruleForm":  func(f form, methods []string, id string) ruleFormView { return ruleFormView{f, methods, id} },
+			"form0":     func() form { return form{} },
+			"ruleRowOf": func(r ruleRow, v feeView) ruleRowView { return ruleRowView{r, v.Fee.Kind, v.EndRule, v.EndForm} },
+			"tf": func(key, arg string) string { // a message with one %s, such as a month
+				if arg == "" {
+					return t(key)
+				}
+				return fmt.Sprintf(t(key), arg)
+			}}
 		a.pages[lang] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFiles, "templates/*.html"))
 	}
 
@@ -71,18 +83,25 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /lang", a.setLang)
 	mux.HandleFunc("GET /{$}", a.home)
 	mux.Handle("GET /static/", http.FileServerFS(staticFiles))
-	// SPEC-03 §3 Routes: the landlord's buildings and rooms.
+	// SPEC-03 §3 Routes: the landlord's buildings, rooms, fees and rules.
 	for pattern, h := range map[string]func(http.ResponseWriter, *http.Request, session){
-		"GET /buildings":              a.buildings,
-		"POST /buildings":             a.addBuilding,
-		"GET /buildings/{id}":         a.building,
-		"POST /buildings/{id}":        a.editBuilding,
-		"POST /buildings/{id}/delete": a.deleteBuilding,
-		"POST /buildings/{id}/rooms":  a.addRoom,
-		"GET /rooms/{id}":             a.room,
-		"POST /rooms/{id}":            a.editRoom,
-		"POST /rooms/{id}/archive":    a.archiveRoom,
-		"POST /rooms/{id}/delete":     a.deleteRoom,
+		"GET /buildings":                    a.buildings,
+		"POST /buildings":                   a.addBuilding,
+		"GET /buildings/{id}":               a.building,
+		"POST /buildings/{id}":              a.editBuilding,
+		"POST /buildings/{id}/delete":       a.deleteBuilding,
+		"POST /buildings/{id}/rooms":        a.addRoom,
+		"GET /rooms/{id}":                   a.room,
+		"POST /rooms/{id}":                  a.editRoom,
+		"POST /rooms/{id}/archive":          a.archiveRoom,
+		"POST /rooms/{id}/delete":           a.deleteRoom,
+		"POST /buildings/{id}/fees":         a.addFee,
+		"GET /fees/{id}":                    a.fee,
+		"POST /fees/{id}/rules":             a.addBuildingRule,
+		"POST /fees/{id}/delete":            a.deleteFee,
+		"POST /rooms/{id}/fees/{fee}/rules": a.addRoomRule,
+		"POST /rules/{id}/end":              a.endRule,
+		"POST /rules/{id}/delete":           a.deleteRule,
 	} {
 		mux.HandleFunc(pattern, a.landlord(h))
 	}

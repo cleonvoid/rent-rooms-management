@@ -27,6 +27,39 @@
         <button class="btn btn-secondary" type="submit">{{t "form.save"}}</button>
       </form>{{end}}
 
+      <section class="section" aria-labelledby="room-fees-h">
+        <h2 id="room-fees-h" class="section-title">{{t "room.fees"}}</h2>
+        <nav class="month-switch" aria-label="{{t "month.nav"}}">
+          <a class="btn btn-secondary" href="/rooms/{{.Room.ID}}?month={{.Prev.Format "2006-01"}}" aria-label="{{t "month.prev"}}"><span aria-hidden="true">{{"‹"}}</span></a>
+          <span class="month-label">{{month .Month}}</span>
+          <a class="btn btn-secondary" href="/rooms/{{.Room.ID}}?month={{.Next.Format "2006-01"}}" aria-label="{{t "month.next"}}"><span aria-hidden="true">{{"›"}}</span></a>
+        </nav>
+        {{if .Fees}}<ul class="admin-list">
+          {{$room := .Room}}{{$v := .}}{{range .Fees}}<li class="admin-row" data-fee="{{.FeeID}}" data-source="{{.Source}}">
+            <span class="admin-row-name">{{.Fee}}</span>
+            {{if eq (print .Source) "none"}}<span class="tag tag-none">{{t "source.none"}}</span>
+            {{else}}<span class="row-detail"><span>{{t (print "method." .Rule.Method)}}</span>{{if .Rule.Price}} {{"·"}} <strong>{{money (deref .Rule.Price)}}{{t (unit .Rule.Method .Kind)}}</strong>{{end}}</span>
+            {{if eq (print .Source) "own"}}<span class="tag tag-own">{{t "source.own"}}</span>
+            <span class="row-detail muted"><span>{{t "rule.since"}}</span> {{month .Rule.From}} {{"·"}} {{if .Rule.To.IsZero}}<span>{{t "rule.no_end"}}</span>{{else}}<span>{{t "rule.until"}}</span> {{month (lastMonth .Rule.To)}}{{end}}</span>
+            {{if and (not $room.Archived) .Rule.To.IsZero}}<details class="inline-card">
+              <summary>{{t "rule.end_own"}}</summary>
+              <form class="stack-form" method="post" action="/rules/{{.Rule.ID}}/end" novalidate>
+                {{template "end-fields" (ruleForm (form0) nil .Rule.ID)}}
+                <button class="btn btn-secondary" type="submit">{{t "rule.end_submit"}}</button>
+              </form>
+            </details>{{end}}
+            {{else}}<span class="tag">{{t "source.building"}}</span>{{end}}{{end}}
+            {{if not $room.Archived}}<details class="inline-card"{{if eq $v.RuleFee .FeeID}} open{{end}}>
+              <summary>{{t "rule.add_own"}}</summary>
+              <form class="stack-form" method="post" action="/rooms/{{$room.ID}}/fees/{{.FeeID}}/rules" novalidate>
+                {{if eq $v.RuleFee .FeeID}}{{template "form-alert" $v.RuleForm}}{{template "rule-fields" (ruleForm $v.RuleForm .Methods (print "o-" .FeeID))}}{{else}}{{template "rule-fields" (ruleForm (form0) .Methods (print "o-" .FeeID))}}{{end}}
+                <button class="btn btn-secondary" type="submit">{{t "rule.add_own_submit"}}</button>
+              </form>
+            </details>{{end}}
+          </li>{{end}}
+        </ul>{{else}}<p class="muted">{{t "room.no_fees"}}</p>{{end}}
+      </section>
+
       {{if not .Room.Archived}}<div class="link-row">
         <form method="post" action="/rooms/{{.Room.ID}}/archive"><button class="btn btn-secondary" type="submit">{{t "room.archive"}}</button></form>
         <form method="post" action="/rooms/{{.Room.ID}}/delete"><button class="btn btn-secondary" type="submit">{{t "room.delete"}}</button></form>

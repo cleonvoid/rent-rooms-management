@@ -7,11 +7,15 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 )
 
 // maxSettingsBody bounds a settings form; a larger body reads as empty and is refused like a blank form.
@@ -22,16 +26,16 @@ var errNotFound = errors.New("not found")
 
 // refusal is a change the landlord can fix: the page is shown again with Status, her input and the message Key beside Field.
 type refusal struct {
-	Status     int
-	Field, Key string
+	Status          int
+	Field, Key, Arg string // Arg fills the message's %s, such as a month
 }
 
 func (e *refusal) Error() string { return e.Key }
 
 // form is what she typed, shown again after a refusal.
 type form struct {
-	Values     url.Values
-	Field, Key string // the marked input and its message key
+	Values          url.Values
+	Field, Key, Arg string // the marked input, its message key and the key's argument
 }
 
 func (f form) V(name string) string { return f.Values.Get(name) }
@@ -76,7 +80,7 @@ func (a *app) save(w http.ResponseWriter, r *http.Request, s session, fn func(pg
 	case err == nil:
 		http.Redirect(w, r, to, http.StatusSeeOther)
 	case errors.As(err, &ref):
-		show(w, r, s, form{Values: r.PostForm, Field: ref.Field, Key: ref.Key}, ref.Status)
+		show(w, r, s, form{Values: r.PostForm, Field: ref.Field, Key: ref.Key, Arg: ref.Arg}, ref.Status)
 	case errors.Is(err, errNotFound):
 		http.NotFound(w, r)
 	default:
@@ -169,14 +173,24 @@ type buildingView struct {
 	EditForm form // edit the building
 	Alert    string
 	EditOpen bool
+	Month    time.Time // the month the fees' prices are for
+	Fees     []feeRow
+	FeeForm  form // add a fee
+	FeeOpen  bool
+	Kinds    []string
+	Methods  []string
 }
 
 type roomView struct {
-	Back     string
-	Room     roomRow
-	Building buildingRow
-	Form     form
-	Alert    string
+	Back              string
+	Room              roomRow
+	Building          buildingRow
+	Form              form
+	Alert             string
+	Month, Prev, Next time.Time
+	Fees              []appliedRow
+	RuleForm          form // a refused room rule, for fee RuleFee
+	RuleFee           string
 }
 
 // buildings is GET /buildings: exactly one building opens it, unless ?all=1 (Q-23).
@@ -206,7 +220,7 @@ func (a *app) showBuildings(w http.ResponseWriter, r *http.Request, s session, f
 func buildingFields(r *http.Request) (name string, address *string, err error) {
 	name = strings.TrimSpace(r.PostFormValue("name"))
 	if name == "" {
-		return "", nil, &refusal{http.StatusUnprocessableEntity, "name", "building.error_name"}
+		return "", nil, &refusal{Status: http.StatusUnprocessableEntity, Field: "name", Key: "building.error_name"}
 	}
 	if v := strings.TrimSpace(r.PostFormValue("address")); v != "" {
 		address = &v
@@ -216,7 +230,7 @@ func buildingFields(r *http.Request) (name string, address *string, err error) {
 
 func nameTaken(err error, key string) error {
 	if pgCode(err) == "23505" {
-		return &refusal{http.StatusUnprocessableEntity, "name", key}
+		return &refusal{Status: http.StatusUnprocessableEntity, Field: "name", Key: key}
 	}
 	return err
 }
@@ -255,7 +269,13 @@ func (a *app) showBuilding(w http.ResponseWriter, r *http.Request, s session, f 
 		if v.Rooms, err = pgx.CollectRows(rows, pgx.RowToStructByPos[roomRow]); err != nil {
 			return nil, err
 		}
+		v.Month, v.Kinds, v.Methods = a.monthNow(), []string{"electricity", "water", "other"}, allMethods
+		if v.Fees, err = loadFees(r, tx, id, v.Month); err != nil {
+			return nil, err
+		}
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/fees"):
+			v.FeeForm, v.FeeOpen = f, true
 		case strings.HasSuffix(r.URL.Path, "/rooms"):
 			v.RoomForm = f
 		case strings.HasSuffix(r.URL.Path, "/delete"):
@@ -314,12 +334,12 @@ func (a *app) deleteBuilding(w http.ResponseWriter, r *http.Request, s session) 
 func roomFields(r *http.Request) (name string, rent *int64, repair bool, err error) {
 	name = strings.TrimSpace(r.PostFormValue("name"))
 	if name == "" {
-		return "", nil, false, &refusal{http.StatusUnprocessableEntity, "name", "room.error_name"}
+		return "", nil, false, &refusal{Status: http.StatusUnprocessableEntity, Field: "name", Key: "room.error_name"}
 	}
 	if v := strings.TrimSpace(r.PostFormValue("list_rent")); v != "" {
 		n, ok := parseMoney(v)
 		if !ok {
-			return "", nil, false, &refusal{http.StatusUnprocessableEntity, "list_rent", "form.error_money"}
+			return "", nil, false, &refusal{Status: http.StatusUnprocessableEntity, Field: "list_rent", Key: "form.error_money"}
 		}
 		rent = &n
 	}
@@ -380,11 +400,31 @@ func (a *app) showRoom(w http.ResponseWriter, r *http.Request, s session, f form
 			Scan(&v.Building.ID, &v.Building.Name, &v.Building.Address); err != nil {
 			return nil, err
 		}
-		v.Form = f
-		if f.Field == "" {
-			v.Alert = f.Key
+		v.Month = a.monthNow()
+		if m := r.URL.Query().Get("month"); m != "" {
+			var ok bool
+			if v.Month, ok = parseMonth(m); !ok {
+				return nil, errNotFound
+			}
 		}
-		if v.Form.Values == nil || f.Field == "" {
+		v.Back = "/rooms/" + id + "?month=" + v.Month.Format("2006-01")
+		v.Prev, v.Next = v.Month.AddDate(0, -1, 0), v.Month.AddDate(0, 1, 0)
+		applied, err := billing.LoadRules(r.Context(), tx, id, v.Month)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range applied {
+			v.Fees = append(v.Fees, appliedRow{x, methodsFor[x.Kind]})
+		}
+		switch {
+		case f.Field == "":
+			v.Alert = f.Key
+		case r.PathValue("fee") != "":
+			v.RuleForm, v.RuleFee = f, r.PathValue("fee")
+		default:
+			v.Form = f
+		}
+		if v.Form.Values == nil {
 			rent := ""
 			if v.Room.ListRent != nil {
 				rent = groupDigits(*v.Room.ListRent)
@@ -442,4 +482,344 @@ func (a *app) deleteRoom(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		return "/buildings/" + v.BuildingID, err
 	}, a.showRoom)
+}
+
+// ---- fees and rules (C-03-006) ----
+
+// methodsFor is SPEC-03 DEC-2, in the order the forms list them. The database enforces the same list.
+var methodsFor = map[string][]string{
+	"electricity": {"metered_flat", "metered_tiered"},
+	"water":       {"metered_flat", "per_person", "per_room"},
+	"other":       {"per_room", "per_person", "per_vehicle"},
+}
+
+var allMethods = []string{"metered_flat", "metered_tiered", "per_room", "per_person", "per_vehicle"}
+
+// monthNow is the first day of this month in Asia/Ho_Chi_Minh.
+func (a *app) monthNow() time.Time {
+	t := a.Now().In(billing.VN)
+	return billing.Date(t.Year(), t.Month(), 1)
+}
+
+// parseMonth reads a month as the month picker sends it (YYYY-MM) or as typed where there is none (MM/YYYY).
+func parseMonth(s string) (time.Time, bool) {
+	s = strings.TrimSpace(s)
+	for _, layout := range []string{"2006-01", "01/2006"} {
+		if t, err := time.Parse(layout, s); err == nil && t.Year() >= 2000 && t.Year() < 2100 {
+			return billing.Date(t.Year(), t.Month(), 1), true
+		}
+	}
+	return time.Time{}, false
+}
+
+// monthText writes a month as 01/2027 in both languages (ux.md §1).
+func monthText(t time.Time) string { return t.Format("01/2006") }
+
+// ruleFields reads method, price and month from a rule form. The kind decides nothing here: the database refuses a method
+// the fee's kind doesn't allow, and AddRule reports it.
+func ruleFields(r *http.Request) (billing.NewRule, error) {
+	var n billing.NewRule
+	n.Method = r.PostFormValue("method")
+	if !slices.Contains(allMethods, n.Method) {
+		return n, &refusal{Status: http.StatusUnprocessableEntity, Field: "method", Key: "rule.error_method"}
+	}
+	price := strings.TrimSpace(r.PostFormValue("price"))
+	switch {
+	case n.Method == "metered_tiered" && price != "":
+		return n, &refusal{Status: http.StatusUnprocessableEntity, Field: "price", Key: "rule.error_no_price"}
+	case n.Method != "metered_tiered":
+		v, ok := parseMoney(price)
+		if !ok {
+			return n, &refusal{Status: http.StatusUnprocessableEntity, Field: "price", Key: "form.error_money"}
+		}
+		n.Price = &v
+	}
+	var ok bool
+	if n.From, ok = parseMonth(r.PostFormValue("from")); !ok {
+		return n, &refusal{Status: http.StatusUnprocessableEntity, Field: "from", Key: "rule.error_month"}
+	}
+	return n, nil
+}
+
+// ruleError turns a billing refusal into what she sees; field is the form's month field.
+func ruleError(err error, field string) error {
+	var be *billing.Error
+	if !errors.As(err, &be) {
+		return err
+	}
+	ref := &refusal{Status: http.StatusUnprocessableEntity, Field: field}
+	switch be.Reason {
+	case billing.NotFound:
+		return errNotFound
+	case billing.LaterRuleExists:
+		ref.Key, ref.Arg = "rule.error_later", monthText(be.Day)
+	case billing.RuleOverlap:
+		ref.Key, ref.Arg = "rule.error_overlap", monthText(be.Day)
+	case billing.MethodNotAllowed:
+		ref.Field, ref.Key = "method", "rule.error_method_kind"
+	case billing.RuleEnded:
+		ref.Key = "rule.error_ended"
+	case billing.EmptyPeriod:
+		ref.Key = "rule.error_end_before"
+	default:
+		ref.Key = "rule.error_month"
+	}
+	return ref
+}
+
+type feeRow struct {
+	ID, Name, Kind string
+	Method         string // this month's building rule; "" when none
+	Price          *int64
+}
+
+type ruleRow struct {
+	ID, RoomID, RoomName string
+	RoomArchived         bool
+	Method               string
+	Price                *int64
+	From, To             time.Time
+}
+
+type feeView struct {
+	Back          string
+	Fee           feeRow
+	Building      buildingRow
+	Methods       []string
+	BuildingRules []ruleRow // the building's rules, newest first
+	RoomRules     []ruleRow // rooms' own rules, by room, newest first
+	Form          form      // new price
+	EndForm       form      // the end form of rule EndRule, after a refusal
+	EndRule       string
+	Alert         string
+}
+
+type appliedRow struct {
+	billing.Applied
+	Methods []string
+}
+
+// loadFees lists a building's fees with the building's rule in month.
+func loadFees(r *http.Request, tx pgx.Tx, buildingID string, month time.Time) ([]feeRow, error) {
+	rows, _ := tx.Query(r.Context(), `
+		SELECT f.id::text, f.name, f.kind, coalesce(c.method, ''), c.price
+		FROM fees f LEFT JOIN charge_rules c ON c.fee_id = f.id AND c.room_id IS NULL AND daterange(c.valid_from, c.valid_to) @> $2::date
+		WHERE f.building_id = $1
+		ORDER BY array_position(ARRAY['electricity', 'water', 'other'], f.kind), f.name`, buildingID, month.Format(time.DateOnly))
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[feeRow])
+}
+
+// addFee is POST /buildings/{id}/fees: the fee and its first rule, together or not at all.
+func (a *app) addFee(w http.ResponseWriter, r *http.Request, s session) {
+	id := r.PathValue("id")
+	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
+		if err := buildingExists(r, tx, id); err != nil {
+			return "", err
+		}
+		name, kind := strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("kind")
+		switch {
+		case name == "":
+			return "", &refusal{Status: http.StatusUnprocessableEntity, Field: "name", Key: "fee.error_name"}
+		case methodsFor[kind] == nil:
+			return "", &refusal{Status: http.StatusUnprocessableEntity, Field: "kind", Key: "fee.error_kind"}
+		}
+		n, err := ruleFields(r)
+		if err != nil {
+			return "", err
+		}
+		err = tx.QueryRow(r.Context(), `INSERT INTO fees (landlord_id, building_id, name, kind) VALUES ($1, $2, $3, $4) RETURNING id::text`,
+			s.landlordID, id, name, kind).Scan(&n.FeeID)
+		var pe *pgconn.PgError
+		switch {
+		case errors.As(err, &pe) && pe.Code == "23505" && strings.HasPrefix(pe.ConstraintName, "fees_one_"):
+			return "", &refusal{Status: http.StatusUnprocessableEntity, Field: "kind", Key: "fee.error_kind_taken"}
+		case err != nil:
+			return "", nameTaken(err, "fee.error_name_taken")
+		}
+		if _, err := billing.AddRule(r.Context(), tx, n); err != nil {
+			return "", ruleError(err, "from")
+		}
+		return "/fees/" + n.FeeID, nil
+	}, a.showBuilding)
+}
+
+// fee is GET /fees/{id}: the fee's price history.
+func (a *app) fee(w http.ResponseWriter, r *http.Request, s session) {
+	a.showFee(w, r, s, form{}, http.StatusOK)
+}
+
+func (a *app) showFee(w http.ResponseWriter, r *http.Request, s session, f form, status int) {
+	feeID, ruleID := r.PathValue("id"), ""
+	if strings.HasPrefix(r.URL.Path, "/rules/") {
+		ruleID = feeID
+	}
+	a.view(w, r, s, status, "fee.html", func(tx pgx.Tx) (any, error) {
+		if ruleID != "" { // a refused end or delete of a rule shows its fee's page
+			if err := tx.QueryRow(r.Context(), `SELECT fee_id::text FROM charge_rules WHERE id = $1`, ruleID).Scan(&feeID); err != nil {
+				return nil, noRows(err)
+			}
+		}
+		v := feeView{Back: "/fees/" + feeID, Form: f}
+		if err := tx.QueryRow(r.Context(), `SELECT f.id::text, f.name, f.kind, b.id::text, b.name FROM fees f JOIN buildings b ON b.id = f.building_id
+			WHERE f.id = $1`, feeID).Scan(&v.Fee.ID, &v.Fee.Name, &v.Fee.Kind, &v.Building.ID, &v.Building.Name); err != nil {
+			return nil, noRows(err)
+		}
+		v.Methods = methodsFor[v.Fee.Kind]
+		rows, _ := tx.Query(r.Context(), `
+			SELECT c.id::text, coalesce(c.room_id::text, ''), coalesce(m.name, ''), m.archived_at IS NOT NULL, c.method, c.price,
+			       c.valid_from, coalesce(c.valid_to, '0001-01-01')
+			FROM charge_rules c LEFT JOIN rooms m ON m.id = c.room_id
+			WHERE c.fee_id = $1 ORDER BY c.room_id IS NOT NULL, m.name, c.valid_from DESC`, feeID)
+		all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ruleRow])
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range all {
+			x.From = billing.Date(x.From.Year(), x.From.Month(), 1)
+			if x.To.Year() == 1 {
+				x.To = time.Time{}
+			} else {
+				x.To = billing.Date(x.To.Year(), x.To.Month(), 1)
+			}
+			if x.RoomID == "" {
+				v.BuildingRules = append(v.BuildingRules, x)
+			} else {
+				v.RoomRules = append(v.RoomRules, x)
+			}
+		}
+		switch {
+		case f.Key != "" && f.Field == "":
+			v.Alert, v.Form = f.Key, form{}
+		case ruleID != "":
+			v.EndForm, v.EndRule, v.Form = f, ruleID, form{}
+		}
+		return v, nil
+	})
+}
+
+// addBuildingRule is POST /fees/{id}/rules: a new building price from a month.
+func (a *app) addBuildingRule(w http.ResponseWriter, r *http.Request, s session) {
+	id := r.PathValue("id")
+	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
+		var x int
+		if err := tx.QueryRow(r.Context(), `SELECT 1 FROM fees WHERE id = $1`, id).Scan(&x); err != nil {
+			return "", noRows(err)
+		}
+		n, err := ruleFields(r)
+		if err != nil {
+			return "", err
+		}
+		n.FeeID = id
+		if _, err := billing.AddRule(r.Context(), tx, n); err != nil {
+			return "", ruleError(err, "from")
+		}
+		return "/fees/" + id, nil
+	}, a.showFee)
+}
+
+// addRoomRule is POST /rooms/{id}/fees/{fee}/rules: the room's own rule for a fee of its building.
+func (a *app) addRoomRule(w http.ResponseWriter, r *http.Request, s session) {
+	roomID, feeID := r.PathValue("id"), r.PathValue("fee")
+	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
+		room, err := openRoom(r, tx, roomID)
+		if err != nil {
+			return "", err
+		}
+		var x int
+		if err := tx.QueryRow(r.Context(), `SELECT 1 FROM fees WHERE id = $1 AND building_id = $2`, feeID, room.BuildingID).Scan(&x); err != nil {
+			return "", noRows(err) // another landlord's fee, or one of another building
+		}
+		n, err := ruleFields(r)
+		if err != nil {
+			return "", err
+		}
+		n.FeeID, n.RoomID = feeID, roomID
+		if _, err := billing.AddRule(r.Context(), tx, n); err != nil {
+			return "", ruleError(err, "from")
+		}
+		return "/rooms/" + roomID + "?month=" + n.From.Format("2006-01"), nil
+	}, a.showRoom)
+}
+
+// ruleOwner is where a rule's page is: its room's page for a room rule, else its fee's.
+func ruleOwner(r *http.Request, tx pgx.Tx, id string) (string, error) {
+	var fee, room string
+	if err := tx.QueryRow(r.Context(), `SELECT fee_id::text, coalesce(room_id::text, '') FROM charge_rules WHERE id = $1`, id).Scan(&fee, &room); err != nil {
+		return "", noRows(err)
+	}
+	if room != "" {
+		return "/rooms/" + room, nil
+	}
+	return "/fees/" + fee, nil
+}
+
+// endRule is POST /rules/{id}/end.
+func (a *app) endRule(w http.ResponseWriter, r *http.Request, s session) {
+	id := r.PathValue("id")
+	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
+		to, err := ruleOwner(r, tx, id)
+		if err != nil {
+			return "", err
+		}
+		end, ok := parseMonth(r.PostFormValue("to"))
+		if !ok {
+			return "", &refusal{Status: http.StatusUnprocessableEntity, Field: "to", Key: "rule.error_month"}
+		}
+		return to, ruleError(billing.EndRule(r.Context(), tx, id, end), "to")
+	}, a.showFee)
+}
+
+// deleteRule is POST /rules/{id}/delete: a price typed by mistake, while nothing refers to it (FR-11).
+func (a *app) deleteRule(w http.ResponseWriter, r *http.Request, s session) {
+	id := r.PathValue("id")
+	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
+		to, err := ruleOwner(r, tx, id)
+		if err != nil {
+			return "", err
+		}
+		_, err = tx.Exec(r.Context(), `DELETE FROM charge_rules WHERE id = $1`, id)
+		if pgCode(err) == "23503" {
+			return "", &refusal{Status: http.StatusConflict, Key: "rule.error_in_use"}
+		}
+		return to, err
+	}, a.showFee)
+}
+
+// deleteFee is POST /fees/{id}/delete: only with no rules left (FR-11).
+func (a *app) deleteFee(w http.ResponseWriter, r *http.Request, s session) {
+	id := r.PathValue("id")
+	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
+		var building string
+		err := tx.QueryRow(r.Context(), `DELETE FROM fees WHERE id = $1 RETURNING building_id::text`, id).Scan(&building)
+		if pgCode(err) == "23503" {
+			return "", &refusal{Status: http.StatusConflict, Key: "fee.error_in_use"}
+		}
+		return "/buildings/" + building, noRows(err)
+	}, a.showFee)
+}
+
+// ruleFormView is what the shared rule fields need: the form, the methods to offer and a prefix for input ids.
+type ruleFormView struct {
+	Form    form
+	Methods []string
+	ID      string
+}
+
+// unitKey is the message key of a price's unit: per kWh or m³ by meter, else per room, person or vehicle.
+func unitKey(method, kind string) string {
+	if method == "metered_flat" {
+		if kind == "electricity" {
+			return "unit.kwh"
+		}
+		return "unit.m3"
+	}
+	return "unit." + method
+}
+
+// ruleRowView is one stored rule on the fee page, with its end form when that form was refused.
+type ruleRowView struct {
+	Rule    ruleRow
+	Kind    string
+	EndRule string
+	EndForm form
 }

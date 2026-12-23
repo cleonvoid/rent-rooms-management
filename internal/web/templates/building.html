@@ -36,6 +36,40 @@
         </form>
       </section>
 
+      <section class="section" aria-labelledby="fees-h">
+        <h2 id="fees-h" class="section-title">{{t "building.fees"}}</h2>
+        <p class="muted">{{tf "building.fees_month" (month .Month)}}</p>
+        {{if .Fees}}<ul class="admin-list">
+          {{range .Fees}}<li class="admin-row list-link"><a class="row-link" href="/fees/{{.ID}}">
+            <span class="admin-row-name">{{.Name}}</span>
+            {{if .Method}}<span class="row-detail"><span>{{t (print "method." .Method)}}</span>{{if .Price}} {{"·"}} <strong>{{money (deref .Price)}}{{t (unit .Method .Kind)}}</strong>{{end}}</span>
+            {{else}}<span class="row-detail status-off-text">{{t "fee.not_charged_month"}}</span>{{end}}
+          </a></li>{{end}}
+        </ul>{{else}}<p class="muted">{{t "building.no_fees"}}</p>{{end}}
+
+        <details class="inline-card"{{if .FeeOpen}} open{{end}}>
+          <summary class="card-title">{{t "fee.add"}}</summary>
+          <form class="stack-form" method="post" action="/buildings/{{.Building.ID}}/fees" novalidate>
+            {{template "form-alert" .FeeForm}}
+            <div class="field">
+              <label for="f-name">{{t "fee.name"}}</label>
+              <p class="field-hint">{{t "fee.name_hint"}}</p>
+              {{if .FeeForm.Bad "name"}}<p class="field-error" id="f-name-err">{{t .FeeForm.Key}}</p>{{end}}
+              <input id="f-name" name="name" type="text" autocomplete="off" value="{{.FeeForm.V "name"}}"{{if .FeeForm.Bad "name"}} aria-invalid="true" aria-describedby="f-name-err"{{end}}>
+            </div>
+            <fieldset class="field choice-group">
+              <legend>{{t "fee.kind"}}</legend>
+              {{if .FeeForm.Bad "kind"}}<p class="field-error">{{t .FeeForm.Key}}</p>{{end}}
+              {{$f := .FeeForm}}{{range .Kinds}}<label class="check-row"><input type="radio" name="kind" value="{{.}}"{{if eq ($f.V "kind") .}} checked{{end}}> <span>{{t (print "kind." .)}}</span></label>
+              {{end}}
+              <p class="field-hint">{{t "fee.method_hint_electricity"}}</p>
+            </fieldset>
+            {{template "rule-fields" (ruleForm .FeeForm .Methods "f")}}
+            <button class="btn btn-primary" type="submit">{{t "fee.add_submit"}}</button>
+          </form>
+        </details>
+      </section>
+
       <details class="inline-card"{{if .EditOpen}} open{{end}}>
         <summary class="card-title">{{t "building.edit"}}</summary>
         <form class="stack-form" method="post" action="/buildings/{{.Building.ID}}" novalidate>

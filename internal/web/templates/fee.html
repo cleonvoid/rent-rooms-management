@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" .Fee.Name}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" .Back)}}
+  <div class="page-body">
+    <main class="main">
+      <a class="back-link" href="/buildings/{{.Building.ID}}"><span aria-hidden="true">{{"‹"}}</span>{{.Building.Name}}</a>
+      <div class="page-header">
+        <p class="eyebrow">{{t (print "kind." .Fee.Kind)}}</p>
+        <h1 class="page-title">{{.Fee.Name}}</h1>
+      </div>
+      {{template "page-alert" .Alert}}
+
+      <form class="stack-form inline-card" method="post" action="/fees/{{.Fee.ID}}/rules" novalidate>
+        <h2 class="card-title">{{t "rule.new_title"}}</h2>
+        {{template "form-alert" .Form}}
+        {{template "rule-fields" (ruleForm .Form .Methods "n")}}
+        <button class="btn btn-primary" type="submit">{{t "rule.new_submit"}}</button>
+      </form>
+
+      <section class="section" aria-labelledby="hist-h">
+        <h2 id="hist-h" class="section-title">{{t "fee.history"}}</h2>
+        <h3 class="card-title">{{t "fee.history_building"}}</h3>
+        {{$v := .}}{{if .BuildingRules}}<ul class="admin-list">
+          {{range .BuildingRules}}{{template "rule-row" (ruleRowOf . $v)}}{{end}}
+        </ul>{{else}}<p class="muted">{{t "fee.no_rules"}}</p>{{end}}
+        {{if .RoomRules}}<h3 class="card-title">{{t "fee.history_rooms"}}</h3>
+        <ul class="admin-list">
+          {{range .RoomRules}}{{template "rule-row" (ruleRowOf . $v)}}{{end}}
+        </ul>{{end}}
+      </section>
+
+      <div class="link-row">
+        <form method="post" action="/fees/{{.Fee.ID}}/delete">
+          <p class="field-hint">{{t "fee.delete_hint"}}</p>
+          <button class="btn btn-secondary" type="submit">{{t "fee.delete"}}</button>
+        </form>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>
+
+{{/* . is a ruleRowView: one stored rule on the fee page. */}}
+{{define "rule-row"}}{{$r := .Rule}}<li class="admin-row" data-rule="{{$r.ID}}">
+  <span class="admin-row-name">{{if $r.RoomID}}{{$r.RoomName}} {{"·"}} {{end}}{{if $r.Price}}{{money (deref $r.Price)}}{{t (unit $r.Method .Kind)}}{{else}}{{t (print "method." $r.Method)}}{{end}}</span>
+  <span class="row-detail"><span>{{t (print "method." $r.Method)}}</span> {{"·"}} {{month $r.From}} {{"–"}} {{if $r.To.IsZero}}<span>{{t "rule.no_end"}}</span>{{else}}{{month (lastMonth $r.To)}}{{end}}{{if $r.RoomArchived}} {{"·"}} <span class="muted">{{t "room.archived"}}</span>{{end}}</span>
+  <div class="row-actions">
+    {{if or $r.To.IsZero (eq .EndRule $r.ID)}}<details{{if eq .EndRule $r.ID}} open{{end}}>
+      <summary class="btn btn-secondary">{{t "rule.end"}}</summary>
+      <form class="stack-form" method="post" action="/rules/{{$r.ID}}/end" novalidate>
+        {{if eq .EndRule $r.ID}}{{template "end-fields" (ruleForm .EndForm nil $r.ID)}}{{else}}{{template "end-fields" (ruleForm (form0) nil $r.ID)}}{{end}}
+        <button class="btn btn-secondary" type="submit">{{t "rule.end_submit"}}</button>
+      </form>
+    </details>{{end}}
+    <form method="post" action="/rules/{{$r.ID}}/delete"><button class="btn btn-secondary" type="submit">{{t "rule.delete"}}</button></form>
+  </div>
+</li>{{end}}
