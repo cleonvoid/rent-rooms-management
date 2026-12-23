@@ -1,6 +1,6 @@
 # PLAN-04: Tenants, contracts and deposits
 
-Status: Building (C-04-005) — cards 001 to 004 done; next: deposits, settlements, cancel and delete, then stop for review
+Status: Building (C-04-006) — cards 001 to 005 done; next: contract creation, changes and tenants, then stop for review
 Approved by the owner on 2026-12-24.
 Spec: docs/spec/SPEC-04.md (approved 2026-12-24, revision 3)
 Branch: `feat/04-tenants-contracts-deposits`

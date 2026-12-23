@@ -650,6 +650,9 @@ func TestPaperSettlement(t *testing.T) {
 	c := contractRow(t, tx, l, b, r1, "2025-06-10", "", true)
 	e := must[string](t, "received")(rental.AddDeposit(ctx, tx, rental.NewDeposit{RequestID: newUUID(t, tx), ContractID: c,
 		Type: "received", Amount: 800_000, On: day(2027, 1, 5)}))
+	cc0 := contractRow(t, tx, l, b, r2, "2025-06-10", "", true) // another contract, settled, for the 404 case
+	cs := must[string](t, "settle the other contract")(rental.Settle(ctx, tx, rental.Settlement{RequestID: newUUID(t, tx), ContractID: cc0,
+		MoveOut: day(2026, 1, 1)}))
 	st := must[rental.DepositState](t, "state")(rental.LoadDeposit(ctx, tx, c))
 	if st.Held != 800_000 || !st.Notebook || st.LastEntryID != e {
 		t.Fatalf("before settling: %+v", st)
@@ -693,6 +696,8 @@ func TestPaperSettlement(t *testing.T) {
 	wantRental(t, "undo of an undone settlement", rental.UndoSettlement(ctx, tx, newUUID(t, tx), c, s1), rental.NotCurrent)
 	s2 := must[string](t, "settle again")(settle(newUUID(t, tx), day(2027, 2, 20), 800_000, e))
 	wantRental(t, "undo naming the old settlement", rental.UndoSettlement(ctx, tx, newUUID(t, tx), c, s1), rental.NotCurrent)
+	wantRental(t, "undo naming no settlement", rental.UndoSettlement(ctx, tx, newUUID(t, tx), c, newUUID(t, tx)), rental.NotFound)
+	wantRental(t, "undo naming another contract's settlement", rental.UndoSettlement(ctx, tx, newUUID(t, tx), c, cs), rental.NotFound)
 	contractRow(t, tx, l, b, r1, "2027-03-01", "", false) // a later contract scheduled in the room
 	wantRental(t, "undo with a later contract", rental.UndoSettlement(ctx, tx, newUUID(t, tx), c, s2), rental.LaterContract)
 	if n := count(t, tx, `SELECT count(*) FROM paper_settlements WHERE contract_id = $1`, c); n != 3 { // s1, its undo, s2
