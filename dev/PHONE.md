@@ -4,6 +4,9 @@ The session cookie is `Secure`, so a phone needs real HTTPS: `http://192.168.x.x
 of the app with its own local certificate authority (`tls internal`). Each device trusts that authority once, so no warning is clicked
 through. Development only; deployment is roadmap row 8.
 
+On the Mac itself, `http://localhost:8080` works in Chrome, Edge and Firefox. Safari drops the `Secure` cookie on plain `localhost`,
+so sign-in returns to Login there; use another browser, or this HTTPS setup.
+
 **Supported on macOS with Docker Desktop only** (tested there). On native Linux Docker, `host.docker.internal` is the bridge address,
 not the computer's loopback, so Caddy can't reach the app on `127.0.0.1:8080`, and the app would see Caddy at a 172.x address
 instead of `127.0.0.1`. Linux needs its own setup, not written yet.

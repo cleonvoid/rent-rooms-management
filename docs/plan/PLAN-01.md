@@ -1,6 +1,6 @@
 # PLAN-01: Foundation and login
 
-Status: Proof — next: review round check, full checks once, attack list, every AC with evidence (§6)
+Status: Done 2026-12-23 — iPad and phone checks open (§6 Human checks)
 Revision 1 approved by the owner on 2026-12-22. Revision 2 approved by the owner on 2026-12-23. Revision 2 follows SPEC-01 revision 2 (approved 2026-12-23): web Admin (FR-9 to FR-13,
 AC-12 to AC-18, DEC-9 to DEC-13), iPad support and the empty-field check. It adds cards C-01-009 to C-01-012 and changes C-01-003 to
 C-01-008. C-01-001 is done and is not reopened. Its tests change only in C-01-009, which names each change.
@@ -159,12 +159,69 @@ Rough time for the whole build: 11–14 hours of agent time (revision 1 estimate
 
 ## 6. PROOF log (step 5)
 
-- Checks: [command] → [real output]
+Run on 2026-12-23, branch `feat/01-foundation-login` at `c1dd99c`, macOS, Go 1.27.5, `postgres:19.0-alpine3.25`.
+
+- Review round: pages unchanged since the C-01-007 and C-01-012 rounds, so none was due.
+- Checks:
+  - `go vet ./...` → ok · `gofmt -l .` → empty
+  - `go test -shuffle=on -count=3 ./...` → acceptance ok 50.0s, internal/auth ok, internal/web ok
+  - `go test -race -shuffle=on -count=1 ./...` → acceptance ok 117.0s, internal/auth ok, internal/web ok
+- Real command (`cmd/admin` with `admin.env`, dev database): `migrate` → `migrated`; `reset-password` on the Admin's number → password;
+  `create-landlord` ×2 (invented people) → passwords; same phone again → `refused: phone_exists`; second `create-admin` with a new
+  number → `refused: admin_exists`, still one Admin, no row for that number.
+- Real app (`cmd/server` with `server.env`, plain HTTP calls with Origin set):
+  - Landlord A: sign-in 303 `/`; Home 200 with her name and `Chủ trọ`, not B's name. Sign-out 303 `/login`, then `/` → 303 `/login`.
+  - Admin: sign-in 303 `/` → 303 `/admin`; list 200 with the `Admin` badge and both names, neither full phone in the page.
+    Disable A: wrong password 401 and A unchanged; right password 200 and A disabled; same request_id again 409; A's old cookie →
+    `/login`; A's sign-in while disabled 401. Enable 200: old cookie still `/login`; sign-in works. Reset B 200 with `no-store`: B's
+    old cookie → `/login`, old password 401, new password 303 and Home 200. Next action without the password → 401.
+- Attack:
+  - Signed out: `GET /`, `GET /admin`, `POST /admin/landlords` → 303 `/login`.
+  - Landlord A's cookie on every `/admin` route (GET: list, new, the 3 confirmations on B; POST: create, the 3 actions on B) → 404 each;
+    nothing changed; each left `refused / no_session` with no actor.
+  - Admin cookie on `/` → 303 `/admin`. Random landlord id → 404. The Admin's own user id as the target → 404. Enable on an
+    enabled landlord → 404.
+  - Replayed confirmation → 409. Admin session moved past 12 hours in the database, then a confirmation page → 303 `/login`.
+  - Cross-site POST to `/login`, `/logout`, `/lang` → 403 (A stayed signed in). `/lang` with `back=https://evil.example` → 303 `/`.
+  - Server log after all of it: no phone number, no password.
+- Every AC:
+  - AC-1 **open**: device check (iPad portrait/landscape, enlarged text, keyboard, 360 px phone) is a human check. Sign-in and Home
+    pass in tests (TestSignInShowsOwnHome) and the real calls above.
+  - AC-2 pass: TestSessionSurvivesRestart, TestSessionExpiresAfter30Days, TestSignOutEndsSession; real sign-out above. Back after
+    sign-out on a real browser: human check.
+  - AC-3 pass: TestEveryFailureLooksTheSame, TestDisabledUserSessionEnds, TestEmptyFieldsRecordNothing.
+  - AC-4 pass: TestPhoneLimit, TestAddressLimit, TestConcurrentAttempts, TestSameIPDifferentPorts, TestForgedForwardedFor,
+    TestWaitGrowsAndSessionSurvives, TestResetClearsWait, TestUnknownNumberWaitsTheSame.
+  - AC-5 pass: TestResetEndsSessions, TestResetRacesSignIn, TestCreateDuplicatePhone, TestResetKeepsDisabled; real CLI duplicate above.
+  - AC-6 pass: TestHomeShowsOnlyOwnLandlord, TestNoContextNoRows, TestPooledConnectionAfterCommitAndRollback,
+    TestEveryLandlordTableHasForcedPolicy, TestLoginTableGrants, TestCannotChangeOtherUsersLanguage; real Home shows no B name.
+  - AC-7 pass: TestCrossSitePostsRejected, TestLangOpenRedirect; real calls above.
+  - AC-8 pass: TestNoPersonalDataInLogsOrAttempts, TestNoPersonalDataAfterAdminActions; real server log clean.
+  - AC-9 pass: TestEveryKeyInBothLanguages, TestPagesHaveNoHardCodedText, TestAdminPagesHaveNoHardCodedText. On devices: human check.
+  - AC-10 pass: TestDatabaseDownShowsErrorPage, TestDatabaseDownSwitchAfterFailedPost.
+  - AC-11 pass: fresh clone and fresh volume in C-01-008 (all commands, sign-in through Caddy, vet, gofmt, tests green); after the
+    review's env split, migrate and server start re-run from a fresh clone; no Go code changed since.
+  - AC-12 pass except devices: TestAdminSignInShowsList, TestCreateAdminOnlyOnce; real list (badge, names, no full phone) and real
+    second `create-admin`. iPad and phone in both languages: human check.
+  - AC-13 pass: TestLandlordGets404OnEveryAdminRoute, TestAdminSentFromHomeToAdmin, TestAdminSeesNoLandlordRows,
+    TestWebFunctionsRefuseBadTokens, TestAppCannotReachAuditOrInnerFunctions; real attack calls above.
+  - AC-14 pass: TestCreateNeedsAdminPassword, TestCreateShowsPasswordOnce, TestCreateRepeatGives409, TestCreateExistingPhone.
+  - AC-15 pass: TestWrongPasswordChangesNothing, TestAdminResetKeepsStatus, TestDisableEndsSessions, TestDisableRacesSignIn,
+    TestSignInStartedBeforeDisableThenEnable, TestEnableDoesNotRestoreOldCookie, TestEachActionNeedsItsOwnPassword,
+    TestNoRouteTargetsAdmin; real disable/enable/reset above.
+  - AC-16 pass: TestAdminIdleTimeout, TestAdminOverallLimit, TestLandlordSurvivesAdminIdle, TestStaticAndLangDontExtend; real
+    expired Admin session above.
+  - AC-17 pass: TestFailedConfirmationsWaitOnAdminNumber.
+  - AC-18 pass: TestEveryActionAuditedOnce, TestAuditFailureRollsBack, TestCommandAuditFailureRollsBack, TestCommandActionsAudited,
+    TestAnonymousAdminRequestAudited, TestAccountsRoleGrants; real audit rows: `ok`, `failed / bad_password`, `refused / repeat`,
+    `refused / no_session` with no actor.
+- Not done by the agent: the app in a real browser. The flows above were plain HTTP calls; the pages' look was reviewed in C-01-007
+  and C-01-012.
+- Result: all checks green; every AC passes in tests and in a desktop browser. The device parts of AC-1, AC-2, AC-9 and AC-12 stay open
+  until the owner tests on the iPad and phone.
 - Human checks: sign in on her iPad and phone in Vietnamese, switch to English, close and reopen the browser, sign out, press Back → must see
   Login. On iPad rotate, enlarge text, open the keyboard and check that the fields and action stay reachable. As Admin on iPad and phone:
   see the list, create a landlord, read the password aloud from the result page, disable and re-enable her, reset her password. The landlord
-  signs in with each new password. · Result: [blank until the human reports it]
-- Attack: [what was tried → result]. At least: a landlord cookie on every `/admin` route, an Admin cookie on `/`, a changed landlord id
-  in an Admin URL, a replayed confirmation, an expired Admin cookie on a confirmation page.
-- Every AC: [pass / fail / open] · evidence:
-- Result:
+  signs in with each new password. · Result: 2026-12-23, owner in Chrome on the Mac (`http://localhost:8080`): landlord sign-in and Home,
+  Admin sign-in and list, the Admin actions and the landlord's new passwords all work. Safari drops the `Secure` cookie on plain
+  `localhost` (documented in `AGENTS.md` and `dev/PHONE.md`). iPad and phone: **open**, to be done later through `dev/PHONE.md`.

@@ -1,6 +1,6 @@
 # SPEC-01: Foundation and login
 
-Status: Approved
+Status: Done 2026-12-23
 Revision 2 approved by the owner on 2026-12-23, including DEC-9 to DEC-13. With PLAN-01 revision 2 the owner also approved: AC-16 moves
 time in the database, a POST whose action doesn't fit the status gets 404 (§3 Routes), and the command's reset targets a user (§3 Owner command).
 On 2026-12-23 (C-01-012 review) the owner approved the request_id precedence in §3 Routes: 409 for a used request_id comes after

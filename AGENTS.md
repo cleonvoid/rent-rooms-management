@@ -50,7 +50,7 @@ docker compose up -d --wait db                                # PostgreSQL; a ne
 (set -a; . ./admin.env; go run ./cmd/admin create-admin)      # asks for the phone number, prints the password once
 (set -a; . ./admin.env; go run ./cmd/admin create-landlord)   # a test landlord: use an invented name and number
 (set -a; . ./admin.env; go run ./cmd/admin reset-password)    # new password for a number; also clears its sign-in wait
-(set -a; . ./server.env; go run ./cmd/server)                 # http://localhost:8080 (phone or iPad: dev/PHONE.md)
+(set -a; . ./server.env; go run ./cmd/server)                 # http://localhost:8080 in Chrome, Edge or Firefox (Safari and devices: dev/PHONE.md)
 ```
 
 Checks, all must pass before a merge (the database must be up; tests use the development passwords unless `RR_TEST_OWNER_URL`,

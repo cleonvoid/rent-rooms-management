@@ -1,6 +1,6 @@
 # INTENT-01: Foundation and login
 
-Status: Approved
+Status: Done 2026-12-23
 Roadmap: ROADMAP-01 row 1
 Asked by: the owner · Written: 2026-12-22 · First approved: 2026-12-22 · Revision with web Admin approved: 2026-12-23
 
