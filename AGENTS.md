@@ -8,7 +8,7 @@ A mobile-first web app for Vietnamese landlords who rent out rooms (quản lý n
 water readings, bills, and who still owes money. First user: the owner's aunt in Ho Chi Minh City, then other landlords nearby.
 **Design the data for many landlords, each with their own charging policy. Build the screens for her.**
 
-Status: planning. There is no application code yet.
+Status: building row 1 (foundation and login). The current state is the Status line of the latest PLAN.
 
 ## Read first
 
@@ -39,18 +39,22 @@ HTMX 4 is not HTMX 2, so don't write it from memory (docs: https://four.htmx.org
 
 Needs only Go and Docker. Run from the repo root. Never `docker compose down -v`: it deletes the database.
 
+Settings are split so each process holds only its own credentials (SPEC-01 §5): `.env` is read by Compose only and is never
+sourced; `server.env` is the web server's (role `app`); `admin.env` is the owner command's (role `owner`). Each is loaded in a
+subshell, so nothing stays in your shell or reaches the other process. Git ignores all three.
+
 ```sh
-cp .env.example .env                  # once; Compose reads it, Go commands need: set -a; . ./.env; set +a
-docker compose up -d --wait db        # PostgreSQL; a new volume runs db/init/roles.sh (roles and all three databases)
-set -a; . ./.env; set +a
-go run ./cmd/admin migrate            # as owner on rentrooms; tests migrate their own databases
-go run ./cmd/admin create-admin       # asks for the phone number, prints the password once
-go run ./cmd/admin create-landlord    # a test landlord: use an invented name and number
-go run ./cmd/admin reset-password     # new password for a number; also clears its sign-in wait
-go run ./cmd/server                   # http://localhost:8080 (phone or iPad: dev/PHONE.md)
+cp .env.example .env; cp server.env.example server.env; cp admin.env.example admin.env   # once
+docker compose up -d --wait db                                # PostgreSQL; a new volume runs db/init/roles.sh
+(set -a; . ./admin.env; go run ./cmd/admin migrate)           # as owner on rentrooms; tests migrate their own databases
+(set -a; . ./admin.env; go run ./cmd/admin create-admin)      # asks for the phone number, prints the password once
+(set -a; . ./admin.env; go run ./cmd/admin create-landlord)   # a test landlord: use an invented name and number
+(set -a; . ./admin.env; go run ./cmd/admin reset-password)    # new password for a number; also clears its sign-in wait
+(set -a; . ./server.env; go run ./cmd/server)                 # http://localhost:8080 (phone or iPad: dev/PHONE.md)
 ```
 
-Checks, all must pass before a merge (the database must be up):
+Checks, all must pass before a merge (the database must be up; tests use the development passwords unless `RR_TEST_OWNER_URL`,
+`RR_TEST_APP_URL` and `RR_TEST_SUPER_URL` say otherwise, see `internal/testdb`):
 
 ```sh
 go vet ./...
@@ -59,8 +63,13 @@ go test -shuffle=on -count=1 ./...
 go test -race -shuffle=on -count=1 ./...   # optional: needs cgo and a C compiler (macOS has one)
 ```
 
-Roles or passwords changed on an existing volume (`roles.sh` is safe to re-run):
-`docker compose exec db sh /docker-entrypoint-initdb.d/roles.sh`
+Change a password (`owner` or `app`), or add roles after `roles.sh` changed. The volume is kept:
+1. Edit `.env`, and the same password in the URL in `admin.env` or `server.env`.
+2. `docker compose up -d --wait db`: recreates the container with the new environment (`exec` alone keeps the old one).
+3. `docker compose exec db sh /docker-entrypoint-initdb.d/roles.sh`: sets the passwords again; safe to re-run.
+
+The superuser password is set only when the volume is first made, so `roles.sh` doesn't change it:
+`docker compose exec db psql -U postgres -c '\password postgres'`, then put the same value in `RR_POSTGRES_PASSWORD`.
 
 Account audit (SPEC-01 DEC-12), latest 50 entries, read as `owner`:
 

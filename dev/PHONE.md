@@ -4,11 +4,15 @@ The session cookie is `Secure`, so a phone needs real HTTPS: `http://192.168.x.x
 of the app with its own local certificate authority (`tls internal`). Each device trusts that authority once, so no warning is clicked
 through. Development only; deployment is roadmap row 8.
 
+**Supported on macOS with Docker Desktop only** (tested there). On native Linux Docker, `host.docker.internal` is the bridge address,
+not the computer's loopback, so Caddy can't reach the app on `127.0.0.1:8080`, and the app would see Caddy at a 172.x address
+instead of `127.0.0.1`. Linux needs its own setup, not written yet.
+
 ## Every time
 
 1. The computer and the device are on the same Wi-Fi.
-2. Find the computer's Wi-Fi address: `ipconfig getifaddr en0` on macOS, `hostname -I` on Linux. Example below: `192.168.1.5`.
-3. Start the app as in `AGENTS.md` (with `.env` loaded it listens on `127.0.0.1:8080` and trusts Caddy at `127.0.0.1`).
+2. Find the computer's Wi-Fi address: `ipconfig getifaddr en0`. Example below: `192.168.1.5`.
+3. Start the app as in `AGENTS.md` (with `server.env` it listens on `127.0.0.1:8080` and trusts Caddy at `127.0.0.1`).
 4. Start Caddy:
 
    ```sh
@@ -47,5 +51,5 @@ Check: `https://192.168.1.5` opens with a padlock and no warning, and signing in
 
 - Warning page on the device: the authority isn't trusted yet (iPhone: step 3 is easy to miss), or `down -v` made a new one.
 - Page doesn't load: wrong `LAN_IP`, the device is on another network (guest Wi-Fi often isolates devices), or the app isn't running.
-- Sign-ins get throttled early: the app was started without `TRUSTED_PROXY=127.0.0.1`, so every device shares one address limit.
+- Sign-ins get throttled early: the app was started without `server.env`'s `TRUSTED_PROXY=127.0.0.1`, so every device shares one address limit.
 - Remove the authority from a device when testing is over: delete the profile (iPhone) or the user certificate (Android).
