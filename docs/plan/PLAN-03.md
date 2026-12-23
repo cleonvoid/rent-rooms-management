@@ -1,6 +1,6 @@
 # PLAN-03: Buildings, rooms and prices
 
-Status: Building (C-03-001) — next: write the acceptance tests and see them fail
+Status: Building (C-03-002, C-03-003) — next: mock-up and migration 4, both stop for review
 Spec: docs/spec/SPEC-03.md (approved 2026-12-23, revision 2)
 Branch: `feat/03-buildings-rooms-prices`
 
@@ -23,19 +23,19 @@ for one of those reasons and no other. **Each test function belongs to exactly o
 
 | AC | Test (card that turns it green) | Fails now? |
 |---|---|---|
-| AC-1 | `TestBuildingsAndRooms` (004), including adding a second building after the one-building redirect | [C-03-001 fills in] |
-| AC-2 | `TestFeesPerMethod` (006) | |
-| AC-3 | `TestEffectiveRule` (005, Go against the database) · `TestRoomRuleWins` (006, page with `?month=`) | |
-| AC-4 | `TestRuleMonthsAndImmutability` (003) | |
-| AC-5 | `TestRuleOverlap` (003) | |
-| AC-6 | `TestBuildingsRoomsIsolation` (004) · `TestFeesRulesIsolation` (006) · `TestEveryLandlordTableHasForcedPolicy` (existing, must stay green) · `TestNoContextNoRows` (003, extended to the five tables) | |
-| AC-7 | `TestRuleCrossLinks` (003) | |
-| AC-8 | `TestActivityLog` (003: triggers, append-only, Solo still runs) · `TestSettingsGrants` (003) · `TestLoginTableGrants` (003, updated) · `TestBuildingsRoomsLogged` (004) and `TestFeesRulesLogged` (006): after the HTTP steps of AC-1 to AC-3, exactly one entry per change, with the signed-in user, action, before and after | |
-| AC-9 | `TestBuildingsRoomsDeleteAndArchive` (004) · `TestFeesRulesDelete` (006) | |
-| AC-10 | `acceptance/i18n_test.go` (existing, covers new templates and keys) · screenshots at PROOF (human check list) | |
-| AC-11 | `TestBuildingsRoomsNeedLandlord` (004) · `TestFeesRulesNeedLandlord` (006) | |
-| AC-12 | `TestAddRuleCases` (005, Go against the database) · `TestAddRuleRace` (005): two additions from the same month at once → one wins, the other is refused, one log entry pair · `TestAddRuleRollback` (005): the insert fails after the old rule was closed → old rule still open, no log entry · `TestRuleFormErrors` (006): each refusal is a 422 with an actionable message and her input kept | |
-| §4 Failure | `TestSettingsDatabaseDown` (004): with an unreachable pool, as in `TestDatabaseDownShowsErrorPage` (the shared database keeps running), a building page and a POST show the error page with no leak. A failure part-way through a change is `TestAddRuleRollback` | |
+| AC-1 | `TestBuildingsAndRooms` (004), including adding a second building after the one-building redirect | yes: 404 (C-03-001) |
+| AC-2 | `TestFeesPerMethod` (006) | yes: 404 or 42P01 |
+| AC-3 | `TestEffectiveRule` (005, Go against the database) · `TestRoomRuleWins` (006, page with `?month=`) | yes: 404 or 42P01 |
+| AC-4 | `TestRuleMonthsAndImmutability` (003) | yes: 42P01 / 404 |
+| AC-5 | `TestRuleOverlap` (003) | yes: 42P01 / 404 |
+| AC-6 | `TestBuildingsRoomsIsolation` (004) · `TestFeesRulesIsolation` (006) · `TestEveryLandlordTableHasForcedPolicy` (existing, must stay green) · `TestNoContextNoRows` (003, extended to the five tables) | yes: 404 or 42P01 |
+| AC-7 | `TestRuleCrossLinks` (003) | yes: 42P01 / 404 |
+| AC-8 | `TestActivityLog` (003: triggers, append-only, Solo still runs) · `TestSettingsGrants` (003) · `TestLoginTableGrants` (003, updated) · `TestBuildingsRoomsLogged` (004) and `TestFeesRulesLogged` (006): after the HTTP steps of AC-1 to AC-3, exactly one entry per change, with the signed-in user, action, before and after | yes: 42P01 / 404 |
+| AC-9 | `TestBuildingsRoomsDeleteAndArchive` (004) · `TestFeesRulesDelete` (006) | yes: 404 or 42P01 |
+| AC-10 | `acceptance/i18n_test.go` (existing, covers new templates and keys) · screenshots at PROOF (human check list) | passes (no new template yet) |
+| AC-11 | `TestBuildingsRoomsNeedLandlord` (004) · `TestFeesRulesNeedLandlord` (006) | yes: 404 or 42P01 |
+| AC-12 | `TestAddRuleCases` (005, Go against the database) · `TestAddRuleRace` (005): two additions from the same month at once → one wins, the other is refused, one log entry pair · `TestAddRuleRollback` (005): the insert fails after the old rule was closed → old rule still open, no log entry · `TestRuleFormErrors` (006): each refusal is a 422 with an actionable message and her input kept | yes: 42P01 / 404 |
+| §4 Failure | `TestSettingsDatabaseDown` (004): with an unreachable pool, as in `TestDatabaseDownShowsErrorPage` (the shared database keeps running), a building page and a POST show the error page with no leak. A failure part-way through a change is `TestAddRuleRollback` | yes: 404 |
 
 ## 2. Files that change
 
