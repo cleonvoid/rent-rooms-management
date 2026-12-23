@@ -98,10 +98,15 @@ func messages(lang string) func(string) string {
 }
 
 // unavailable answers a database failure with the error page, without leaking it; the error is logged without request data.
-// It follows the lang cookie, since the database may be what failed.
+// It follows the lang cookie, since the database may be what failed. Its language switch returns to the page on a GET; after a
+// POST it returns to / instead, because a POST path may have no page (POST /logout).
 func (a *app) unavailable(w http.ResponseWriter, r *http.Request, err error) {
 	a.Logger.Error("request failed", "err", err)
-	a.render(w, http.StatusServiceUnavailable, pageLang(r, session{}), "error.html", r.URL.Path)
+	back := "/"
+	if r.Method == http.MethodGet {
+		back = r.URL.Path
+	}
+	a.render(w, http.StatusServiceUnavailable, pageLang(r, session{}), "error.html", back)
 }
 
 // topbar is what layout.html's top bar shows: the brand's message key and the path the language switch returns to.
