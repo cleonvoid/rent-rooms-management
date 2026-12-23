@@ -111,6 +111,9 @@ func Solo(t testing.TB) *Env {
 // LoginKey is the test servers' LOGIN_KEY.
 var LoginKey = []byte("test-login-key-32-bytes-long!!!!")
 
+// IDKey is the test servers' ID_KEY (SPEC-04 DEC-1). Never used outside tests.
+const IDKey = "74657374206964206b6579206f6e6c79203332206279746573206c6f6e672121"
+
 // Phone returns a random, valid Vietnamese mobile number, so tests never share one.
 func Phone() string { return fmt.Sprintf("09%08d", rand.IntN(100_000_000)) }
 

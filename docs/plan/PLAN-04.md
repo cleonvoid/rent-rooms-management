@@ -1,6 +1,6 @@
 # PLAN-04: Tenants, contracts and deposits
 
-Status: Approved 2026-12-24 (revision 3) — next: C-04-001
+Status: Building (C-04-002) — next: mock-up, migration 5 and the ID cipher, then stop for review
 Approved by the owner on 2026-12-24.
 Spec: docs/spec/SPEC-04.md (approved 2026-12-24, revision 3)
 Branch: `feat/04-tenants-contracts-deposits`
@@ -30,21 +30,21 @@ of those reasons and no other. **Each test function belongs to exactly one card*
 
 | AC | Test (card that turns it green) | Fails now? |
 |---|---|---|
-| AC-1 | `TestSetupLock` (003, database) · `TestSetupContractRace` (006, commit: a setup change and a first contract at once → either the contract uses the setup that stands, or the change is refused) · `TestSetupPage` (007) | to be shown in C-04-001 |
-| AC-2 | `TestNewContract` (007, incl. the 422 cases and the overlap 422 of AC-7) · `TestNewContractRetry` (007: a lost response replayed → the original redirect, one contract, one deposit entry) · `TestContractFormInput` (007: blank or spaces-only name, ID normalization and bad format, phone with spaces and `+84`, money with dots, 0, negative and above 1.000.000.000 đ, typed input kept and the ID field cleared) | |
-| AC-3 | `TestExistingContract` (006: readings asked by the first period's rules, dates, no money rows) | |
-| AC-4 | `TestOpeningDeposit` (005, database: both modes, confirm-0 semantics, wrong-contract refusals) · `TestOpeningDepositPages` (007: blank → 422 with input kept, notebook wording, crafted POSTs → 409) | |
-| AC-5 | `TestDepositEntries` (005: request_id replay and mismatch, reversal rules; real `UPDATE` and `DELETE` attempts on `deposit_entries` and `paper_settlements` as `app` and as `owner` → refused) · `TestReversalRace` and `TestSettleReversalRace` (005, commit) · `TestDepositPages` (007: each 409 and 422 of the deposit routes) · `TestLoginTableGrants` (003, updated: no `UPDATE` or `DELETE` on `deposit_entries`, `paper_settlements`, `readings`) | |
-| AC-6 | `TestStartReadings` (006: per-person water, room's own metered rule, cross-room meter FK, no direct delete) | |
-| AC-7 | `TestContractOverlap` (003, database) · `TestNewContractRace` (006, commit) · `TestArchiveContractRace` (006, commit: archiving and letting one room at once → never an archived room with a live contract) · `TestFutureContract` (007: vacant today, shown as coming, can't archive) | |
-| AC-8 | `TestContractChanges` (006: rent day 1, counts into `billing.Count`, representative handover, dates inside the contract, lease extension into `billing.Room`) · `TestContractChangePages` (007: `POST …/rent`, `/vehicles`, `/evn`, `/occupants`, `/occupants/{oid}/end`, `/representative`: parsing, 422 with input kept, redirect) | |
-| AC-9 | `TestPaperSettlement` (005, database: confirmation fingerprint, undo rules, cancel/settle exclusion) · `TestArchiveUndoRace` (005, commit: undoing a settlement and archiving the room at once → never an archived room with a live contract) · `TestMoveOutPages` (007: confirmation lines, stale 409 re-shown, undo 409s) | |
-| AC-10 | `TestContractCascadeProbe` (003, commit: the cascade works for `app` under RLS; a direct reading delete is refused; kept as a regression test) · `TestContractDeleteCancel` (005: refusals) · `TestRoomLifecycleWithContracts` (007: archive and let refusals, SPEC-03 routes' new 409s) | |
-| AC-11 | `TestIDNumberCipher` (004: round trip, AAD swap fails, wrong key, version byte, normalize, mask) · `TestServerNeedsIDKey` (004) · `TestTenantPage` (008: mask, reveal with `no-store`, wrong key "can't be read", B → 404) · `TestNoPersonalDataLeaks` (008) | |
-| AC-12 | `TestContractTablesLogged` (003: one entry per change, none on refusal or rollback, `tenants` has no log trigger, `testdb.Solo` still runs with `deposit_entries` and `paper_settlements` rows) · `TestContractsLogged` (007: after the HTTP flows, one entry per change with the signed-in user) | |
-| AC-13 | `TestContractsIsolation` (007, incl. nested and mismatched ids) · `TestTenantsIsolation` (008) · `TestNoContextNoRows` and `TestEveryLandlordTableHasForcedPolicy` (existing, extended in 003) | |
-| AC-14 | `TestContractsNeedLandlord` (007) · `TestTenantsNeedLandlord` (008) · `acceptance/i18n_test.go` (existing) · screenshots at PROOF | i18n passes (no new template yet) |
-| §4 Failure | `TestContractsDatabaseDown` (007), as `TestSettingsDatabaseDown` | |
+| AC-1 | `TestSetupLock` (003, database) · `TestSetupContractRace` (006, commit: a setup change and a first contract at once → either the contract uses the setup that stands, or the change is refused) · `TestSetupPage` (007) | yes: 42P01 · page lacks the setup link · not implemented (ID key) |
+| AC-2 | `TestNewContract` (007, incl. the 422 cases and the overlap 422 of AC-7) · `TestNewContractRetry` (007: a lost response replayed → the original redirect, one contract, one deposit entry) · `TestContractFormInput` (007: blank or spaces-only name, ID normalization and bad format, phone with spaces and `+84`, money with dots, 0, negative and above 1.000.000.000 đ, typed input kept and the ID field cleared) | yes: `POST /setup` 404 |
+| AC-3 | `TestExistingContract` (006: readings asked by the first period's rules, dates, no money rows) | yes: not implemented (ID key) |
+| AC-4 | `TestOpeningDeposit` (005, database: both modes, confirm-0 semantics, wrong-contract refusals) · `TestOpeningDepositPages` (007: blank → 422 with input kept, notebook wording, crafted POSTs → 409) | yes: 42P01 · 404 |
+| AC-5 | `TestDepositEntries` (005: request_id replay and mismatch, reversal rules; real `UPDATE` and `DELETE` attempts on `deposit_entries` and `paper_settlements` as `app` and as `owner` → refused) · `TestReversalRace` and `TestSettleReversalRace` (005, commit) · `TestDepositPages` (007: each 409 and 422 of the deposit routes) · `TestLoginTableGrants` (003, updated: no `UPDATE` or `DELETE` on `deposit_entries`, `paper_settlements`, `readings`) | yes: 42P01 · 404 |
+| AC-6 | `TestStartReadings` (006: per-person water, room's own metered rule, cross-room meter FK, no direct delete) | yes: not implemented |
+| AC-7 | `TestContractOverlap` (003, database) · `TestNewContractRace` (006, commit) · `TestArchiveContractRace` (006, commit: archiving and letting one room at once → never an archived room with a live contract) · `TestFutureContract` (007: vacant today, shown as coming, can't archive) | yes: 42P01 · not implemented · 404 |
+| AC-8 | `TestContractChanges` (006: rent day 1, counts into `billing.Count`, representative handover, dates inside the contract, lease extension into `billing.Room`) · `TestContractChangePages` (007: `POST …/rent`, `/vehicles`, `/evn`, `/occupants`, `/occupants/{oid}/end`, `/representative`: parsing, 422 with input kept, redirect) | yes: not implemented · 404 |
+| AC-9 | `TestPaperSettlement` (005, database: confirmation fingerprint, undo rules, cancel/settle exclusion) · `TestArchiveUndoRace` (005, commit: undoing a settlement and archiving the room at once → never an archived room with a live contract) · `TestMoveOutPages` (007: confirmation lines, stale 409 re-shown, undo 409s) | yes: 42P01 · 404 |
+| AC-10 | `TestContractCascadeProbe` (003, commit: the cascade works for `app` under RLS; a direct reading delete is refused; kept as a regression test) · `TestContractDeleteCancel` (005: refusals) · `TestRoomLifecycleWithContracts` (007: archive and let refusals, SPEC-03 routes' new 409s) | yes: 42P01 · 404 |
+| AC-11 | `TestIDNumberCipher` (004: round trip, AAD swap fails, wrong key, version byte, normalize, mask) · `TestServerNeedsIDKey` (004) · `TestTenantPage` (008: mask, reveal with `no-store`, wrong key "can't be read", B → 404) · `TestNoPersonalDataLeaks` (008) | yes: not implemented · the server starts without `ID_KEY` · 404 |
+| AC-12 | `TestContractTablesLogged` (003: one entry per change, none on refusal or rollback, `tenants` has no log trigger, `testdb.Solo` still runs with `deposit_entries` and `paper_settlements` rows) · `TestContractsLogged` (007: after the HTTP flows, one entry per change with the signed-in user) | yes: 42P01 · 404 |
+| AC-13 | `TestContractsIsolation` (007, incl. nested and mismatched ids) · `TestTenantsIsolation` (008) · `TestNoContextNoRows` and `TestEveryLandlordTableHasForcedPolicy` (existing, extended in 003) | yes: 404 |
+| AC-14 | `TestContractsNeedLandlord` (007) · `TestTenantsNeedLandlord` (008) · `acceptance/i18n_test.go` (existing) · screenshots at PROOF | yes: 404 (i18n passes, no new template yet) |
+| §4 Failure | `TestContractsDatabaseDown` (007), as `TestSettingsDatabaseDown` | yes: 404 |
 
 ## 2. Files that change
 

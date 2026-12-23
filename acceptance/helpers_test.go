@@ -3,8 +3,10 @@ package acceptance
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 	"github.com/cleonvoid/rent-rooms-management/internal/testdb"
 	"github.com/cleonvoid/rent-rooms-management/internal/web"
 )
@@ -57,6 +60,7 @@ type opts struct {
 	clock   *clock               // share a clock with another server
 	env     *testdb.Env          // instead of the shared test database (testdb.Solo)
 	tx      func(pgx.Tx, string) // web.Config.LandlordTx
+	idKey   string               // web.Config.IDKey as hex; testdb.IDKey when empty
 }
 
 type server struct {
@@ -76,9 +80,14 @@ func newServer(t *testing.T, o opts) *server {
 	if s.clock == nil {
 		s.clock = &clock{t: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(rand.IntN(24*365*10)) * time.Hour)}
 	}
+	key, err := rental.ParseKey(cmp.Or(o.idKey, testdb.IDKey))
+	if err != nil && !errors.Is(err, rental.ErrNotImplemented) { // the C-04-001 skeleton: rows 1-3 still run without a key
+		t.Fatalf("blocked: ID key: %v", err)
+	}
 	cfg := web.Config{
 		DB:              env.App,
 		LoginKey:        testdb.LoginKey,
+		IDKey:           key,
 		TrustedProxy:    "127.0.0.1",
 		Now:             s.clock.Now,
 		Logger:          slog.New(slog.NewTextHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),

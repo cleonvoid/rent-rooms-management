@@ -14,12 +14,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/auth"
+	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
 
 // Config is everything the web app needs. The landlord always comes from the session, never from here.
 type Config struct {
 	DB           *pgxpool.Pool    // connected as the app role
 	LoginKey     []byte           // HMAC key for login_attempts digests
+	IDKey        rental.Key       // seals tenants' ID numbers (SPEC-04 DEC-1)
 	TrustedProxy string           // IP of the reverse proxy whose X-Forwarded-For is used; empty trusts none
 	Now          func() time.Time // clock; time.Now in production
 	Logger       *slog.Logger
