@@ -1,6 +1,6 @@
 # PLAN-02: Billing calculations
 
-Status: Building (C-02-003) — next: final-price lines, rent and usage, then stop for the owner's OK
+Status: Building (C-02-004) — next: tiered electricity, tariff split and VAT window, then stop for the owner's OK
 Spec: docs/spec/SPEC-02.md (approved 2026-12-23, revision 5)
 Branch: `feat/02-billing-calculations`
 
