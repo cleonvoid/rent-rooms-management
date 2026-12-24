@@ -1,6 +1,6 @@
 # SPEC-05: Monthly readings
 
-Status: Approved (revision 2: two reviews of 2026-12-24)
+Status: Approved (revision 3: PLAN-05 review found the backfill method wrong; §3 Migration under RLS, §3 A save and AC-15 changed)
 Approved by the owner on 2026-12-24: DEC-1 (a), DEC-2 (a), DEC-3 (a), DEC-4 (a); §4 as proposed.
 Intent: docs/intent/INTENT-05.md (approved 2026-12-24; Q-6 decided by the owner, Q-9, Q-13 and Q-34 to Q-39 as the defaults)
 
@@ -10,8 +10,9 @@ Intent: docs/intent/INTENT-05.md (approved 2026-12-24; Q-6 decided by the owner,
   conflicts with the row proposed for insertion"; `DO UPDATE` and `DO SELECT` give "an atomic INSERT or UPDATE/SELECT outcome", and a
   partial unique index can be the conflict target with `WHERE index_predicate`. `RETURNING` can name `OLD` and `NEW`
   ([INSERT, PG 19](https://www.postgresql.org/docs/19/sql-insert.html)).
-- Migrating rows under forced RLS: `owner` is `NOBYPASSRLS` (`db/init/roles.sh`) and row 4 forces RLS on `readings`, so a plain
-  `UPDATE` in a migration sees no row. A table owner is exempt once `FORCE` is lifted
+- Migrating rows under forced RLS: `owner` is `NOBYPASSRLS` (`db/init/roles.sh`) and row 4 forces RLS on `readings` and
+  `activity_log`, so a plain `UPDATE` in a migration sees no row, and the log trigger's insert is refused unless `app.landlord_id`
+  names the row's landlord. A table owner is exempt once `FORCE` is lifted
   ([row security, PG 19](https://www.postgresql.org/docs/19/ddl-rowsecurity.html)); goose runs each migration in one transaction.
 - The device copy: `localStorage` is per origin and "saved across browser sessions", with no expiry; in a private window it is
   cleared when the last private tab closes ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage)). Tabs share
@@ -131,14 +132,18 @@ Intent: docs/intent/INTENT-05.md (approved 2026-12-24; Q-6 decided by the owner,
 | Function `reading_locked(uuid)` | returns false; row 6 replaces it |
 | Grants | `app` gains `UPDATE (value, version, edit_id, read_on, old_final, new_start, accepted_usage)`; still no DELETE (row 4's cascade stays the only delete) |
 
-- **Migration under RLS**: in its transaction, `ALTER TABLE readings NO FORCE ROW LEVEL SECURITY`, backfill `period`, add the
-  constraints, then `FORCE` again. A migration test starts from migration 8 with start readings of two landlords, migrates, and checks
-  every row got its period and RLS is forced again.
+- **Migration under RLS** (revision 3): the backfill is an update, so `log_change()` writes to `activity_log`, whose RLS is forced
+  too. In its transaction the migration lifts `FORCE` on `readings` only to list the landlords that have readings, then for each one
+  sets `app.landlord_id` for the transaction and updates that landlord's rows, so every log entry is written under its own landlord
+  (user empty: a migration). Then it clears the setting and forces RLS again. Down lifts `FORCE` on `readings` first, since without it `owner` sees no rows,
+  and refuses (an exception, which rolls back, so `FORCE` stays) while any monthly row or more than one start row per contract and
+  meter exists, since migration 8 can't hold them; otherwise it forces RLS again at its end.
 - **A save**, one transaction under the landlord: lock the contract row `FOR SHARE` (cancel, settle and delete take it `FOR UPDATE`, so
   they wait for each other) and recheck that the contract is on M's list and not read only; create the room's meter of that kind if
   missing; take the monthly row with `INSERT … ON CONFLICT DO SELECT FOR UPDATE RETURNING` (version 1 on insert); check
   `reading_locked` on the cell's rows; then compare the version; then write the start row (insert or update) and the monthly row.
-  Usage and warnings in the response are calculated, never stored.
+  Usage and warnings in the response are calculated, never stored. Any outcome other than `saved` (`stale`, `read_only`, `locked`,
+  422) rolls the whole transaction back, so a refused save leaves no meter, row or log entry behind.
 - Clearing keeps the row with `value` null and a new version, so a late first save can't bring a cleared number back (DEC-2).
 
 ### Screens
@@ -270,7 +275,8 @@ cross-origin check.
 - [AC-14] Contract page: after a monthly reading is saved, the Contract page lists only the start readings; the contract can't be
   deleted. — FR-14
 - [AC-15] Migration: from migration 8 with start readings of two landlords, migration 9 gives every row its period, keeps their values,
-  and leaves RLS forced on `readings`. — §3 Migration under RLS
+  writes one `activity_log` entry per backfilled row under that row's landlord, and leaves RLS forced on `readings`. Down then up
+  works with only start readings; down is refused, changing nothing, once a monthly reading exists, and also with two start rows for one contract and meter. — §3 Migration under RLS
 - [AC-16] Privacy and log: after AC-1 to AC-12, `activity_log`, the server log and the browser's `localStorage` hold no tenant name,
   phone or ID number; each applied save left one log entry per changed row and each stale, refused or repeated one none. — FR-15, FR-16
 - [AC-17] Isolation: landlord A posts B's contract id, and opens `/readings` → 404 and only A's rows; B's readings and log unchanged;
