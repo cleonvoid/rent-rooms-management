@@ -439,6 +439,24 @@ func TestBillTriggers(t *testing.T) {
 	setRole(t, tx2, "owner")
 	sqlRefused(t, tx2, "23503", `INSERT INTO bill_readings (landlord_id, bill_id, contract_id, reading_id, role) VALUES ($1, $2, $3, $4, 'new')`,
 		l.ID, other, h.c.id, h.bb.elec[1])
+	// A review item names a contract of the invoice's building only, and is never removed, not even with its contract.
+	var review string
+	if err := tx2.QueryRow(t.Context(), `WITH i AS (INSERT INTO evn_invoices (landlord_id, building_id, period, kwh, amount) VALUES ($1, $2, '2027-01-01', 1, 1) RETURNING id)
+		INSERT INTO invoice_reviews (landlord_id, invoice_id, invoice_version, basis, reviewed_by) SELECT $1, id, 1, 'other_checked', $3 FROM i RETURNING id`,
+		l.ID, h.b1, l.UserID).Scan(&review); err != nil {
+		t.Fatalf("blocked setup: %v", err)
+	}
+	sqlRefused(t, tx2, "P0001", `INSERT INTO invoice_review_items (landlord_id, review_id, contract_id, amount, covered) VALUES ($1, $2, $3, 0, false)`,
+		l.ID, review, h.c.id)
+	fixture(t, tx2, `INSERT INTO invoice_review_items (landlord_id, review_id, contract_id, amount, covered) VALUES ($1, $2, $3, 0, false)`,
+		l.ID, review, h.bb.id)
+	sqlRefused(t, tx2, "P0001", `DELETE FROM invoice_review_items WHERE review_id = $1`, review)
+	if got := one1(t, tx2, `SELECT confdeltype::text FROM pg_constraint WHERE conrelid = 'invoice_review_items'::regclass AND confrelid = 'contracts'::regclass`); got != "r" {
+		t.Errorf("review item to contract delete action %q, want r (restrict)", got)
+	}
+	// A reconciliation date outside the month's VAT window.
+	sqlRefused(t, tx2, "23514", `INSERT INTO reconciliation_dates (landlord_id, contract_id, period, agreed_on, entered_by) VALUES ($1, $2, '2027-01-01', '2027-02-08', $3)`,
+		l.ID, h.a.id, l.UserID)
 }
 
 // committedSuper runs fn on the superuser pool acting as app for l, and commits.
@@ -1167,16 +1185,20 @@ func TestReviewStaleAfterVoid(t *testing.T) {
 	tx, l := billsTx(t)
 	fam := lease{room: "F1", start: "2025-01-01", rent: 1_000_000, people: 3, vehicles: 0, category: "family", declared: 3,
 		elec: []int64{0}, water: []int64{0}, representName: "Gia Đình Thử"}
-	h := newBillHouse(t, tx, l, fam)
+	// A second family room keeps the total above the invoice after the void, so the review matters and must go stale.
+	fam2 := lease{room: "F2", start: "2025-01-01", rent: 1_000_000, people: 2, vehicles: 0, category: "family", declared: 2,
+		elec: []int64{0, 50}, water: []int64{0, 0}, representName: "Gia Đình Mẫu"}
+	h := newBillHouse(t, tx, l, fam, fam2)
 	withVAT(t, tx, "2027-01-01", "2027-03-01")
 	f := h.extra["F1"].id
+	f2 := h.extra["F2"].id
 	fb := seedBill(t, tx, l, f, "2027-01-01", rentLine(1_000_000), h.elecLine(200_000))
 	inv := invoice(t, tx, h.b1, jan, 300_000)
 	must[string](t, "review")(bills.Review(t.Context(), tx, bills.ReviewInput{InvoiceID: inv.ID, Version: inv.Version,
-		Covered: map[string]bool{f: false}, Seen: map[string]int64{h.a.id: 240_000, f: 200_000}, Basis: bills.BasisFamilyPointB}))
+		Covered: map[string]bool{f: false, f2: false}, Seen: map[string]int64{h.a.id: 240_000, f: 200_000, f2: 100_000}, Basis: bills.BasisFamilyPointB}))
 	ok(t, "void", bills.Void(t.Context(), tx, fb, bills.VoidWrongReading))
-	if c := capOf(t, preview(t, tx, jan), h.b1); c.Status == "" && c.ReviewID != "" {
-		t.Errorf("cap %+v: the review still applies after a void", c)
+	if c := capOf(t, preview(t, tx, jan), h.b1); c.Status != bills.InvoiceReviewStale {
+		t.Errorf("cap %+v after a void, want %s", c, bills.InvoiceReviewStale)
 	}
 }
 
@@ -1338,7 +1360,7 @@ func TestBillsLog(t *testing.T) {
 	must[string](t, "adjust")(bills.Adjust(t.Context(), tx, bills.AdjustInput{RequestID: newUUID(t, tx), BillID: fb, Reason: bills.AdjustDiscount, Amount: -10_000}))
 	ok(t, "void", bills.Void(t.Context(), tx, fb, bills.VoidWrongReading))
 	for entity, want := range map[string]int{"evn_invoices": 2, "invoice_reviews": 1, "room_check_acks": 1, "rent_overrides": 1,
-		"adjustments": 1, "bills": 2} { // the bill's insert and its void
+		"invoice_review_items": 3, "adjustments": 1, "bills": 2} { // the bill's insert and its void
 		if n := logs(entity); n != want {
 			t.Errorf("%s: %d log entries, want %d", entity, n, want)
 		}

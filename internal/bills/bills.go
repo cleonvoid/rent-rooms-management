@@ -254,6 +254,7 @@ type IssueRequest struct {
 	RequestID string
 	Month     time.Time
 	Bills     []Seen
+	Now       time.Time // the server clock: issued_at, so a test clock and Home agree
 }
 
 // Skip is a bill the request didn't issue, with why.

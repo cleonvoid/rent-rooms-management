@@ -139,9 +139,9 @@ Rates (migration 3): `app` has `SELECT` only. A trigger refuses every update, de
 - Row 5 (SPEC-05): a monthly row is its cell's version holder; a start row of the same month changes only in the same save. A meter
   replacement is the monthly row's `old_final` and `new_start`; a restarted meter is one more start row in that month (DEC-1).
   `readings_rules` refuses inserts and updates on a cancelled, settled or locked contract's readings (`reading_locked(id)`, false
-  until row 6 defines bills) and any change of type, contract, meter, room, month or a start's `read_on`. `app` may update only
+  until row 6 defined bills; now true under a live bill) and any change of type, contract, meter, room, month or a start's `read_on`. `app` may update only
   value, version, edit_id, read_on, old_final, new_start and accepted_usage, and never deletes a reading directly.
-- `evn_invoices` (building_id, period, kwh, amount; one per building and period) moves to row 6, which compares them with bills.
+- `evn_invoices` moved to row 6 (§Bills). Migration 10 adds unique (landlord_id, contract_id, id) for `bill_readings`.
 - Row 4 records the last billed readings for existing rentals and move-in readings for new ones. Row 5 uses these for the first month.
 - Reference both `contracts` and `meters` through unique keys on `(landlord_id, room_id, id)`. Test that a meter in another room
   fails even when the landlord owns both rooms.
@@ -151,20 +151,34 @@ Rates (migration 3): `app` has `SELECT` only. A trigger refuses every update, de
 
 ### Bills (rows 6 and 9)
 
+Row 6 (SPEC-06, migration 10). All L, forced RLS, composite keys; insert-only for `app` unless named.
+
 | Table | Main columns | Keys and constraints |
 |---|---|---|
-| `bills` L | contract_id, type, period, total, snapshot (JSON), issued_at, voided_at, void_reason, replaces_bill_id | **unique (contract_id, period, type) where not voided** |
-| `bill_lines` L | bill_id, position, code, label, quantity, unit_price, before_vat, vat rate, amount | |
-| `adjustments` L | contract_id, bill_id, signed amount, reason, request_id | insert only, reason required, unique (landlord_id, request_id) |
-| `bill_links` L | bill_id, token (32 random bytes), revoked_at | unique token |
+| `evn_invoices` L | building_id, period, kwh, amount (with VAT), version | unique (building, period); `app` updates kwh, amount, version; never deleted |
+| `bills` L | contract_id, period, type (`monthly`), total, snapshot (JSON, ids and numbers only), created_xid, issued_at, issued_by, request_id, replaces_id, voided_at, voided_by, void_reason | **one live bill per (contract, period, type)** (partial unique index); unique (request_id, contract); `replaces_id` unique, same contract, period and type, and voided; `app` updates only the three void columns |
+| `bill_lines` L | bill_id, position, code, fee_id, charge_rule_id, quantity (exact text), unit_price, before_vat, vat_bp, amount, normal_rent | fee and rule `RESTRICT`, so a used rule can't be deleted (SPEC-03 FR-11) |
+| `bill_readings` L | bill_id, contract_id, reading_id, role (start, previous, new) | reading by (landlord, contract, id): a bill can't link another contract's reading; `reading_locked` reads these |
+| `adjustments` L | contract_id, bill_id, amount (≠ 0, ±1,000,000,000), reason (fixed list, no electricity), request_id, adjusted_by | unique (landlord, request_id); a live bill and a contract neither settled nor cancelled; never below 0 |
+| `rent_overrides` L | contract_id, period, amount, reason (fixed list) | one per contract and month; set or removed only while the month has no live bill; `app` may delete |
+| `room_check_acks` L | contract_id, period, flat_amount, comparison_amount, acked_by, acked_at | the latest counts; releases only while both amounts are current |
+| `invoice_reviews` L + `invoice_review_items` L | invoice_id, invoice_version, basis (fixed list), reviewed_by; items: contract_id, amount, covered | current only while the invoice version and the counted (contract, amount) set are exactly these; an item names a contract of the invoice's building only; never changed or deleted, and blocks its contract's delete |
+| `reconciliation_dates` L | contract_id, period, agreed_on, entered_by | agreed_on inside the month's VAT window (last day of M to day 7 of M+1); the latest counts; never releases a bill until Q-18 |
+| `bill_links` L (row 9) | bill_id, token (32 random bytes), revoked_at | unique token |
 
-- A trigger rejects any change to an issued bill or its lines, except setting the void columns once.
-- For mixed cases retain the invoice, covered charges, decision basis, reviewer and time. A review applies only to the
-  charges it identifies. Preserve the applicable comparison and review in the bill snapshot.
-- Serialize the cap check for a shared invoice. Recompute the covered total including already issued live charges and
-  the new charges inside the issuing transaction. Test concurrent batches, retries and a void followed by reissue.
-  Whether to issue without an invoice remains open (Q-17).
-- A settlement is unique per contract, whatever its period.
+- **An issued bill never changes.** Triggers refuse every update but voiding once (not on a settled contract) and every delete.
+  Lines and reading links are accepted only in the transaction that inserted their bill (`created_xid = pg_current_xact_id()`,
+  the top-level id, also inside a savepoint), so neither a later transaction nor a void can add one. At commit a deferred
+  trigger checks the bill has a line and its lines add up to its total.
+- A bill can't be inserted for a cancelled or paper-settled contract. A contract with a live bill can't be cancelled; one with
+  any bill, voided included, can't be deleted (foreign key); a paper settlement is refused when the move-out month or a later
+  one has a live bill. Overrides, acknowledgements and dates go with a deleted, never-billed contract; a review item blocks the delete.
+- `reading_locked(r)` is true while a live bill links `r`. Every change but lines and links is logged by `log_change()`.
+- Lock order for every path (PLAN-06 §4): invoice row → contract rows by id → bill row; a readings save takes the contract
+  `FOR SHARE`. Retain the invoice, covered charges, decision basis, reviewer and time for mixed cases; the snapshot keeps the
+  comparison, acknowledgement, override, invoice version and review used.
+- Row 6 doesn't issue a bill with electricity before the building's invoice is entered (Q-17).
+- A settlement is unique per contract, whatever its period (row 10).
 - The link token is stored readable so she can copy the same link again. Anyone who can read the table can already read the bills.
 
 ### Payments (row 7)

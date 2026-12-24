@@ -55,13 +55,34 @@ func TestNoContextNoRows(t *testing.T) {
 			     m AS (INSERT INTO meters (landlord_id, building_id, room_id, kind) SELECT $1, building_id, id, 'electricity' FROM r RETURNING id)
 			INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, period, value, version, edit_id, read_on)
 			SELECT $1, c.room_id, c.id, m.id, 'monthly', '2027-02-01', 1300, 1, gen_random_uuid(), '2027-03-03' FROM c, m`, l.ID)
+		if err != nil {
+			return err
+		}
+		// SPEC-06 AC-19: a real row in each of the ten bills tables.
+		_, err = tx.Exec(t.Context(), `
+			WITH c AS (SELECT id, building_id FROM contracts LIMIT 1),
+			     rd AS (SELECT id FROM readings LIMIT 1),
+			     i AS (INSERT INTO evn_invoices (landlord_id, building_id, period, kwh, amount) SELECT $1, building_id, '2027-02-01', 10, 100 FROM c RETURNING id),
+			     b AS (INSERT INTO bills (landlord_id, contract_id, period, type, total, snapshot, issued_by, request_id)
+			           SELECT $1, id, '2027-02-01', 'monthly', 0, '{}', $2, gen_random_uuid() FROM c RETURNING id, contract_id),
+			     bl AS (INSERT INTO bill_lines (landlord_id, bill_id, position, code, quantity, unit_price, before_vat, vat_bp, amount)
+			           SELECT $1, id, 1, 'rent', '0', 0, 0, 0, 0 FROM b),
+			     br AS (INSERT INTO bill_readings (landlord_id, bill_id, contract_id, reading_id, role) SELECT $1, b.id, b.contract_id, rd.id, 'new' FROM b, rd),
+			     a AS (INSERT INTO adjustments (landlord_id, contract_id, bill_id, amount, reason, request_id, adjusted_by)
+			           SELECT $1, contract_id, id, 1, 'other_fee', gen_random_uuid(), $2 FROM b),
+			     o AS (INSERT INTO rent_overrides (landlord_id, contract_id, period, amount, reason) SELECT $1, id, '2027-03-01', 1, 'other' FROM c),
+			     k AS (INSERT INTO room_check_acks (landlord_id, contract_id, period, flat_amount, comparison_amount, acked_by) SELECT $1, id, '2027-03-01', 2, 1, $2 FROM c),
+			     v AS (INSERT INTO invoice_reviews (landlord_id, invoice_id, invoice_version, basis, reviewed_by) SELECT $1, id, 1, 'other_checked', $2 FROM i RETURNING id),
+			     vi AS (INSERT INTO invoice_review_items (landlord_id, review_id, contract_id, amount, covered) SELECT $1, v.id, c.id, 0, false FROM v, c)
+			INSERT INTO reconciliation_dates (landlord_id, contract_id, period, agreed_on, entered_by) SELECT $1, id, '2027-02-01', '2027-03-03', $2 FROM c`, l.ID, l.UserID)
 		return err
 	}); err != nil {
 		t.Fatalf("blocked setup: %v", err)
 	}
 	for _, table := range []string{"buildings", "rooms", "fees", "charge_rules", "activity_log", "rental_setup", "tenants",
 		"contracts", "paper_settlements", "contract_rents", "contract_vehicles", "contract_occupants", "contract_evn_facts",
-		"meters", "readings", "deposit_entries"} {
+		"meters", "readings", "deposit_entries", "evn_invoices", "bills", "bill_lines", "bill_readings", "adjustments", "rent_overrides",
+		"room_check_acks", "invoice_reviews", "invoice_review_items", "reconciliation_dates"} {
 		if err := env.App.QueryRow(t.Context(), `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 0 {
 			t.Errorf("app role without a landlord sees %d rows of %s (err %v), want 0", n, table, err)
 		}
@@ -173,7 +194,11 @@ func TestLoginTableGrants(t *testing.T) {
 	}
 	want := []string{
 		"activity_log INSERT,SELECT",
+		"adjustments INSERT,SELECT",
 		"admin_sessions DELETE,INSERT,SELECT",
+		"bill_lines INSERT,SELECT",
+		"bill_readings INSERT,SELECT",
+		"bills INSERT,SELECT",
 		"buildings DELETE,INSERT,SELECT",
 		"charge_rules DELETE,INSERT,SELECT",
 		"contract_evn_facts DELETE,INSERT,SELECT",
@@ -182,7 +207,10 @@ func TestLoginTableGrants(t *testing.T) {
 		"contract_vehicles DELETE,INSERT,SELECT",
 		"contracts DELETE,INSERT,SELECT",
 		"deposit_entries INSERT,SELECT",
+		"evn_invoices INSERT,SELECT",
 		"fees DELETE,INSERT,SELECT",
+		"invoice_review_items INSERT,SELECT",
+		"invoice_reviews INSERT,SELECT",
 		"landlords SELECT",
 		"login_attempts DELETE,INSERT,SELECT",
 		"login_waits DELETE,INSERT,SELECT,UPDATE",
@@ -190,7 +218,10 @@ func TestLoginTableGrants(t *testing.T) {
 		"meters INSERT,SELECT",
 		"paper_settlements INSERT,SELECT",
 		"readings INSERT,SELECT",
+		"reconciliation_dates INSERT,SELECT",
+		"rent_overrides DELETE,INSERT,SELECT",
 		"rental_setup INSERT,SELECT",
+		"room_check_acks INSERT,SELECT",
 		"rooms DELETE,INSERT,SELECT",
 		"sessions DELETE,INSERT,SELECT",
 		"tariff_tiers SELECT",
@@ -212,9 +243,11 @@ func TestLoginTableGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = []string{"admin_sessions.last_seen_at", "buildings.address", "buildings.name", "charge_rules.valid_to",
+	want = []string{"admin_sessions.last_seen_at", "bills.void_reason", "bills.voided_at", "bills.voided_by",
+		"buildings.address", "buildings.name", "charge_rules.valid_to",
 		"contract_evn_facts.valid_to", "contract_occupants.valid_to", "contract_rents.valid_to", "contract_vehicles.valid_to",
 		"contracts.cancel_reason", "contracts.cancelled_at", "contracts.moved_out_on", "contracts.opening_confirmed",
+		"evn_invoices.amount", "evn_invoices.kwh", "evn_invoices.version",
 		"readings.accepted_usage", "readings.edit_id", "readings.new_start", "readings.old_final", "readings.read_on",
 		"readings.value", "readings.version",
 		"rental_setup.deposit_mode", "rental_setup.first_period",
