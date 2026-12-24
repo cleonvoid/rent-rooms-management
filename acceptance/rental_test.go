@@ -347,6 +347,28 @@ func TestContractTablesLogged(t *testing.T) {
 
 // AC-4: the opening deposit by mode, confirm-0 and its correction, refusals on the wrong contract.
 // AC-5, AC-12, FR-4, FR-11: database rules the code relies on, reached by direct inserts as app (review of C-04-003).
+// PROOF-04 review (withdraw): a dated row clears its end only while that end is ahead and nothing follows it; nothing else
+// about it ever changes.
+func TestWithdrawEndRule(t *testing.T) {
+	env := testdb.Open(t)
+	l := env.NewLandlord(t)
+	tx := settingsTx(t, env, l)
+	setupRow(t, tx, l, "2027-01-01", "app")
+	b, r1, _, _ := lettable(t, tx, l)
+	c := contractRow(t, tx, l, b, r1, "2025-06-10", "", true)
+	rent := func(from, to string) string {
+		return insertID(t, tx, `INSERT INTO contract_rents (landlord_id, contract_id, rent, valid_from, valid_to)
+			VALUES ($1, $2, 3000000, $3::date, nullif($4, '')::date) RETURNING id`, l.ID, c, from, to)
+	}
+	past, mid, future := rent("2025-06-10", "2026-01-01"), rent("2026-01-01", "2044-01-01"), rent("2044-01-01", "")
+	clear := `UPDATE contract_rents SET valid_to = NULL WHERE id = $1`
+	sqlRefused(t, tx, "P0001", clear, mid) // a later row follows
+	fixture(t, tx, `DELETE FROM contract_rents WHERE id = $1`, future)
+	fixture(t, tx, clear, mid)                                                          // ahead, nothing after: allowed
+	sqlRefused(t, tx, "P0001", clear, past)                                             // an end already passed
+	sqlRefused(t, tx, "42501", `UPDATE contract_rents SET rent = 1 WHERE id = $1`, mid) // values never change: app may update valid_to only
+}
+
 func TestContractIntegrity(t *testing.T) {
 	env := testdb.Open(t)
 	l := env.NewLandlord(t)
@@ -686,7 +708,7 @@ func TestPaperSettlement(t *testing.T) {
 
 	urid := newUUID(t, tx)
 	ok(t, "undo", rental.UndoSettlement(ctx, tx, urid, c, s1))
-	ok(t, "replayed undo", rental.UndoSettlement(ctx, tx, urid, c, s1))
+	wantRental(t, "replayed undo", rental.UndoSettlement(ctx, tx, urid, c, s1), rental.NotCurrent) // SPEC-04 §4: 409
 	if st := must[rental.DepositState](t, "state")(rental.LoadDeposit(ctx, tx, c)); st.Settlement != "" {
 		t.Errorf("after undo: still settled %+v", st)
 	}
@@ -883,8 +905,8 @@ func TestContractChanges(t *testing.T) {
 
 	// People and vehicles on any date; the line counts the period's last day.
 	ok(t, "vehicles", rental.ChangeVehicles(ctx, tx, c, day(2027, 2, 20), 2))
-	must[string](t, "add C")(rental.AddOccupant(ctx, tx, key, c, day(2027, 2, 5), rental.Occupant{New: rental.NewTenant{FullName: "Người Thử C"}}))
-	_, err := rental.AddOccupant(ctx, tx, key, c, day(2027, 2, 6), rental.Occupant{TenantID: tid("Người Thử C")})
+	must[string](t, "add C")(rental.AddOccupant(ctx, tx, key, "", c, day(2027, 2, 5), rental.Occupant{New: rental.NewTenant{FullName: "Người Thử C"}}))
+	_, err := rental.AddOccupant(ctx, tx, key, "", c, day(2027, 2, 6), rental.Occupant{TenantID: tid("Người Thử C")})
 	wantRental(t, "same tenant twice", err, rental.OccupantExists)
 	ok(t, "B leaves", rental.EndOccupant(ctx, tx, c, occ("Người Thử B"), day(2027, 2, 25), ""))
 	people, vehicles, err := billing.LoadCounts(ctx, tx, c)
@@ -902,7 +924,7 @@ func TestContractChanges(t *testing.T) {
 	wantRental(t, "representative leaves alone", rental.EndOccupant(ctx, tx, c, occ("Người Thử A"), day(2027, 3, 10), ""), rental.NoRepresentative)
 	ok(t, "A leaves, C takes over", rental.EndOccupant(ctx, tx, c, occ("Người Thử A"), day(2027, 3, 10), tid("Người Thử C")))
 	// Two steps on one day: D becomes representative on 04-05, C leaves the same day.
-	must[string](t, "add D")(rental.AddOccupant(ctx, tx, key, c, day(2027, 4, 1), rental.Occupant{New: rental.NewTenant{FullName: "Người Thử D"}}))
+	must[string](t, "add D")(rental.AddOccupant(ctx, tx, key, "", c, day(2027, 4, 1), rental.Occupant{New: rental.NewTenant{FullName: "Người Thử D"}}))
 	ok(t, "D representative", rental.ChangeRepresentative(ctx, tx, c, tid("Người Thử D"), day(2027, 4, 5)))
 	ok(t, "C leaves the same day", rental.EndOccupant(ctx, tx, c, occ("Người Thử C"), day(2027, 4, 5), ""))
 	if n := count(t, tx, `SELECT count(*) FROM contract_occupants WHERE contract_id = $1 AND valid_to <= valid_from`, c); n != 0 {
@@ -963,6 +985,39 @@ func TestNewContractRace(t *testing.T) {
 	}
 	if n := readOne[int](t, env, l, `SELECT count(*) FROM contracts WHERE room_id = $1`, r1); n != 1 {
 		t.Errorf("%d contracts, want 1", n)
+	}
+}
+
+// PROOF-04 review race: two contracts in different rooms picking one tenant for the same day at once → one.
+func TestPickTenantRace(t *testing.T) {
+	env := testdb.Open(t)
+	l := env.NewLandlord(t)
+	var r1, r2, tid string
+	committed(t, env, l, func(tx pgx.Tx) {
+		setupRow(t, tx, l, "2027-01-01", "app")
+		_, r1, r2, _ = lettable(t, tx, l)
+		tid = tenantRow(t, tx, l, "Người Được Chọn")
+	})
+	key := testKey(t)
+	create := func(room string) func(tx pgx.Tx) error {
+		return func(tx pgx.Tx) error {
+			_, err := rental.CreateContract(t.Context(), tx, key, rental.NewContract{RequestID: newUUID(t, tx), RoomID: room,
+				MoveIn: day(2027, 2, 1), Rent: 1, Tenants: []rental.Occupant{{TenantID: tid, Representative: true}},
+				Readings: map[string]int64{"electricity": 1}})
+			return err
+		}
+	}
+	errs := race(t, env, l, create(r1), create(r2))
+	if wins(errs) != 1 {
+		t.Fatalf("creates: %v, want exactly one success", errs)
+	}
+	for _, err := range errs {
+		if err != nil {
+			wantRental(t, "losing create", err, rental.OccupantExists)
+		}
+	}
+	if n := readOne[int](t, env, l, `SELECT count(*) FROM contract_occupants WHERE tenant_id = $1`, tid); n != 1 {
+		t.Errorf("the tenant is in %d contracts, want 1", n)
 	}
 }
 

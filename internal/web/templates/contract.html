@@ -40,9 +40,11 @@
             <span class="row-detail">{{template "span" .}}</span>
           </a></li>{{end}}
         </ul>
+        {{if and (not .Closed) (not .OccupantsNext.IsZero)}}{{template "withdraw" (withdrawOf .ID "occupants" .OccupantsNext "contract.withdraw_occupants")}}{{end}}
         {{if not .Closed}}<details class="inline-card" id="occupants"{{if eq .FormName "occupants"}} open{{end}}>
           <summary>{{t "contract.add_tenant"}}</summary>
           {{$f := .F "occupants"}}<form class="stack-form" method="post" action="/contracts/{{.ID}}/occupants#occupants" novalidate>
+            <input type="hidden" name="request_id" value="{{rid}}">
             {{template "sub-alert" $f}}
             {{template "field" (field $f "o-from" "from" "contract.joins_on" "date")}}
             {{if .Picks}}<div class="field">
@@ -88,8 +90,10 @@
       <section class="section" aria-labelledby="terms-h">
         <h2 id="terms-h" class="section-title">{{t "contract.terms"}}</h2>
         <ul class="admin-list">
-          {{range .Rents}}<li class="admin-row"><span class="admin-row-name">{{money .Value}}</span><span class="row-detail">{{template "span" .}}</span></li>{{end}}
-          {{range .Vehicles}}<li class="admin-row"><span class="admin-row-name"><span>{{t "contract.vehicles_short"}}</span> {{.Value}}</span><span class="row-detail">{{template "span" .}}</span></li>{{end}}
+          {{range .Rents}}<li class="admin-row"><span class="admin-row-name">{{money .Value}}</span><span class="row-detail">{{template "span" .}}</span>
+            {{if and (not $v.Closed) .To.IsZero (.From.After $v.Today) (.From.After $v.Start)}}{{template "withdraw" (withdrawOf $v.ID "rent" .From "contract.withdraw")}}{{end}}</li>{{end}}
+          {{range .Vehicles}}<li class="admin-row"><span class="admin-row-name"><span>{{t "contract.vehicles_short"}}</span> {{.Value}}</span><span class="row-detail">{{template "span" .}}</span>
+            {{if and (not $v.Closed) .To.IsZero (.From.After $v.Today) (.From.After $v.Start)}}{{template "withdraw" (withdrawOf $v.ID "vehicles" .From "contract.withdraw")}}{{end}}</li>{{end}}
         </ul>
         {{if not .Closed}}<details class="inline-card" id="rent"{{if eq .FormName "rent"}} open{{end}}>
           <summary>{{t "contract.change_rent"}}</summary>
@@ -116,6 +120,7 @@
         <ul class="admin-list">
           {{range .Facts}}<li class="admin-row">
             <span class="row-detail">{{template "span" .}}</span>
+            {{if and (not $v.Closed) .To.IsZero (.From.After $v.Today) (.From.After $v.Start)}}{{template "withdraw" (withdrawOf $v.ID "evn" .From "contract.withdraw")}}{{end}}
             <dl class="summary-card">
               <div><dt>{{t "evn.category"}}</dt><dd>{{if .Category}}{{t (print "evn." .Category)}}{{else}}{{t "evn.unknown"}}{{end}}</dd></div>
               <div><dt>{{t "evn.fully_declared"}}</dt><dd>{{template "tri-text" .FullyDeclared}}</dd></div>
@@ -206,6 +211,12 @@
 </div>
 </body>
 </html>
+
+{{/* . is a withdrawView: a button removing the change of Kind scheduled from On. */}}
+{{define "withdraw"}}<form method="post" action="/contracts/{{.ID}}/withdraw">
+  <input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="on" value="{{iso .On}}">
+  <button class="btn btn-secondary btn-small" type="submit">{{tf .Label (date .On)}}</button>
+</form>{{end}}
 
 {{/* . is a refused form on this page: 422 says "not saved" (the field shows why), 409 says why here. */}}
 {{define "sub-alert"}}{{if .Key}}<div class="alert alert-error" role="alert">{{template "error-icon"}}<p>{{if .Field}}{{t "form.not_saved"}}{{else}}{{tf .Key .Arg}}{{end}}</p></div>{{end}}{{end}}

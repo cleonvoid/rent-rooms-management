@@ -90,7 +90,7 @@ func (a *app) loadTenant(w http.ResponseWriter, r *http.Request, s session, f fo
 		}); err != nil {
 			return nil, err
 		}
-		if f.Values == nil {
+		if v.Form.Values == nil {
 			v.Form.Values = map[string][]string{"full_name": {v.Name}, "phone": {v.Phone}}
 		}
 		return v, nil

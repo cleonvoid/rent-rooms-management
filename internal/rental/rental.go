@@ -37,6 +37,9 @@ const (
 	TenantInContract  Reason = "tenant_in_contract" // a tenant in a contract can't be deleted
 	Unreadable        Reason = "unreadable"         // a stored ID number doesn't open with this key
 	ChangesAfter      Reason = "changes_after"      // a dated change starts on or after the move-out date
+	InForce           Reason = "in_force"           // a change already in force can't be withdrawn
+	NothingScheduled  Reason = "nothing_scheduled"  // no change of that kind starts on that day
+	LaterChangeFirst  Reason = "later_change_first" // a later change of that kind follows: withdraw it first
 )
 
 // Error is a refusal.

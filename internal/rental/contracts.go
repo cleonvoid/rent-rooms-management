@@ -222,11 +222,9 @@ func tenantFor(ctx context.Context, tx pgx.Tx, key Key, o Occupant, suffix, cont
 		return insertTenant(ctx, tx, key, t)
 	}
 	var id string
-	if err := tx.QueryRow(ctx, `SELECT id FROM tenants WHERE id = $1`, o.TenantID).Scan(&id); err != nil {
-		if missing(err) != err {
-			return "", &Error{Reason: InvalidInput, Field: "tenant_pick" + suffix}
-		}
-		return "", err
+	// The lock serializes two contracts picking one tenant, so the check below sees the other's committed stay.
+	if err := tx.QueryRow(ctx, `SELECT id FROM tenants WHERE id = $1 FOR NO KEY UPDATE`, o.TenantID).Scan(&id); err != nil {
+		return "", missing(err) // another landlord's tenant, or none: 404 (AC-13)
 	}
 	var busy bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM contract_occupants o JOIN contracts c ON c.id = o.contract_id
@@ -625,26 +623,28 @@ func reissue(ctx context.Context, tx pgx.Tx, contractID string, p presence, on t
 }
 
 // AddOccupant adds a tenant from a date and returns the occupant row's id.
-func AddOccupant(ctx context.Context, tx pgx.Tx, key Key, contractID string, from time.Time, o Occupant) (string, error) {
-	var clean NewTenant
+func AddOccupant(ctx context.Context, tx pgx.Tx, key Key, requestID, contractID string, from time.Time, o Occupant) (string, error) {
 	if o.TenantID == "" {
-		var err error
-		if clean, err = cleanTenant(o.New, ""); err != nil {
+		if _, err := cleanTenant(o.New, ""); err != nil {
 			return "", err
 		}
 	}
 	if _, err := changing(ctx, tx, contractID, from); err != nil {
 		return "", err
 	}
-	if o.TenantID == "" { // a double tap: the same new person from the same day is the first one (the contract lock serializes them)
-		var id string
-		err := tx.QueryRow(ctx, `SELECT o.id::text FROM contract_occupants o JOIN tenants t ON t.id = o.tenant_id
-			WHERE o.contract_id = $1 AND o.valid_from = $2::date AND t.full_name = $3 AND coalesce(t.phone, '') = $4 LIMIT 1`,
-			contractID, from.Format(time.DateOnly), clean.FullName, clean.Phone).Scan(&id)
-		if err == nil {
+	if requestID != "" { // a double tap: the same request_id is the first add (the contract lock serializes them)
+		var id, cid string
+		var start time.Time
+		err := tx.QueryRow(ctx, `SELECT id::text, contract_id::text, valid_from FROM contract_occupants WHERE request_id = $1`, requestID).
+			Scan(&id, &cid, &start)
+		switch {
+		case err == nil && cid == contractID && fromDB(start).Equal(from):
 			return id, nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		case err == nil:
+			return "", &Error{Reason: RequestReused}
+		case pgCode(err) == "22P02":
+			return "", &Error{Reason: InvalidInput, Field: "request_id"}
+		case !errors.Is(err, pgx.ErrNoRows):
 			return "", err
 		}
 	}
@@ -669,7 +669,9 @@ func AddOccupant(ctx context.Context, tx pgx.Tx, key Key, contractID string, fro
 	if present {
 		return "", &Error{Reason: OccupantExists}
 	}
-	if err := insertOccupant(ctx, tx, contractID, tid, from, false); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO contract_occupants (landlord_id, contract_id, tenant_id, valid_from, representative, request_id)
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3::date, false, nullif($4, '')::uuid)`,
+		contractID, tid, from.Format(time.DateOnly), requestID); err != nil {
 		return "", err
 	}
 	if o.Representative {
@@ -729,6 +731,67 @@ func ChangeRepresentative(ctx context.Context, tx pgx.Tx, contractID, tenantID s
 		return err
 	}
 	return reissue(ctx, tx, contractID, next, from, true)
+}
+
+// Withdraw removes the changes of one kind ("rent", "vehicles", "evn", "occupants") scheduled to start on a day after today:
+// the later rows are deleted and the rows they ended are open again. For occupants every change on that day goes together
+// (joins, leaves and a representative handover), so one representative always remains. The database allows clearing an end
+// only while it is still ahead with nothing after it.
+func Withdraw(ctx context.Context, tx pgx.Tx, contractID, kind string, on, today time.Time) error {
+	table := map[string]string{"rent": "contract_rents", "vehicles": "contract_vehicles", "evn": "contract_evn_facts", "occupants": "contract_occupants"}[kind]
+	if table == "" {
+		return &Error{Reason: InvalidInput, Field: "kind"}
+	}
+	c, err := changing(ctx, tx, contractID, on)
+	if err != nil {
+		return err
+	}
+	if !on.After(today) || !on.After(c.start) {
+		return &Error{Reason: InForce}
+	}
+	d := on.Format(time.DateOnly)
+	var later bool // withdrawing an earlier day would silently drop what follows
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE contract_id = $1 AND (valid_from > $2::date OR valid_to > $2::date))`,
+		contractID, d).Scan(&later); err != nil {
+		return err
+	}
+	if later {
+		return &Error{Reason: LaterChangeFirst}
+	}
+	if kind != "occupants" {
+		var prev string
+		err := tx.QueryRow(ctx, `SELECT id FROM `+table+` WHERE contract_id = $1 AND valid_to = $2::date`, contractID, d).Scan(&prev)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return &Error{Reason: NothingScheduled}
+		}
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE contract_id = $1 AND valid_from = $2::date AND valid_to IS NULL`, contractID, d)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return &Error{Reason: NothingScheduled}
+		}
+		_, err = tx.Exec(ctx, `UPDATE `+table+` SET valid_to = NULL WHERE id = $1`, prev)
+		return err
+	}
+	// Occupants: first the stays starting that day, then reopen the stays ending that day (unless the same person has a later stay).
+	del, err := tx.Exec(ctx, `DELETE FROM contract_occupants WHERE contract_id = $1 AND valid_from = $2::date`, contractID, d)
+	if err != nil {
+		return err
+	}
+	re, err := tx.Exec(ctx, `UPDATE contract_occupants o SET valid_to = NULL WHERE o.contract_id = $1 AND o.valid_to = $2::date
+		AND NOT EXISTS (SELECT 1 FROM contract_occupants x WHERE x.contract_id = o.contract_id AND x.tenant_id = o.tenant_id
+			AND x.valid_from >= $2::date)`, contractID, d)
+	if err != nil {
+		return err
+	}
+	if del.RowsAffected()+re.RowsAffected() == 0 {
+		return &Error{Reason: NothingScheduled}
+	}
+	return nil
 }
 
 // UpdateTenant changes a tenant's details. An empty IDNumber keeps the stored one unless clearID.

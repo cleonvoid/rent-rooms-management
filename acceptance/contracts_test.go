@@ -451,6 +451,10 @@ func TestContractsIsolation(t *testing.T) {
 			return route{"POST", path + "/evn", url.Values{"from": {"2027-06-02"}, "category": {"worker"}}}
 		},
 		func() route {
+			b.b.sent(path+"/rent", url.Values{"from": {"2044-01"}, "rent": {"3.500.000"}}) // B schedules a change to withdraw
+			return route{"POST", path + "/withdraw", url.Values{"kind": {"rent"}, "on": {"2044-01-01"}}}
+		},
+		func() route {
 			return route{"POST", path + "/occupants", url.Values{"from": {"2027-06-03"}, "tenant_name": {"Người B Ba"}}}
 		},
 		func() route {
@@ -527,6 +531,7 @@ func TestContractsNeedLandlord(t *testing.T) {
 		{"GET", path, nil}, {"POST", path + "/rent", url.Values{"from": {"2027-06"}, "rent": {"1"}}},
 		{"POST", path + "/vehicles", url.Values{"from": {"2027-06-01"}, "vehicles": {"1"}}},
 		{"POST", path + "/evn", url.Values{"from": {"2027-06-01"}}},
+		{"POST", path + "/withdraw", url.Values{"kind": {"rent"}, "on": {"2044-01-01"}}},
 		{"POST", path + "/occupants", url.Values{"from": {"2027-06-01"}, "tenant_name": {"X"}}},
 		{"POST", path + "/occupants/" + o + "/end", url.Values{"on": {"2027-06-01"}}},
 		{"POST", path + "/representative", url.Values{"from": {"2027-06-01"}}},
@@ -621,14 +626,33 @@ func TestContractPageReview(t *testing.T) {
 	wantStatus(t, third, http.StatusUnprocessableEntity)
 	wantIn(t, third, `aria-describedby="t2-phone-err"`, `<details class="inline-card" open>`)
 
-	// Add occupant twice with the same content: one occupant.
+	// Add occupant twice with one request_id: one occupant. Two people with the same name, no phone and other ID numbers,
+	// each from their own form: two occupants.
 	c2 := h.let(t, h.p2, h.letForm(t, h.p2, "2027-03-05", nil))
 	p2 := "/contracts/" + c2
-	add := url.Values{"from": {"2027-04-01"}, "tenant_name": {"Người Ở Cùng Thử"}, "tenant_phone": {"0900000099"}}
+	add := url.Values{"request_id": {h.b.formID(p2)}, "from": {"2027-04-01"}, "tenant_name": {"Người Ở Cùng Thử"}, "tenant_phone": {"0900000099"}}
 	h.b.sent(p2+"/occupants", add)
 	h.b.sent(p2+"/occupants", add)
 	if n := one(t, s.env, `SELECT count(*) FROM contract_occupants WHERE contract_id = $1`, c2); n != "2" {
 		t.Errorf("occupants after a double tap: %s, want 2", n)
+	}
+	for _, id := range []string{"079300000001", "079300000002"} {
+		h.b.sent(p2+"/occupants", url.Values{"request_id": {h.b.formID(p2)}, "from": {"2027-04-02"}, "tenant_name": {"Người Trùng Tên"},
+			"tenant_id_number": {id}})
+	}
+	if n := one(t, s.env, `SELECT count(*) FROM contract_occupants WHERE contract_id = $1`, c2); n != "4" {
+		t.Errorf("occupants after two people with one name: %s, want 4", n)
+	}
+
+	// Another landlord's tenant, picked or named as representative: 404 and nothing changes (AC-13).
+	foreign := one(t, s.env, `SELECT tenant_id::text FROM contract_occupants WHERE contract_id = $1`, old)
+	before := contractData(t, s.env, h.l.ID)()
+	wantStatus(t, h.b.send(p2+"/occupants", url.Values{"from": {"2027-05-01"}, "tenant_pick": {foreign}}), http.StatusNotFound)
+	wantStatus(t, h.b.send(p2+"/representative", url.Values{"from": {"2027-05-01"}, "tenant": {foreign}}), http.StatusNotFound)
+	wantStatus(t, h.b.send("/rooms/"+h.p3+"/contracts", h.letForm(t, h.p3, "2027-03-05", url.Values{"tenant_name_0": {""}, "tenant_pick_0": {foreign}})),
+		http.StatusNotFound)
+	if contractData(t, s.env, h.l.ID)() != before {
+		t.Error("a foreign tenant id changed her data")
 	}
 
 	// A representative from a later day doesn't title the page yet.
@@ -644,15 +668,28 @@ func TestContractPageReview(t *testing.T) {
 	wantStatus(t, reused, http.StatusConflict)
 	wantIn(t, reused, `value="777.000"`, `id="deposits" open`)
 
-	// A move-out before a scheduled change is refused.
+	// A move-out before a scheduled change is refused; withdrawing the scheduled changes lets it through.
 	h.b.sent(p2+"/rent", url.Values{"from": {"2044-01"}, "rent": {"3.500.000"}})
 	wantStatus(t, h.moveOut(t, c2, "2028-01-01"), http.StatusUnprocessableEntity)
+	wantIn(t, h.b.get(p2), `name="kind" value="rent"`, `name="kind" value="occupants"`)
+	wantStatus(t, h.b.send(p2+"/withdraw", url.Values{"kind": {"vehicles"}, "on": {"2027-03-05"}}), http.StatusConflict) // in force
+	h.b.sent(p2+"/withdraw", url.Values{"kind": {"rent"}, "on": {"2044-01-01"}})
+	wantStatus(t, h.b.send(p2+"/withdraw", url.Values{"kind": {"rent"}, "on": {"2044-01-01"}}), http.StatusConflict) // already gone
+	h.b.sent(p2+"/withdraw", url.Values{"kind": {"occupants"}, "on": {"2045-01-01"}})
+	if v := one(t, s.env, `SELECT count(*) || '|' || min(rent) FROM contract_rents WHERE contract_id = $1 AND valid_to IS NULL`, c2); v != "1|3000000" {
+		t.Errorf("open rent rows after withdrawing: %s, want 1|3000000", v)
+	}
+	if v := one(t, s.env, `SELECT t.full_name FROM contract_occupants o JOIN tenants t ON t.id = o.tenant_id
+		WHERE o.contract_id = $1 AND o.representative AND o.valid_to IS NULL`, c2); v != "Người Thuê Thử" {
+		t.Errorf("representative after withdrawing: %q", v)
+	}
+	wantStatus(t, h.moveOut(t, c2, "2028-01-01"), http.StatusSeeOther)
 
 	// Setup refused once fixed shows what is stored, not the attempt.
 	fixed := h.b.send("/setup", url.Values{"first_period": {"2030-05"}, "deposit_mode": {"notebook"}})
 	wantStatus(t, fixed, http.StatusConflict)
-	wantIn(t, fixed, "2027-01")
-	wantNotIn(t, fixed, "2030-05")
+	wantIn(t, fixed, "01/2027")
+	wantNotIn(t, fixed, "05/2030", "2030-05")
 
 	// After a move-out is undone, delete is no longer offered.
 	c3 := h.let(t, h.p3, h.letForm(t, h.p3, "2027-03-05", nil))

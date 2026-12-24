@@ -1,6 +1,6 @@
 # PLAN-04: Tenants, contracts and deposits
 
-Status: Building (C-04-008) — cards 001 to 007 done; the tenant page is built and waits for the owner's OK, then PROOF
+Status: Done 2026-12-24 — PROOF review fixes in (migrations 7 and 8, SPEC-04 revision 4); human checks on her phone and iPad still to do
 Approved by the owner on 2026-12-24.
 Spec: docs/spec/SPEC-04.md (approved 2026-12-24, revision 3)
 Branch: `feat/04-tenants-contracts-deposits`
@@ -136,8 +136,88 @@ Rough time for the whole build: 12–16 hours of agent time, plus the waits at s
 
 ## 6. PROOF log (step 5)
 
-- Checks: [command] → [real output]
-- Human checks (only a person in a browser can do them): [do → must see] · ACs: [ ] · Result: [blank until the human reports it]
-- Attack (personal data / access): [what was tried → result]
-- Every AC: [pass / fail / open] · evidence: [test name, output, or human check]
-- Result: [pass | what failed → back to the plan]
+First run on 2026-12-24 at commit `7772daa`. The PROOF review then found five issues; all are fixed (below), the fifth the way
+the owner chose (a withdraw button). The checks, the live withdraw calls and the withdraw attack ran again after the fixes.
+
+- PROOF review fixes:
+  - Add occupant retries by a `request_id` (migration 7: `contract_occupants.request_id`, unique per landlord), never by name
+    or phone. Two different people with the same name are two occupants.
+  - A picked tenant is locked (`FOR NO KEY UPDATE`) before the "already in a contract that day" check, so two contracts can't
+    take the same person at once (TestPickTenantRace; without the lock both won on 5 runs out of 5).
+  - The same undo again → 409 (SPEC-04 §4). The card 001 expectation in TestPaperSettlement changed to match.
+  - Another landlord's tenant, picked or named as representative → 404, not 422 (AC-13).
+  - Polish: the read-only setup shows the month as 01/2027; the tenant form check uses the form it shows.
+  - A change not yet in force can be withdrawn ("Bỏ thay đổi từ …", `POST /contracts/{id}/withdraw`, SPEC-04 revision 4 FR-8):
+    the scheduled row is deleted and the earlier row is open again. Migration 8 lets the end-once trigger clear a `valid_to` only
+    when that date is still in the future and no later row exists (TestWithdrawEndRule). Only the latest change can be withdrawn;
+    an earlier one → 409. A move-out before a scheduled change is still refused, with a message pointing to the withdraw button.
+  - Test fixture (row 1 code): `testdb.NewLandlord` retries with a new number when a random phone already exists in the shared
+    test database (one full run failed on `phone_exists`).
+
+- Checks:
+  - `go vet ./...` → no output.
+  - `gofmt -l .` → no output.
+  - `go test -shuffle=on -count=1 ./...` → `ok` for acceptance, internal/auth and internal/web (180 acceptance tests pass, none fail
+    or skip).
+  - `go test -race -shuffle=on -count=1 ./...` → `ok` (acceptance in 143 s).
+  - Migrations 7 and 8: down and up run in rolled-back transactions on the test database; the dev database is at version 8.
+- Page reviews: C-04-007 had two subagent rounds against the mock-up plus the owner's review (all findings fixed). C-04-008 matched
+  the mock-up and got the owner's three polish fixes. Live captures at 360×680, 768×1024 and 1024×768 are in `screenshots/c07-*` and
+  `c08-*` (ignored by git).
+- Real calls (dev server, landlord A, and a second landlord B created with an invented name and number):
+  - Setup, New contract (existing and new), deposits and their reversal, a rent change, move-out and undo, all through the forms.
+  - Reveal: `200`, `Cache-Control: no-store`, no `Location`.
+  - Withdraw (landlord B): rent change scheduled for 05/2027 → the button shows; A's session on it → 404; B withdraws → 303, the
+    first rent row is open again; the same withdraw again → 409 "Không có thay đổi nào từ ngày đó."
+
+- Attack (personal data and access):
+  - A's session on B's room, contract, move-out page and tenant, and on every new POST route with B's ids (16 routes) → all 404,
+    nothing of B's in the body, B's rows unchanged (checksum), 0 activity_log rows added.
+  - A's own contract with B's occupant id or deposit-entry id → 404. B's tenant as representative, as an added occupant, or picked
+    in New contract → 422 at first run; now 404 (TestContractPageReview), no row added.
+  - No session → 303 /login (GET and the reveal POST). Cross-site POST (cancel, reveal) → 403.
+  - Malformed id → 404; unknown id → 404.
+  - Stored ID numbers: 2 sealed, plaintext found inside none. Server log: 0 lines with a tenant's name, phone or ID number.
+- Human checks (only a person in a browser can do them): see the checklist below · ACs: AC-2, AC-4, AC-9, AC-11, AC-14 · Result:
+  [blank until the owner reports it]
+- Every AC:
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-1 setup | pass | TestSetupPage, TestSetupLock, TestSetupContractRace; TestContractPageReview (a refused setup shows what is stored) |
+| AC-2 new contract | pass (automated) · human check pending | TestNewContract, TestNewContractRetry, TestContractFormInput; live: P101 let with two tenants |
+| AC-3 existing contract | pass | TestExistingContract, TestOpeningDepositPages |
+| AC-4 opening deposit | pass (automated) · human check pending | TestOpeningDeposit, TestOpeningDepositPages, TestDepositEntries, TestContractIntegrity; TestContractPageReview (notebook and reversed opening never read 0 đ) |
+| AC-5 deposits | pass | TestDepositEntries, TestDepositPages, TestReversalRace, TestSettleReversalRace, TestContractIntegrity, TestLoginTableGrants |
+| AC-6 readings | pass | TestStartReadings |
+| AC-7 overlap | pass | TestContractOverlap, TestFutureContract, TestNewContractRace, TestArchiveContractRace, TestRoomLifecycleWithContracts |
+| AC-8 changes | pass | TestContractChanges, TestContractChangePages, TestPickTenantRace, TestWithdrawEndRule; TestContractPageReview (Add occupant retry by request_id, same-name people kept apart, move-out before a scheduled change refused, withdraw of rent and occupants then move-out, a change in force → 409); live withdraw above |
+| AC-9 move-out | pass (automated) · human check pending | TestMoveOutPages, TestPaperSettlement (the same undo again → 409), TestArchiveUndoRace, TestSettleReversalRace |
+| AC-10 mistakes | pass | TestContractDeleteCancel, TestContractCascadeProbe, TestRoomLifecycleWithContracts; TestContractPageReview (no delete after an undone move-out) |
+| AC-11 personal data | pass (automated) · human check pending | TestIDNumberCipher, TestServerNeedsIDKey, TestTenantPage, TestNoPersonalDataLeaks; live reveal headers, ciphertext and log search |
+| AC-12 log | pass | TestContractTablesLogged, TestContractsLogged, TestContractIntegrity |
+| AC-13 isolation | pass | TestContractsIsolation, TestTenantsIsolation, TestNoContextNoRows, TestEveryLandlordTableHasForcedPolicy; TestContractPageReview (foreign tenant → 404); live attack above |
+| AC-14 access and texts | pass (automated) · human check pending | TestContractsNeedLandlord, TestTenantsNeedLandlord, TestContractsDatabaseDown, TestEveryKeyInBothLanguages, TestPagesHaveNoHardCodedText; live 303 and 403 |
+
+- Result: every AC passes its automated checks; the human checks are pending.
+
+### Human checklist
+
+Use two test landlords (`create-landlord`, invented names and numbers): setup locks once a room is let, so one is set to "Nhập vào
+ứng dụng" and the other to "Để trong sổ".
+
+1. On the phone, landlord 1: Home → "Bắt đầu" → choose the month and "Nhập vào ứng dụng" → save. You should see the setup become
+   read-only, showing the month as 01/2027, once a room is let.
+2. Let an empty room with two people, rent 3.000.000 đ, 1 vehicle and a deposit of 3.000.000 đ. You should see "Đang thuê" on the
+   building list with the representative and rent, and the room card with the tenants, readings and "Tiền cọc đang giữ: 3.000.000 đ".
+3. Let a room with a move-in before the first app month. You should see the old-deposit box and "Số cuối cùng đã tính tiền trong
+   sổ…". With landlord 2 (notebook) you should see no amount for the old deposit anywhere, only "trong sổ".
+4. Type a wrong ID number (e.g. 12). You should see the form come back with everything kept, the ID box empty and a hint to type it again.
+5. On a tenant: "Xem số đầy đủ". You should see the full number once. Go back to the contract and open the tenant again: it is masked.
+   (A browser reload sends the "Show" request again, so it shows the number again; that is expected.)
+6. Move out with the date, then "Hoàn tác trả phòng". You should see the three lines on the confirmation, the room become "Trống",
+   then "Đang thuê" again after the undo. Tapping undo a second time says it was already undone.
+7. On a contract, change the rent from next month. You should see "Bỏ thay đổi từ …" under the new rent; tap it and the old rent
+   has no end date again.
+8. On her iPad in Safari: the date boxes (move-in, move-out, deposit date) open a date picker and save the date you picked.
+9. Switch to English on each page. You should see no Vietnamese left except names.

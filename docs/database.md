@@ -108,12 +108,14 @@ Rates (migration 3): `app` has `SELECT` only. A trigger refuses every update, de
 | `paper_settlements` L | contract_id, moved_out_on, undoes_id, request_id | insert only for every role; an undo names one existing settlement (not an undo) of the same contract, once; a cancelled contract can't be settled; one live settlement per contract; `contracts.moved_out_on` equals the live settlement's date (deferred check at commit) |
 | `contract_rents` L | contract_id, rent, valid dates | no overlap per contract; starts on move-in or a day 1 |
 | `contract_vehicles` L | contract_id, count, valid dates | no overlap per contract; any date |
-| `contract_occupants` L | contract_id, tenant_id, valid dates, representative | no overlap per tenant; one representative at a time |
+| `contract_occupants` L | contract_id, tenant_id, valid dates, representative, request_id (Add occupant only; migration 7) | no overlap per tenant; one representative at a time; unique (landlord_id, request_id) |
 | `contract_evn_facts` L | contract_id, valid dates, category, fully_declared, declared_people, direct_supplier, lease_end | no overlap per contract; empty = not known yet |
 | `deposit_entries` L | contract_id, type (opening, received, reversal), amount, entry_date, reverses_id, request_id | insert only for every role; amount > 0; a reversal names an existing opening or received entry of its contract, same amount, once; one live opening, only for an existing contract in `app` mode and not while a 0 is confirmed; none on a settled or cancelled contract |
 
 - The overlap rule uses the real move-out date, not the planned end: many tenants stay on after a lease ends without a new contract.
 - Dated rows start inside their contract and only their open `valid_to` may be set, once. A same-day typo fix deletes and inserts.
+  A withdraw (SPEC-04 FR-8, migration 8) deletes a scheduled row and clears the end it set: the trigger allows that only while the
+  end is still ahead (Asia/Ho_Chi_Minh) and no later row of the series exists.
 - The four dated tables and start readings go with a deleted contract (`ON DELETE CASCADE`); deposit entries and settlements block it.
 - A room with a live or coming contract can't be archived (trigger on `rooms`). Creating a contract and undoing a settlement lock the
   room `FOR SHARE`, archiving holds its row lock, so the two never cross.

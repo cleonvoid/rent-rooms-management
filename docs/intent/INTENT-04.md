@@ -1,6 +1,6 @@
 # INTENT-04: Tenants, contracts and deposits
 
-Status: Approved 2026-12-24
+Status: Done 2026-12-24
 Roadmap: ROADMAP-01 row 4
 Asked by: the owner · Written: 2026-12-24 · Approved: 2026-12-24
 

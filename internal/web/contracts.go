@@ -125,6 +125,7 @@ type setupView struct {
 	Back  string
 	Form  form
 	Fixed bool
+	First time.Time // the stored first period, shown when fixed
 }
 
 // setup is GET /setup.
@@ -153,6 +154,7 @@ func (a *app) showSetup(w http.ResponseWriter, r *http.Request, s session, f for
 			v.Form.Values = url.Values{"first_period": {a.monthNow().AddDate(0, 1, 0).Format("2006-01")}, "deposit_mode": {"app"}}
 			if ok {
 				v.Form.Values = url.Values{"first_period": {st.FirstPeriod.Format("2006-01")}, "deposit_mode": {st.DepositMode}}
+				v.First = st.FirstPeriod
 			}
 		}
 		return v, nil
@@ -498,6 +500,8 @@ type contractView struct {
 	FormName             string
 	Alert, AlertArg      string
 	Choices, Tri, Reason []string
+	Today                time.Time // changes starting after it can be withdrawn
+	OccupantsNext        time.Time // the last day an occupant change is scheduled after today, or zero
 }
 
 // F is the refused form named name, or an empty one.
@@ -652,6 +656,14 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 			}
 		}
 		v.Rent, v.VehicleCount = inForce(v.Rents, on), inForce(v.Vehicles, on)
+		v.Today = a.today()
+		for _, o := range v.Occupants {
+			for _, d := range []time.Time{o.From, o.To} {
+				if d.After(v.Today) && d.After(v.Start) && d.After(v.OccupantsNext) {
+					v.OccupantsNext = d
+				}
+			}
+		}
 		for _, o := range v.Occupants {
 			if o.Rep && !o.From.After(on) && (o.To.IsZero() || o.To.After(on)) {
 				v.Title = o.Name
@@ -741,6 +753,22 @@ func changeRent(r *http.Request, tx pgx.Tx, id string) error {
 	return rentalError(err, "from")
 }
 
+// withdrawView is the "withdraw this change" button (template "withdraw").
+type withdrawView struct {
+	ID, Kind string
+	On       time.Time
+	Label    string // a message with the day as %s
+}
+
+// withdraw is POST /contracts/{id}/withdraw: kind and on name the scheduled change to remove.
+func (a *app) withdraw(r *http.Request, tx pgx.Tx, id string) error {
+	on, ok := parseDate(r.PostFormValue("on"))
+	if !ok {
+		return conflict("contract.error_nothing_scheduled")
+	}
+	return rentalError(rental.Withdraw(r.Context(), tx, id, r.PostFormValue("kind"), on, a.today()), "on")
+}
+
 func changeVehicles(r *http.Request, tx pgx.Tx, id string) error {
 	from, err := formDate(r, "from")
 	if err != nil {
@@ -775,7 +803,11 @@ func (a *app) addOccupant(r *http.Request, tx pgx.Tx, id string) error {
 	if o.TenantID != "" && !uuidText.MatchString(o.TenantID) {
 		return bad("tenant_pick", "contract.error_pick")
 	}
-	_, err = rental.AddOccupant(r.Context(), tx, a.IDKey, id, from, o)
+	rid := r.PostFormValue("request_id")
+	if rid != "" && !uuidText.MatchString(rid) {
+		return conflict("contract.error_request_reused")
+	}
+	_, err = rental.AddOccupant(r.Context(), tx, a.IDKey, rid, id, from, o)
 	return rentalError(err, "from")
 }
 
@@ -802,9 +834,10 @@ func changeRepresentative(r *http.Request, tx pgx.Tx, id string) error {
 	}
 	err = rental.ChangeRepresentative(r.Context(), tx, id, tenant, from)
 	var re *rental.Error
-	if errors.As(err, &re) && re.Reason == rental.NotFound { // the contract exists (locked first); the tenant isn't present
+	if errors.As(err, &re) && re.Reason == rental.NotFound {
+		// Her own tenant who isn't in this contract: refused beside the field. Another landlord's (invisible here): 404 (AC-13).
 		var x int
-		if tx.QueryRow(r.Context(), `SELECT 1 FROM contracts WHERE id = $1`, id).Scan(&x) == nil {
+		if tx.QueryRow(r.Context(), `SELECT 1 FROM tenants WHERE id = $1`, tenant).Scan(&x) == nil {
 			return bad("tenant", "contract.error_pick")
 		}
 	}
@@ -1063,6 +1096,7 @@ func (a *app) contractRoutes() map[string]func(http.ResponseWriter, *http.Reques
 		"POST /rooms/{id}/contracts":                  a.createContract,
 		"GET /contracts/{id}":                         a.contract,
 		"POST /contracts/{id}/rent":                   a.contractChange(changeRent),
+		"POST /contracts/{id}/withdraw":               a.contractChange(a.withdraw),
 		"POST /contracts/{id}/vehicles":               a.contractChange(changeVehicles),
 		"POST /contracts/{id}/evn":                    a.contractChange(changeFacts),
 		"POST /contracts/{id}/occupants":              a.contractChange(a.addOccupant),

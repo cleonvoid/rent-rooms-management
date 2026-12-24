@@ -12,7 +12,7 @@
       <h1 class="page-title">{{t "setup.title"}}</h1>
       {{template "page-alert" (and (not .Form.Field) .Form.Key)}}
       {{if .Fixed}}<dl class="summary-card">
-        <div><dt>{{t "setup.first_period"}}</dt><dd>{{.Form.V "first_period"}}</dd></div>
+        <div><dt>{{t "setup.first_period"}}</dt><dd>{{month .First}}</dd></div>
         <div><dt>{{t "setup.deposit_mode"}}</dt><dd>{{t (print "setup.mode_" (.Form.V "deposit_mode") "_short")}}</dd></div>
       </dl>
       <p class="muted">{{t "setup.fixed"}}</p>

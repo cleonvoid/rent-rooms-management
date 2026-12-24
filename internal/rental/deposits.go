@@ -389,7 +389,7 @@ func UndoSettlement(ctx context.Context, tx pgx.Tx, requestID, contractID, settl
 		if cid != contractID || undoes != settlementID {
 			return &Error{Reason: RequestReused}
 		}
-		return nil
+		return &Error{Reason: NotCurrent} // the same undo again: 409, nothing changes (SPEC-04 §4)
 	}
 	var found int
 	if err := tx.QueryRow(ctx, `SELECT 1 FROM paper_settlements WHERE id = $1 AND contract_id = $2 AND undoes_id IS NULL`,

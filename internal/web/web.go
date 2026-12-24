@@ -75,7 +75,10 @@ func New(cfg Config) http.Handler {
 			"derefb": func(p *bool) bool { return *p },
 			"today":  func() string { return a.today().Format(time.DateOnly) }, "hasPrefix": strings.HasPrefix,
 			"lastDay": func(t time.Time) time.Time { return t.AddDate(0, 0, -1) }, // periods end exclusive
-			"slotOf":  slotOf, "evnOf": evnOf, "add1": func(i int) int { return i + 1 }, "list": func(s ...string) []string { return s },
+			"withdrawOf": func(id, kind string, on time.Time, label string) withdrawView {
+				return withdrawView{id, kind, on, label}
+			},
+			"slotOf": slotOf, "evnOf": evnOf, "add1": func(i int) int { return i + 1 }, "list": func(s ...string) []string { return s },
 			"slot": func(prefix string, i int) string { return fmt.Sprintf("%s_%d", prefix, i) },
 			"tf": func(key, arg string) string { // a message with one %s, such as a month
 				if arg == "" {

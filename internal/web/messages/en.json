@@ -372,7 +372,7 @@
   "room.deposit_old": "Old deposit",
   "room.deposit_missing": "Not entered",
   "room.contract_next": "Next contract",
-  "contract.error_changes_after": "The contract has changes starting on or after this date. Pick a move-out after them, or check the contract.",
+  "contract.error_changes_after": "The contract has changes from this date on. Withdraw them on the contract page, or pick a move-out after them.",
   "contract.error_move_in_changed": "The move-in date changed, so the boxes below changed with it. Check them and save again.",
   "tenant.eyebrow": "Tenant",
   "tenant.show_id": "Show the full number",
@@ -383,5 +383,10 @@
   "tenant.id_clear": "Remove the stored ID number",
   "tenant.delete": "Delete this tenant",
   "tenant.delete_hint": "Only someone in no contract can be deleted.",
-  "tenant.none": "None"
+  "tenant.none": "None",
+  "contract.withdraw": "Withdraw the change from %s",
+  "contract.withdraw_occupants": "Withdraw the changes to who lives here from %s",
+  "contract.error_in_force": "This change is already in force, so it can't be withdrawn.",
+  "contract.error_nothing_scheduled": "There is no change from that day.",
+  "contract.error_later_change_first": "A later change follows. Withdraw that one first."
 }

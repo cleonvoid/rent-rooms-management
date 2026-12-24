@@ -1,6 +1,6 @@
 # SPEC-04: Tenants, contracts and deposits
 
-Status: Approved 2026-12-24 (revision 3)
+Status: Done 2026-12-24 (revision 4: PROOF-04 review, the owner chose the withdraw button)
 Approved by the owner on 2026-12-24: DEC-1 (a), DEC-2 (a), DEC-3 (a), DEC-4 (a), DEC-5 (b), DEC-6 (a); §4 as marked in brackets.
 Intent: docs/intent/INTENT-04.md (approved 2026-12-24, Q-7, Q-12 and Q-26 to Q-33 answered)
 
@@ -57,7 +57,10 @@ Intent: docs/intent/INTENT-04.md (approved 2026-12-24, Q-7, Q-12 and Q-26 to Q-3
 - [FR-8] **Changes during a contract**, each dated and kept (Q-28): a new rent from the first day of a month; a vehicle count from any
   date; a tenant joining or leaving on any date; a new representative from any date. When the representative leaves, the same step
   names who takes over from that date. On every day of the contract exactly one representative is present. Every dated row starts on
-  or after the move-in date and before the move-out date. → OUT-1
+  or after the move-in date and before the move-out date. A change scheduled to start after today can be **withdrawn** ("Bỏ thay
+  đổi này", PROOF-04 review): the later row is deleted and the row it ended is open again. Only the latest scheduled change of a kind
+  is withdrawn at a time; for occupants every change on that day goes together, so one representative always remains. A move-out
+  before a scheduled change is refused until the change is withdrawn or the move-out is after it. → OUT-1
 - [FR-9] **EVN facts**, dated from any date: renter category, fully declared or not, declared people, direct supplier contract or
   not, and the planned lease end. Each may be "not known yet", stored as null and shown in words, never as "no" (Q-29). A change,
   extending the lease included, is a new dated row, so an earlier period keeps the facts it had. Lease start is the move-in date. Row 6
@@ -118,7 +121,8 @@ with the `database.md` §1 policy, composite foreign keys including `landlord_id
   that a reversal keeps the amount held ≥ 0, then insert, in one transaction. The same lock guards move-out, undo, cancel, delete and
   every dated change.
 - Changes that end one dated row and start the next (rent, vehicles, occupants, EVN facts) do both in one transaction; `valid_to` is
-  set once, as for `charge_rules`. A change on the start date of the open row replaces that row instead (a typo fix, logged), and
+  set once, as for `charge_rules`, except that a withdraw (FR-8) clears it again: the database allows that only while the end is
+  still ahead (Asia/Ho_Chi_Minh) and no later row of the same series exists (migration 8). A change on the start date of the open row replaces that row instead (a typo fix, logged), and
   ending a row on its own start date deletes it, so a same-day handover never leaves a zero-length row.
 - `app` grants by column: `contracts` UPDATE (moved_out_on, opening_confirmed, cancelled_at, cancel_reason) and DELETE; dated tables
   UPDATE (valid_to) and DELETE (typo fixes, FR-12); `tenants` UPDATE (full_name, phone, id_number) and DELETE; `paper_settlements`,
@@ -158,7 +162,8 @@ cross-origin check. Creates and deposit forms carry a hidden `request_id` made w
 | `POST /setup` | create or change setup | 422 month; 409 once any contract exists |
 | `POST /rooms/{id}/contracts` | new contract with its first rows, readings and deposit | 409 no setup, room archived or under repair; 422 field errors, overlap (names the other contract's dates); same request_id → redirect to the first |
 | `POST /contracts/{id}/rent` · `/vehicles` · `/evn` | new dated row (lease end is part of `/evn`) | 422 date outside the contract, value; rent not on a day 1 |
-| `POST /contracts/{id}/occupants` · `/occupants/{oid}/end` · `/representative` | join, leave (naming the next representative when needed), change representative | 422 would leave no representative; tenant already in the contract on that date |
+| `POST /contracts/{id}/occupants` · `/occupants/{oid}/end` · `/representative` | join (with a `request_id`: a double tap adds one), leave (naming the next representative when needed), change representative | 422 would leave no representative; tenant already in the contract on that date; 404 another landlord's tenant |
+| `POST /contracts/{id}/withdraw` | kind (`rent`, `vehicles`, `evn`, `occupants`) and the day: withdraw that scheduled change (FR-8) | 409 already in force, nothing scheduled that day, a later change to withdraw first |
 | `POST /contracts/{id}/deposits` · `/deposits/{eid}/reverse` · `/opening/confirm-zero` | opening, received, reversal, confirm 0 | 409 settled or cancelled, opening or confirm-0 on a new or notebook-mode contract, second live opening, reversing a reversal, already reversed, request_id reused with other content or contract; 422 amount |
 | `POST /contracts/{id}/move-out` · `/settlements/{sid}/undo` | settle on paper · undo that settlement | 422 date; 409 already settled, amounts changed since the confirmation, settlement not current, a later contract exists, room archived |
 | `POST /contracts/{id}/cancel` · `/delete` | FR-12 | 409 with the reason |
@@ -256,7 +261,9 @@ cross-origin check. Creates and deposit forms carry a hidden `request_id` made w
   any date give `billing.Count` rows that PerPersonLine and PerVehicleLine read correctly for a month. Ending the only representative's
   stay without a new one → 422; the representative leaving on 10/03 with a roommate taking over the same day → one step, no
   zero-length row. A dated row before move-in → 422. Extending the lease from a date keeps the old lease end for an earlier period
-  (`billing.Room` built for each). — FR-8, FR-9
+  (`billing.Room` built for each). A rent rise scheduled for a later year blocks an earlier move-out (422); withdrawing it reopens the
+  old rent and the move-out goes through; a change already in force can't be withdrawn (409), and the database refuses to clear a
+  past end. The same Add occupant request twice → one occupant; two people with the same name from their own forms → two. — FR-8, FR-9
 - [AC-9] Move-out before row 10: for a notebook-mode existing contract with a deposit received in the app, the confirmation shows the
   app amount, "old deposit kept in the notebook" and "no bills yet" on separate lines; after it the room is vacant from that date and a
   deposit entry gets 409. Undo names the settlement and restores the contract; the same undo again, or an undo of a settlement that is

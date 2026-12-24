@@ -372,7 +372,7 @@
   "room.deposit_old": "Tiền cọc cũ",
   "room.deposit_missing": "Chưa ghi",
   "room.contract_next": "Hợp đồng sắp tới",
-  "contract.error_changes_after": "Hợp đồng có thay đổi bắt đầu từ ngày này trở về sau. Chọn ngày trả phòng sau các thay đổi đó, hoặc xem lại hợp đồng.",
+  "contract.error_changes_after": "Hợp đồng có thay đổi từ ngày này trở về sau. Bỏ các thay đổi đó trên trang hợp đồng, hoặc chọn ngày trả phòng sau đó.",
   "contract.error_move_in_changed": "Ngày vào ở đã đổi nên các ô bên dưới đã đổi theo. Kiểm tra lại rồi lưu.",
   "tenant.eyebrow": "Người thuê",
   "tenant.show_id": "Xem số đầy đủ",
@@ -383,5 +383,10 @@
   "tenant.id_clear": "Xóa số CCCD đã lưu",
   "tenant.delete": "Xóa người thuê này",
   "tenant.delete_hint": "Chỉ xóa được người không có trong hợp đồng nào.",
-  "tenant.none": "Chưa có"
+  "tenant.none": "Chưa có",
+  "contract.withdraw": "Bỏ thay đổi từ %s",
+  "contract.withdraw_occupants": "Bỏ các thay đổi người ở từ %s",
+  "contract.error_in_force": "Thay đổi này đã có hiệu lực nên không bỏ được.",
+  "contract.error_nothing_scheduled": "Không có thay đổi nào từ ngày đó.",
+  "contract.error_later_change_first": "Còn thay đổi sau ngày đó. Bỏ thay đổi sau trước."
 }

@@ -125,9 +125,16 @@ type Landlord struct {
 // NewLandlord creates an invented landlord through the owner command's code.
 func (e *Env) NewLandlord(t testing.TB) Landlord {
 	t.Helper()
-	l := Landlord{Name: fmt.Sprintf("Nhà trọ Thử %06d", rand.IntN(1_000_000)), Phone: Phone()}
+	l := Landlord{Name: fmt.Sprintf("Nhà trọ Thử %06d", rand.IntN(1_000_000))}
 	var err error
-	if l.Password, err = admin.CreateLandlord(t.Context(), e.Owner, l.Name, l.Phone); err != nil {
+	// Phones are random and the test database keeps old users, so a collision is retried with a new number.
+	for range 5 {
+		l.Phone = Phone()
+		if l.Password, err = admin.CreateLandlord(t.Context(), e.Owner, l.Name, l.Phone); !errors.Is(err, admin.Refused{Reason: "phone_exists"}) {
+			break
+		}
+	}
+	if err != nil {
 		t.Fatalf("blocked: create landlord: %v", err)
 	}
 	err = e.Owner.QueryRow(t.Context(),
