@@ -153,3 +153,30 @@
   <input id="end-{{.ID}}" name="to" type="month" value="{{$f.V "to"}}"{{if $f.Bad "to"}} aria-invalid="true" aria-describedby="end-{{.ID}}-err"{{end}}>
   <p class="field-hint">{{t "rule.end_hint"}}</p>
 </div>{{end}}
+
+{{/* . is a fieldView: one labelled input of the contract forms; NoEcho never shows a typed value back (ID numbers). */}}
+{{define "field"}}<div class="field">
+  <label for="{{.ID}}"><span>{{t .Label}}</span>{{if .Optional}} <span class="field-optional">{{t "form.optional"}}</span>{{end}}</label>
+  {{if .Hint}}<p class="field-hint">{{t .Hint}}</p>{{end}}
+  {{if .F.Bad .Name}}<p class="field-error" id="{{.ID}}-err">{{tf .F.Key .F.Arg}}</p>{{else if and .NoEcho (.F.V .Name)}}<p class="field-hint">{{t "tenant.id_retype"}}</p>{{end}}
+  {{if .Money}}<div class="money-input">{{end}}<input id="{{.ID}}" name="{{.Name}}" type="{{if .Money}}text{{else}}{{.Type}}{{end}}"{{if or .Money (eq .Type "number")}} inputmode="numeric"{{end}} autocomplete="off" value="{{if not .NoEcho}}{{if .F.Values}}{{.F.V .Name}}{{else}}{{.Default}}{{end}}{{end}}"{{if .F.Bad .Name}} aria-invalid="true" aria-describedby="{{.ID}}-err"{{end}}>{{if .Money}}<span aria-hidden="true">{{"đ"}}</span></div>{{end}}
+</div>{{end}}
+
+{{define "status-occupied"}}<p class="status status-on">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
+  <span>{{t "room.status_occupied"}}</span>
+</p>{{end}}
+
+{{define "status-coming"}}<p class="status status-on">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"></rect><path d="M3 9h18"></path><path d="M8 2v4"></path><path d="M16 2v4"></path></svg>
+  <span>{{t "room.status_coming"}}</span>
+</p>{{end}}
+
+{{/* . is a data-status value (FR-7). */}}
+{{define "status-of"}}{{if eq . "occupied"}}{{template "status-occupied"}}{{else if eq . "occupied-repair"}}<p class="status status-warn">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"></path></svg>
+  <span><span>{{t "room.status_occupied"}}</span> {{"·"}} <span>{{t "room.status_repair"}}</span></span>
+</p>{{else if eq . "repair"}}{{template "status-repair"}}{{else if eq . "coming"}}{{template "status-coming"}}{{else}}{{template "status-vacant"}}{{end}}{{end}}
+
+{{/* . is a *bool: yes, no or not known yet (Q-29). */}}
+{{define "tri-text"}}{{if not .}}{{t "evn.unknown"}}{{else if derefb .}}{{t "evn.yes"}}{{else}}{{t "evn.no"}}{{end}}{{end}}

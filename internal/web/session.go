@@ -82,7 +82,8 @@ func (a *app) inTx(ctx context.Context, landlordID, userID string, fn func(pgx.T
 }
 
 type pageView struct {
-	Name string
+	Name       string
+	NeedsSetup bool // Home shows "Start here" until setup is done (SPEC-04 §3)
 }
 
 func (a *app) render(w http.ResponseWriter, status int, lang, page string, v any) {
@@ -109,7 +110,8 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 	}
 	var v pageView
 	if err := a.inTx(r.Context(), s.landlordID, s.userID, func(tx pgx.Tx) error {
-		return tx.QueryRow(r.Context(), `SELECT name FROM landlords WHERE id = $1`, s.landlordID).Scan(&v.Name)
+		return tx.QueryRow(r.Context(), `SELECT name, NOT EXISTS (SELECT 1 FROM rental_setup) FROM landlords WHERE id = $1`,
+			s.landlordID).Scan(&v.Name, &v.NeedsSetup)
 	}); err != nil {
 		a.unavailable(w, r, err)
 		return

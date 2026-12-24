@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" (t "contract.new_title")}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" .Back)}}
+  <div class="page-body">
+    <main class="main">
+      <a class="back-link" href="/rooms/{{.Room.ID}}"><span aria-hidden="true">{{"‹"}}</span>{{.Room.Name}}</a>
+      <div class="page-header">
+        <p class="eyebrow">{{.Building.Name}}</p>
+        <h1 class="page-title"><span>{{t "contract.new_title"}}</span> {{.Room.Name}}</h1>
+      </div>
+      {{template "page-alert" .Alert}}
+      {{if .NoSetup}}<a class="btn btn-primary" href="/setup">{{t "setup.home_link"}}</a>
+      {{else}}{{$f := .Form}}<form class="stack-form" method="post" action="/rooms/{{.Room.ID}}/contracts" novalidate>
+        <input type="hidden" name="request_id" value="{{rid}}">
+        <input type="hidden" name="shown_for" value="{{.Shape}}">
+        {{template "form-alert" $f}}
+        {{template "field" (field $f "c-in" "move_in" "contract.move_in" "date" "hint=contract.move_in_hint")}}
+        {{if .Existing}}<div class="alert alert-warn" role="note">
+          {{template "error-icon"}}
+          <p>{{tf "contract.existing_note" (month .First)}}</p>
+        </div>{{else if not .MoveInSet}}<p class="field-hint">{{t "contract.existing_later"}}</p>{{end}}
+
+        <h2 class="section-title">{{t "contract.tenants"}}</h2>
+        {{if $f.Bad "representative"}}<p class="field-error">{{t $f.Key}}</p>{{end}}
+        <fieldset class="inline-card stack-form">
+          <legend class="card-title"><span>{{t "contract.tenant"}}</span> {{"1"}}</legend>
+          {{template "tenant-slot" (slotOf . 0)}}
+        </fieldset>
+        <details class="inline-card"{{if .OthersOpen}} open{{end}}>
+          <summary>{{t "contract.add_tenant"}}</summary>
+          {{$v := .}}{{range .Others}}<fieldset class="stack-form">
+            <legend class="card-title"><span>{{t "contract.tenant"}}</span> {{add1 .}}</legend>
+            {{template "tenant-slot" (slotOf $v .)}}
+          </fieldset>{{end}}
+        </details>
+
+        <h2 class="section-title">{{t "contract.terms"}}</h2>
+        {{template "field" (field $f "c-rent" "rent" "contract.rent" "text" "money")}}
+        {{template "field" (field $f "c-veh" "vehicles" "contract.vehicles" "number")}}
+
+        {{if .Readings}}<h2 class="section-title">{{t "contract.readings"}}</h2>
+        <p class="field-hint">{{if .Existing}}{{tf "contract.readings_existing" (month .First)}}{{else}}{{t "contract.readings_new"}}{{end}}</p>
+        {{range .Readings}}{{template "field" (field $f (print "c-r-" .) (print "reading_" .) (print "contract.reading_" .) "number")}}{{end}}{{end}}
+
+        <h2 class="section-title">{{t "contract.deposit"}}</h2>
+        {{if and .Existing .AppMode}}{{template "field" (field $f "c-open" "opening_deposit" "contract.opening_deposit" "text" "money" "hint=contract.opening_hint")}}
+        {{else if .Existing}}<p class="summary-card" data-deposit="notebook">{{t "contract.opening_notebook"}}</p>{{end}}
+        {{template "field" (field $f "c-dep" "deposit" "contract.deposit_now" "text" "money" "optional")}}
+
+        <details class="inline-card"{{if or ($f.Bad "lease_end") ($f.Bad "declared_people") ($f.Bad "category")}} open{{end}}>
+          <summary>{{t "contract.evn"}}</summary>
+          <div class="stack-form">
+            <p class="field-hint">{{t "contract.evn_hint"}}</p>
+            {{template "evn-fields" (evnOf $f .Choices .Tri "c")}}
+          </div>
+        </details>
+
+        <div class="action-footer">
+          <button class="btn btn-primary" type="submit">{{t "contract.save"}}</button>
+        </div>
+      </form>{{end}}
+    </main>
+  </div>
+</div>
+</body>
+</html>
+
+{{/* . is a slotView: one tenant, picked from her tenants or typed. */}}
+{{define "tenant-slot"}}{{$f := .F}}{{$n := .N}}{{if .Picks}}<div class="field">
+  <label for="t{{$n}}-pick">{{t "tenant.pick"}}</label>
+  {{if $f.Bad (print "tenant_pick_" $n)}}<p class="field-error">{{t $f.Key}}</p>{{end}}
+  <select id="t{{$n}}-pick" name="tenant_pick_{{$n}}"><option value="">{{t "tenant.pick_none"}}</option>{{range .Picks}}<option value="{{.ID}}"{{if eq ($f.V (print "tenant_pick_" $n)) .ID}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+</div>{{end}}
+{{template "field" (field $f (print "t" $n "-name") (print "tenant_name_" $n) "tenant.full_name" "text")}}
+{{template "field" (field $f (print "t" $n "-phone") (print "tenant_phone_" $n) "tenant.phone" "tel" "optional")}}
+{{template "field" (field $f (print "t" $n "-id") (print "tenant_id_number_" $n) "tenant.id_number" "text" "optional" "noecho" "hint=tenant.id_hint")}}
+<label class="check-row"><input type="radio" name="representative" value="{{$n}}"{{if eq ($f.V "representative") $n}} checked{{end}}> <span>{{t "contract.representative"}}</span></label>{{end}}
+
+{{/* . is an evnView: the EVN facts, each "not known yet" when blank (Q-29). */}}
+{{define "evn-fields"}}{{$f := .F}}{{$p := .P}}<fieldset class="field choice-group">
+  <legend>{{t "evn.category"}}</legend>
+  {{if $f.Bad "category"}}<p class="field-error">{{t $f.Key}}</p>{{end}}
+  <label class="check-row"><input type="radio" name="category" value=""{{if not ($f.V "category")}} checked{{end}}> <span>{{t "evn.unknown"}}</span></label>
+  {{range .Choices}}<label class="check-row"><input type="radio" name="category" value="{{.}}"{{if eq ($f.V "category") .}} checked{{end}}> <span>{{t (print "evn." .)}}</span></label>
+  {{end}}
+</fieldset>
+{{$tri := .Tri}}{{range (list "fully_declared" "direct_supplier")}}{{$name := .}}<fieldset class="field choice-group">
+  <legend>{{t (print "evn." $name)}}</legend>
+  {{range $tri}}<label class="check-row"><input type="radio" name="{{$name}}" value="{{.}}"{{if eq ($f.V $name) .}} checked{{end}}> <span>{{t (print "evn.tri_" (or . "unknown"))}}</span></label>
+  {{end}}
+</fieldset>{{end}}
+{{template "field" (field $f (print $p "-people") "declared_people" "evn.declared_people" "number" "optional")}}
+{{template "field" (field $f (print $p "-lease") "lease_end" "evn.lease_end" "date" "optional")}}{{end}}

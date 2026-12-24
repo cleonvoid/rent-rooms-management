@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" (t "setup.title")}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" .Back)}}
+  <div class="page-body">
+    <main class="main">
+      <a class="back-link" href="/"><span aria-hidden="true">{{"‹"}}</span>{{t "home.nav_title"}}</a>
+      <h1 class="page-title">{{t "setup.title"}}</h1>
+      {{template "page-alert" (and (not .Form.Field) .Form.Key)}}
+      {{if .Fixed}}<dl class="summary-card">
+        <div><dt>{{t "setup.first_period"}}</dt><dd>{{.Form.V "first_period"}}</dd></div>
+        <div><dt>{{t "setup.deposit_mode"}}</dt><dd>{{t (print "setup.mode_" (.Form.V "deposit_mode") "_short")}}</dd></div>
+      </dl>
+      <p class="muted">{{t "setup.fixed"}}</p>
+      {{else}}<form class="stack-form" method="post" action="/setup" novalidate>
+        {{template "form-alert" .Form}}
+        <div class="field">
+          <label for="s-first">{{t "setup.first_period"}}</label>
+          <p class="field-hint">{{t "setup.first_period_hint"}}</p>
+          {{if .Form.Bad "first_period"}}<p class="field-error" id="s-first-err">{{t .Form.Key}}</p>{{end}}
+          <input id="s-first" name="first_period" type="month" value="{{.Form.V "first_period"}}"{{if .Form.Bad "first_period"}} aria-invalid="true" aria-describedby="s-first-err"{{end}}>
+        </div>
+        <fieldset class="field choice-group">
+          <legend>{{t "setup.deposit_mode"}}</legend>
+          {{if .Form.Bad "deposit_mode"}}<p class="field-error">{{t .Form.Key}}</p>{{end}}
+          {{$f := .Form}}{{range (list "app" "notebook")}}<label class="check-row"><input type="radio" name="deposit_mode" value="{{.}}"{{if eq ($f.V "deposit_mode") .}} checked{{end}}> <span>{{t (print "setup.mode_" .)}}</span></label>
+          {{end}}
+          <p class="field-hint">{{t "setup.mode_hint"}}</p>
+        </fieldset>
+        <div class="alert alert-warn" role="note">
+          {{template "error-icon"}}
+          <p>{{t "setup.fixed_note"}}</p>
+        </div>
+        <div class="action-footer">
+          <button class="btn btn-primary" type="submit">{{t "setup.save"}}</button>
+        </div>
+      </form>{{end}}
+    </main>
+  </div>
+</div>
+</body>
+</html>

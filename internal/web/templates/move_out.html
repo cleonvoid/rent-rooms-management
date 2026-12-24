@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" .Room.Name}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" .Back)}}
+  <div class="page-body">
+    <main class="main">
+      <a class="back-link" href="/contracts/{{.ID}}"><span aria-hidden="true">{{"‹"}}</span><span>{{t "contract.eyebrow"}}</span></a>
+      <h1 class="page-title"><span>{{t "contract.move_out"}}</span> {{.Room.Name}}</h1>
+      {{template "page-alert" .Alert}}
+      <div class="alert alert-warn" role="note">
+        <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h12v17H6a2 2 0 0 0-2 2"></path></svg>
+        <p>{{t "move_out.note"}}</p>
+      </div>
+      <ul class="admin-list">
+        <li class="admin-row" data-line="deposit-app"><span class="admin-row-name">{{t "move_out.deposit_app"}}</span><span class="row-detail"><strong>{{money .Dep.Held}}</strong></span></li>
+        <li class="admin-row" data-line="deposit-notebook"{{if eq .Dep.Opening "missing"}} data-opening="missing"{{end}}><span class="admin-row-name">{{t "move_out.deposit_notebook"}}</span><span class="row-detail">{{if .Dep.Notebook}}{{t "move_out.notebook_check"}}{{else if eq .Dep.Opening "missing"}}<strong>{{t "move_out.opening_missing"}}</strong>{{else}}{{t "move_out.notebook_none"}}{{end}}</span></li>
+        <li class="admin-row" data-line="balance"><span class="admin-row-name">{{t "move_out.balance"}}</span><span class="row-detail">{{t "move_out.no_bills"}}</span></li>
+      </ul>
+      {{if not .Closed}}<form class="stack-form" method="post" action="/contracts/{{.ID}}/move-out" novalidate>
+        <input type="hidden" name="request_id" value="{{rid}}">
+        <input type="hidden" name="seen_held" value="{{.Dep.Held}}">
+        <input type="hidden" name="seen_entry" value="{{.Dep.LastEntryID}}">
+        {{if .Form.Field}}{{template "form-alert" .Form}}{{end}}
+        {{template "field" (field .Form "m-out" "moved_out_on" "move_out.date" "date" "hint=move_out.date_hint")}}
+        <div class="action-footer">
+          <button class="btn btn-primary" type="submit">{{t "move_out.confirm"}}</button>
+        </div>
+      </form>{{end}}
+    </main>
+  </div>
+</div>
+</body>
+</html>

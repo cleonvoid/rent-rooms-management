@@ -19,12 +19,12 @@
       <section class="section" aria-labelledby="rooms-h">
         <h2 id="rooms-h" class="section-title"><span>{{t "building.rooms"}}</span> <span class="count">{{len .Rooms}}</span></h2>
         {{if .Rooms}}<ul class="admin-list">
-          {{range .Rooms}}<li class="admin-row list-link" data-room="{{.ID}}" data-status="{{if .UnderRepair}}repair{{else}}vacant{{end}}">
+          {{$st := .Statuses}}{{$lets := .Lets}}{{range .Rooms}}<li class="admin-row list-link" data-room="{{.ID}}" data-status="{{index $st .ID}}">
             <a class="row-link" href="/rooms/{{.ID}}">
               <span class="admin-row-name">{{.Name}}</span>
-              <span class="row-detail">{{if .ListRent}}<span>{{t "room.list_rent"}}</span> {{money (deref .ListRent)}}{{else}}{{t "room.no_list_rent"}}{{end}}</span>
+              {{$l := index $lets .ID}}<span class="row-detail">{{if $l.Occupied}}{{$l.Name}} {{"·"}} {{money $l.Rent}}{{else if $l.Coming}}<span>{{t "room.moves_in"}}</span> {{date $l.ComingOn}}{{else if .ListRent}}<span>{{t "room.list_rent"}}</span> {{money (deref .ListRent)}}{{else}}{{t "room.no_list_rent"}}{{end}}</span>
             </a>
-            {{if .UnderRepair}}{{template "status-repair"}}{{else}}{{template "status-vacant"}}{{end}}
+            {{template "status-of" (index $st .ID)}}
           </li>{{end}}
         </ul>{{else}}<p class="muted">{{t "building.no_rooms"}}</p>{{end}}
 

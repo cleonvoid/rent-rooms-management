@@ -36,6 +36,7 @@ const (
 	DateOutside       Reason = "date_outside"       // before move-in or on/after move-out
 	TenantInContract  Reason = "tenant_in_contract" // a tenant in a contract can't be deleted
 	Unreadable        Reason = "unreadable"         // a stored ID number doesn't open with this key
+	ChangesAfter      Reason = "changes_after"      // a dated change starts on or after the move-out date
 )
 
 // Error is a refusal.

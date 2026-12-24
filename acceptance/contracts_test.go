@@ -581,3 +581,84 @@ func TestContractsDatabaseDown(t *testing.T) {
 		t.Error("the server log holds the tenant's name")
 	}
 }
+
+// moveOut settles c on day through the confirmation page and returns the response.
+func (h house) moveOut(t *testing.T, c, day string) resp {
+	t.Helper()
+	confirm := h.b.get("/contracts/" + c + "/move-out")
+	return h.b.send("/contracts/"+c+"/move-out", url.Values{"request_id": {attr(t, confirm, `name="request_id" value`)}, "moved_out_on": {day},
+		"seen_held": {attr(t, confirm, `name="seen_held" value`)}, "seen_entry": {attr(t, confirm, `name="seen_entry" value`)}})
+}
+
+// C-04-007 review: an unknown deposit never reads 0 đ; retries, refusals and scheduled changes behave on the pages.
+func TestContractPageReview(t *testing.T) {
+	s := newServer(t, opts{})
+
+	// A notebook deposit and a reversed opening are unknown, not 0 đ (AC-4).
+	n := newHouse(t, s, "notebook")
+	old := n.let(t, n.p1, n.letForm(t, n.p1, "2025-06-10", nil))
+	wantNotIn(t, n.b.get("/contracts/"+old), `>0 đ<`)
+	wantNotIn(t, n.b.get("/rooms/"+n.p1), `>0 đ<`)
+	h := newHouse(t, s, "app")
+	c := h.let(t, h.p1, h.letForm(t, h.p1, "2025-06-10", url.Values{"opening_deposit": {"2.000.000"}}))
+	page := h.b.get("/contracts/" + c)
+	h.b.sent("/contracts/"+c+"/deposits/"+attr(t, page, `data-entry`)+"/reverse",
+		url.Values{"request_id": {h.b.formID("/contracts/" + c)}, "on": {attr(t, page, `name="on" value`)}})
+	page = h.b.get("/contracts/" + c)
+	wantIn(t, page, `data-opening="missing"`)
+	wantNotIn(t, page, `>0 đ<`)
+	wantIn(t, h.b.get("/contracts/"+c+"/move-out"), `data-opening="missing"`)
+
+	// A form shown for a new tenancy and posted with an earlier move-in is shown again with the old-deposit field.
+	shape := attr(t, h.b.get("/rooms/"+h.p3+"/contracts/new"), `name="shown_for" value`)
+	again := h.b.send("/rooms/"+h.p3+"/contracts", h.letForm(t, h.p3, "2025-06-10", url.Values{"shown_for": {shape}}))
+	wantStatus(t, again, http.StatusUnprocessableEntity)
+	wantIn(t, again, `name="opening_deposit"`, `aria-describedby="c-in-err"`)
+
+	// A refusal in the third tenant slot shows beside that slot, with the roommates' section open.
+	third := h.b.send("/rooms/"+h.p3+"/contracts", h.letForm(t, h.p3, "2027-03-05",
+		url.Values{"tenant_name_2": {"Người Thứ Ba"}, "tenant_phone_2": {"09abc"}}))
+	wantStatus(t, third, http.StatusUnprocessableEntity)
+	wantIn(t, third, `aria-describedby="t2-phone-err"`, `<details class="inline-card" open>`)
+
+	// Add occupant twice with the same content: one occupant.
+	c2 := h.let(t, h.p2, h.letForm(t, h.p2, "2027-03-05", nil))
+	p2 := "/contracts/" + c2
+	add := url.Values{"from": {"2027-04-01"}, "tenant_name": {"Người Ở Cùng Thử"}, "tenant_phone": {"0900000099"}}
+	h.b.sent(p2+"/occupants", add)
+	h.b.sent(p2+"/occupants", add)
+	if n := one(t, s.env, `SELECT count(*) FROM contract_occupants WHERE contract_id = $1`, c2); n != "2" {
+		t.Errorf("occupants after a double tap: %s, want 2", n)
+	}
+
+	// A representative from a later day doesn't title the page yet.
+	other := one(t, s.env, `SELECT t.id::text FROM tenants t JOIN contract_occupants o ON o.tenant_id = t.id
+		WHERE o.contract_id = $1 AND t.full_name = 'Người Ở Cùng Thử'`, c2)
+	h.b.sent(p2+"/representative", url.Values{"from": {"2045-01-01"}, "tenant": {other}})
+	wantIn(t, h.b.get(p2), `<h1 class="page-title">P2 · Người Thuê Thử</h1>`)
+
+	// A 409 on a sub-form keeps the form open with what she typed.
+	rid := h.b.formID(p2)
+	h.b.sent(p2+"/deposits", url.Values{"request_id": {rid}, "type": {"received"}, "amount": {"100.000"}, "on": {"2027-03-05"}})
+	reused := h.b.send(p2+"/deposits", url.Values{"request_id": {rid}, "type": {"received"}, "amount": {"777.000"}, "on": {"2027-03-05"}})
+	wantStatus(t, reused, http.StatusConflict)
+	wantIn(t, reused, `value="777.000"`, `id="deposits" open`)
+
+	// A move-out before a scheduled change is refused.
+	h.b.sent(p2+"/rent", url.Values{"from": {"2044-01"}, "rent": {"3.500.000"}})
+	wantStatus(t, h.moveOut(t, c2, "2028-01-01"), http.StatusUnprocessableEntity)
+
+	// Setup refused once fixed shows what is stored, not the attempt.
+	fixed := h.b.send("/setup", url.Values{"first_period": {"2030-05"}, "deposit_mode": {"notebook"}})
+	wantStatus(t, fixed, http.StatusConflict)
+	wantIn(t, fixed, "2027-01")
+	wantNotIn(t, fixed, "2030-05")
+
+	// After a move-out is undone, delete is no longer offered.
+	c3 := h.let(t, h.p3, h.letForm(t, h.p3, "2027-03-05", nil))
+	wantIn(t, h.b.get("/contracts/"+c3), `/contracts/`+c3+`/delete"`)
+	wantStatus(t, h.moveOut(t, c3, "2027-06-01"), http.StatusSeeOther)
+	h.b.sent("/contracts/"+c3+"/settlements/"+attr(t, h.b.get("/contracts/"+c3), `data-settlement`)+"/undo",
+		url.Values{"request_id": {h.b.formID("/contracts/" + c3)}})
+	wantNotIn(t, h.b.get("/contracts/"+c3), `/contracts/`+c3+`/delete"`)
+}

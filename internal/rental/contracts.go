@@ -626,13 +626,27 @@ func reissue(ctx context.Context, tx pgx.Tx, contractID string, p presence, on t
 
 // AddOccupant adds a tenant from a date and returns the occupant row's id.
 func AddOccupant(ctx context.Context, tx pgx.Tx, key Key, contractID string, from time.Time, o Occupant) (string, error) {
+	var clean NewTenant
 	if o.TenantID == "" {
-		if _, err := cleanTenant(o.New, ""); err != nil {
+		var err error
+		if clean, err = cleanTenant(o.New, ""); err != nil {
 			return "", err
 		}
 	}
 	if _, err := changing(ctx, tx, contractID, from); err != nil {
 		return "", err
+	}
+	if o.TenantID == "" { // a double tap: the same new person from the same day is the first one (the contract lock serializes them)
+		var id string
+		err := tx.QueryRow(ctx, `SELECT o.id::text FROM contract_occupants o JOIN tenants t ON t.id = o.tenant_id
+			WHERE o.contract_id = $1 AND o.valid_from = $2::date AND t.full_name = $3 AND coalesce(t.phone, '') = $4 LIMIT 1`,
+			contractID, from.Format(time.DateOnly), clean.FullName, clean.Phone).Scan(&id)
+		if err == nil {
+			return id, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		}
 	}
 	if o.Representative { // refuse before writing: the current representative's row can't end before it starts
 		cur, err := openRow(ctx, tx, `contract_id = $1 AND representative`, contractID)

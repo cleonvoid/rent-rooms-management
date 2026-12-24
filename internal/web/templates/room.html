@@ -12,8 +12,25 @@
       <div class="page-header">
         <p class="eyebrow">{{t "room.eyebrow"}}</p>
         <h1 class="page-title">{{.Room.Name}}</h1>
+        {{template "status-of" .Status}}
       </div>
       {{template "page-alert" .Alert}}
+
+      {{with .Contract}}<section class="summary-card" aria-labelledby="now-h">
+        <h2 id="now-h" class="card-title">{{if .Coming}}{{t "room.contract_next"}}{{else}}{{t "room.contract_now"}}{{end}}</h2>
+        {{range $i, $n := .Names}}{{if eq $i 0}}<p class="admin-row-name">{{$n}} <span class="tag tag-own">{{t "contract.rep_tag"}}</span></p>{{else}}<p class="row-detail">{{$n}}</p>{{end}}{{end}}
+        <dl>
+          <div><dt>{{t "contract.move_in"}}</dt><dd>{{date .Start}}</dd></div>
+          <div><dt>{{t "contract.rent_short"}}</dt><dd>{{money .Rent}}</dd></div>
+          <div><dt>{{t "contract.vehicles_short"}}</dt><dd>{{.Vehicles}}</dd></div>
+          {{if .Readings}}<div><dt>{{t "contract.readings"}}</dt><dd>{{range $i, $r := .Readings}}{{if $i}} {{"·"}} {{end}}<span>{{t (print "kind." $r.Kind)}}</span> {{groupDigits $r.Value}}{{end}}</dd></div>{{end}}
+          {{if or .Dep.Notebook (eq .Dep.Opening "missing")}}<div><dt>{{t "room.deposit_old"}}</dt><dd>{{if .Dep.Notebook}}{{t "contract.deposit_notebook_short"}}{{else}}{{t "room.deposit_missing"}}{{end}}</dd></div>
+          {{if gt .Dep.Held 0}}<div><dt>{{t "deposit.app_only"}}</dt><dd>{{money .Dep.Held}}</dd></div>{{end}}
+          {{else}}<div><dt>{{t "contract.deposit_held"}}</dt><dd>{{money .Dep.Held}}</dd></div>{{end}}
+        </dl>
+        <a class="btn btn-secondary" href="/contracts/{{.ID}}">{{t "room.open_contract"}}</a>
+      </section>{{end}}
+      {{if .CanLet}}<a class="btn btn-primary" href="/rooms/{{.Room.ID}}/contracts/new">{{t "contract.new_title"}}</a>{{end}}
 
       {{if .Room.Archived}}<div class="alert alert-warn" role="status">
         <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"></rect><path d="M5 9v10h14V9"></path><path d="M10 13h4"></path></svg>
@@ -26,6 +43,16 @@
         {{template "room-fields" .Form}}
         <button class="btn btn-secondary" type="submit">{{t "form.save"}}</button>
       </form>{{end}}
+
+      {{if .Earlier}}<section class="section" aria-labelledby="past-h">
+        <h2 id="past-h" class="section-title">{{t "room.past_contracts"}}</h2>
+        <ul class="admin-list">
+          {{range .Earlier}}<li class="admin-row list-link"><a class="row-link" href="/contracts/{{.ID}}">
+            <span class="admin-row-name">{{range $i, $n := .Names}}{{if eq $i 0}}{{$n}}{{end}}{{end}}</span>
+            <span class="row-detail">{{date .Start}}{{if not .MovedOut.IsZero}} {{"–"}} {{date .MovedOut}}{{end}} {{"·"}} {{if .Cancelled}}<span>{{t "contract.cancelled_tag"}}</span>{{else if .Coming}}<span>{{t "room.status_coming"}}</span>{{else}}<span>{{t "contract.settled_tag"}}</span>{{end}}</span>
+          </a></li>{{end}}
+        </ul>
+      </section>{{end}}
 
       <section class="section" aria-labelledby="room-fees-h">
         <h2 id="room-fees-h" class="section-title">{{t "room.fees"}}</h2>

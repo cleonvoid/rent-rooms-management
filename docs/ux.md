@@ -24,14 +24,16 @@ Status: Draft, 2026-12-22. The [Login and Home mock-up](mockups/login-home.html)
 | Home (Trang chính) | Sees this month: rooms missing readings, bills to issue, who still owes | 1, then filled by 5-7 |
 | Buildings and rooms (Nhà trọ, Phòng) | Adds rooms, sees which are vacant | 3 |
 | Prices (Cách tính tiền) | Sets fees for the building, or for one room | 3 |
+| First setup (Bắt đầu dùng ứng dụng) | Picks the first app month and where old deposits are kept; Home shows "Start here" until done | 4 |
 | Room (Chi tiết phòng) | Sees the tenant, deal, balance, bills and payments | 4, 6, 7 |
 | New contract (Cho thuê phòng) | Enters tenants, rent, deposit and starting readings for a new or existing rental | 4 |
+| Contract (Hợp đồng) | Sees and changes rent, vehicles, people, EVN facts and deposits; cancels or deletes one entered by mistake | 4 |
 | **Monthly readings (Ghi điện nước)** | **Types two numbers per room** | 5 |
 | Check and issue (Chốt phiếu) | Reviews all bills, fixes problems, issues them | 6 |
 | Bill (Phiếu tiền phòng) | Adjusts, voids, shares | 6, 9 |
 | Who owes (Còn nợ) | Sees who owes what, records a payment | 7 |
 | Public bill page | The tenant sees the bill and pays with VietQR. No login | 9 |
-| Move-out (Trả phòng) | Final readings, settlement, deposit refund | 10 |
+| Move-out (Trả phòng) | Row 4: confirms a move-out settled in the notebook (deposit in the app, notebook deposit, balance) and can undo it. Row 10: final readings, settlement, deposit refund | 4, 10 |
 | Export (Xuất dữ liệu) | Downloads CSV for a period | 11 |
 
 ### First setup
@@ -43,6 +45,15 @@ Ask once for the whole landlord account how to handle deposits already held. If 
 still held for each existing contract, including zero. If she chooses paper, skip those fields and flag the manual deposit
 check at move-out. Never display a notebook deposit as a known zero or include it in an automatic refund.
 Both options allow new deposits in the app.
+
+### Contract pages (row 4)
+
+- The building list shows each let room's representative and rent, or "Vào ở từ <date>" for a booked one.
+- The Room page puts the current contract (people, rent, vehicles, deposit) right under the heading, earlier contracts below.
+- New contract asks for an old deposit and the last billed readings only once the move-in date is before the first app month.
+- Each change on the Contract page sits in its own collapsed section, so the page reads as a summary first.
+- Deposit entries are never edited: "Hủy khoản này (ghi nhầm)" adds a cancelling entry dated today.
+- ID numbers show only as ••••••••1234. A refused form keeps everything she typed except the ID number, which is cleared with a hint.
 
 ### Try the readings screen early
 

@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,6 +70,13 @@ func New(cfg Config) http.Handler {
 			"ruleForm":  func(f form, methods []string, id string) ruleFormView { return ruleFormView{f, methods, id} },
 			"form0":     func() form { return form{} },
 			"ruleRowOf": func(r ruleRow, v feeView) ruleRowView { return ruleRowView{r, v.Fee.Kind, v.EndRule, v.EndForm} },
+			"rid":       newRequestID, // a fresh request_id for each form shown (SPEC-04 §3 Routes)
+			"date":      dateText, "field": field, "iso": func(t time.Time) string { return t.Format(time.DateOnly) },
+			"derefb": func(p *bool) bool { return *p },
+			"today":  func() string { return a.today().Format(time.DateOnly) }, "hasPrefix": strings.HasPrefix,
+			"lastDay": func(t time.Time) time.Time { return t.AddDate(0, 0, -1) }, // periods end exclusive
+			"slotOf":  slotOf, "evnOf": evnOf, "add1": func(i int) int { return i + 1 }, "list": func(s ...string) []string { return s },
+			"slot": func(prefix string, i int) string { return fmt.Sprintf("%s_%d", prefix, i) },
 			"tf": func(key, arg string) string { // a message with one %s, such as a month
 				if arg == "" {
 					return t(key)
@@ -105,6 +113,9 @@ func New(cfg Config) http.Handler {
 		"POST /rules/{id}/end":              a.endRule,
 		"POST /rules/{id}/delete":           a.deleteRule,
 	} {
+		mux.HandleFunc(pattern, a.landlord(h))
+	}
+	for pattern, h := range a.contractRoutes() { // SPEC-04 §3 Routes
 		mux.HandleFunc(pattern, a.landlord(h))
 	}
 	mux.HandleFunc("GET /admin", a.admin("list", true, a.adminList))

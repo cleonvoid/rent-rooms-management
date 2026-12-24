@@ -343,6 +343,18 @@ func Settle(ctx context.Context, tx pgx.Tx, s Settlement) (string, error) {
 	if !s.MoveOut.After(c.start) {
 		return "", &Error{Reason: InvalidInput, Field: "moved_out_on"}
 	}
+	// Changes lock the contract too, so none can be scheduled after this check.
+	var later bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM contract_rents WHERE contract_id = $1 AND valid_from >= $2::date)
+		OR EXISTS (SELECT 1 FROM contract_vehicles WHERE contract_id = $1 AND valid_from >= $2::date)
+		OR EXISTS (SELECT 1 FROM contract_evn_facts WHERE contract_id = $1 AND valid_from >= $2::date)
+		OR EXISTS (SELECT 1 FROM contract_occupants WHERE contract_id = $1 AND (valid_from >= $2::date OR valid_to > $2::date))`,
+		s.ContractID, s.MoveOut.Format(time.DateOnly)).Scan(&later); err != nil {
+		return "", err
+	}
+	if later {
+		return "", &Error{Reason: ChangesAfter, Field: "moved_out_on"}
+	}
 	n, last, err := held(ctx, tx, s.ContractID)
 	if err != nil {
 		return "", err
@@ -457,21 +469,28 @@ func CancelContract(ctx context.Context, tx pgx.Tx, contractID, reason string) e
 	return err
 }
 
+// Deletable reports whether a contract has no deposit entry, no settlement (undone ones count) and no reading but its start readings.
+func Deletable(ctx context.Context, tx pgx.Tx, contractID string) (bool, error) {
+	var history bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deposit_entries WHERE contract_id = $1)
+		OR EXISTS (SELECT 1 FROM paper_settlements WHERE contract_id = $1)
+		OR EXISTS (SELECT 1 FROM readings WHERE contract_id = $1 AND type <> 'start')`, contractID).Scan(&history)
+	return !history, err
+}
+
 // DeleteContract deletes a contract with no deposit entry, no settlement and no reading but its start readings.
 func DeleteContract(ctx context.Context, tx pgx.Tx, contractID string) error {
 	if _, err := lockContract(ctx, tx, contractID); err != nil {
 		return err
 	}
-	var history bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deposit_entries WHERE contract_id = $1)
-		OR EXISTS (SELECT 1 FROM paper_settlements WHERE contract_id = $1)
-		OR EXISTS (SELECT 1 FROM readings WHERE contract_id = $1 AND type <> 'start')`, contractID).Scan(&history); err != nil {
+	ok, err := Deletable(ctx, tx, contractID)
+	if err != nil {
 		return err
 	}
-	if history {
+	if !ok {
 		return &Error{Reason: HasHistory}
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM contracts WHERE id = $1`, contractID)
+	_, err = tx.Exec(ctx, `DELETE FROM contracts WHERE id = $1`, contractID)
 	if pgCode(err) == "23503" { // a row a later row adds that blocks the delete
 		return &Error{Reason: HasHistory}
 	}

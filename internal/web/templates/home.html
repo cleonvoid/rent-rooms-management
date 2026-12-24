@@ -15,6 +15,14 @@
         <h1 class="home-title">{{.Name}}</h1>
         <span class="home-role-pill">{{t "home.landlord_label"}}</span>
       </div>
+      {{if .NeedsSetup}}<section class="home-card" aria-labelledby="setup-heading">
+        <div class="home-icon-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>
+        </div>
+        <h2 id="setup-heading" class="home-card-title">{{t "setup.home_title"}}</h2>
+        <p class="home-card-body">{{t "setup.home_body"}}</p>
+        <a class="btn btn-primary" href="/setup">{{t "setup.home_link"}}</a>
+      </section>{{end}}
       <section class="home-card" aria-labelledby="empty-heading">
         <div class="home-icon-badge" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

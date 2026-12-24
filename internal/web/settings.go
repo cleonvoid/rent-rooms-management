@@ -53,7 +53,7 @@ func (a *app) landlord(next func(http.ResponseWriter, *http.Request, session)) h
 		case s.admin:
 			http.NotFound(w, r)
 		default:
-			for _, name := range []string{"id", "fee"} { // a malformed id is not found, never a database error
+			for _, name := range []string{"id", "fee", "oid", "eid", "sid"} { // a malformed id is not found, never a database error
 				if v := r.PathValue(name); v != "" && !uuidText.MatchString(v) {
 					http.NotFound(w, r)
 					return
@@ -169,8 +169,10 @@ type buildingView struct {
 	Back     string
 	Building buildingRow
 	Rooms    []roomRow
-	RoomForm form // add a room
-	EditForm form // edit the building
+	Statuses map[string]string     // room id → data-status (FR-7)
+	Lets     map[string]roomStatus // room id → who lives there or moves in
+	RoomForm form                  // add a room
+	EditForm form                  // edit the building
 	Alert    string
 	EditOpen bool
 	Month    time.Time // the month the fees' prices are for
@@ -191,6 +193,10 @@ type roomView struct {
 	Fees              []appliedRow
 	RuleForm          form // a refused room rule, for fee RuleFee
 	RuleFee           string
+	Contract          *roomContract // the contract covering today, or the coming one
+	Earlier           []roomContract
+	Status            string
+	CanLet            bool // not archived and no contract without a move-out (a room settled for a later day can be booked, FR-10)
 }
 
 // buildings is GET /buildings: exactly one building opens it, unless ?all=1 (Q-23).
@@ -268,6 +274,14 @@ func (a *app) showBuilding(w http.ResponseWriter, r *http.Request, s session, f 
 		var err error
 		if v.Rooms, err = pgx.CollectRows(rows, pgx.RowToStructByPos[roomRow]); err != nil {
 			return nil, err
+		}
+		st, err := a.roomStatuses(r, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		v.Statuses, v.Lets = map[string]string{}, st
+		for _, x := range v.Rooms {
+			v.Statuses[x.ID] = statusOf(st[x.ID], x.UnderRepair)
 		}
 		v.Month, v.Kinds, v.Methods = a.monthNow(), []string{"electricity", "water", "other"}, allMethods
 		if v.Fees, err = loadFees(r, tx, id, v.Month); err != nil {
@@ -407,6 +421,20 @@ func (a *app) showRoom(w http.ResponseWriter, r *http.Request, s session, f form
 				return nil, errNotFound
 			}
 		}
+		if v.Contract, v.Earlier, err = a.roomContracts(r, tx, id); err != nil {
+			return nil, err
+		}
+		v.CanLet = !v.Room.Archived
+		for _, c := range append(v.Earlier, ptrSlice(v.Contract)...) {
+			if !c.Cancelled && c.MovedOut.IsZero() {
+				v.CanLet = false
+			}
+		}
+		st, err := a.roomStatuses(r, tx, v.Room.BuildingID)
+		if err != nil {
+			return nil, err
+		}
+		v.Status = statusOf(st[id], v.Room.UnderRepair)
 		v.Back = "/rooms/" + id + "?month=" + v.Month.Format("2006-01")
 		v.Prev, v.Next = v.Month.AddDate(0, -1, 0), v.Month.AddDate(0, 1, 0)
 		applied, err := billing.LoadRules(r.Context(), tx, id, v.Month)
@@ -464,6 +492,9 @@ func (a *app) archiveRoom(w http.ResponseWriter, r *http.Request, s session) {
 			return "", err
 		}
 		_, err = tx.Exec(r.Context(), `UPDATE rooms SET archived_at = now() WHERE id = $1`, id)
+		if pgCode(err) == "P0001" { // a live or coming contract (FR-7, the rooms_archive_free trigger)
+			return "", &refusal{Status: http.StatusConflict, Key: "room.error_let"}
+		}
 		return "/buildings/" + v.BuildingID, err
 	}, a.showRoom)
 }
