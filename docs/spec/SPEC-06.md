@@ -1,6 +1,6 @@
 # SPEC-06: Bills: check, issue, adjust, void
 
-Status: Approved 2026-12-24 (revision 2, after two reviews)
+Status: Approved 2026-12-24 (revision 2, after two reviews; PLAN-06 review added the contract lock to void and adjust, `created_xid` and the readings key)
 Approved by the owner on 2026-12-24: DEC-1 (a), DEC-2 (a), DEC-3 (a), DEC-4 (a), DEC-5 (a), DEC-6 (a), DEC-7 (a); §4 as proposed.
 Intent: docs/intent/INTENT-06.md (approved 2026-12-24; Q-6 rent half, Q-17, Q-40 to Q-43, Q-5 and Q-14 as the defaults)
 
@@ -133,12 +133,13 @@ Intent: docs/intent/INTENT-06.md (approved 2026-12-24; Q-6 rent half, Q-17, Q-40
   the void columns once, every delete, and any line or reading link inserted after the bill's own transaction (a deferred check
   compares the line count and total with the bill at commit). A bill can't be inserted for a cancelled or paper-settled
   contract. → OUT-6
-- [FR-20] **Void** with a reason (DEC-4), under the bill row lock (`FOR UPDATE`): the bill stays visible, marked voided with who and when; its adjustments stop counting
+- [FR-20] **Void** with a reason (DEC-4), under the contract row lock, then the bill row lock (`FOR UPDATE`, PLAN-06 §4): the bill stays visible, marked voided with who and when; its adjustments stop counting
   and are listed on the confirmation page so she can add them again to the replacement (Q-42). A reissue is a normal issue of the
   month and records the voided bill it replaces. → OUT-6
 - [FR-21] **Adjustment** on a live bill: a signed amount (not 0, at most 1,000,000,000 either way) and a reason from a fixed list
   with no electricity reason (Q-41), with a request id: a retry with the same bill, amount and reason has effect once; any other
-  detail is refused. Under the bill row lock (`FOR UPDATE`, as void), so two adjustments or an adjustment and a void are serialized:
+  detail is refused. Under the contract row lock, then the bill row lock (`FOR UPDATE`, as void), so two adjustments, an adjustment and a void, and
+  either and a settle are serialized:
   refused on a voided bill, and when the bill total plus its adjustments would go below 0 (§4 Money). The trigger checks the same
   bound. → OUT-6
 
@@ -169,7 +170,7 @@ All tables L (landlord-owned, RLS forced, composite keys), insert-only for `app`
 | Table | Main columns | Keys and constraints |
 |---|---|---|
 | `evn_invoices` | building_id, period, kwh, amount, version | unique (building_id, period); period day 1; `app` updates kwh, amount, version only |
-| `bills` | contract_id, period, type (`monthly`), total, snapshot jsonb, issued_at, issued_by, request_id, replaces_id, voided_at, voided_by, void_reason | unique (landlord_id, contract_id, period, type) where voided_at is null; unique (landlord_id, request_id, contract_id); `replaces_id` unique, same contract, period and type by composite key, and voided (trigger); FR-19 triggers |
+| `bills` | contract_id, period, type (`monthly`), total, snapshot jsonb, created_xid (xid8, FR-19), issued_at, issued_by, request_id, replaces_id, voided_at, voided_by, void_reason | unique (landlord_id, contract_id, period, type) where voided_at is null; unique (landlord_id, request_id, contract_id); `replaces_id` unique, same contract, period and type by composite key, and voided (trigger); FR-19 triggers |
 | `bill_lines` | bill_id, position, code, fee_id, charge_rule_id, quantity (text, exact), unit_price, before_vat, vat_bp, amount | primary key (bill_id, position); fee and rule empty only on the rent line, composite keys `ON DELETE RESTRICT` (SPEC-03 FR-11); never updated or deleted |
 | `bill_readings` | bill_id, contract_id, reading_id, role (`start`, `previous`, `new`) | composite key to `readings` through `contract_id`, so a bill can't link another contract's reading; insert only |
 | `adjustments` | contract_id, bill_id, amount, reason, request_id | amount ≠ 0 and within ±1,000,000,000; fixed reasons; unique (landlord_id, request_id); the bill live and the bound kept at insert (trigger) |
@@ -178,6 +179,7 @@ All tables L (landlord-owned, RLS forced, composite keys), insert-only for `app`
 | `invoice_reviews` | invoice_id, invoice_version, basis, by, at; `invoice_review_items` (review_id, contract_id, amount, covered) | |
 | `reconciliation_dates` | contract_id, period, date, by, at | the latest entry counts; never releases a bill until Q-18 |
 
+- `readings` gains unique (landlord_id, contract_id, id) for the `bill_readings` key.
 - `reading_locked(r)` = a live bill links `r` in `bill_readings`. Contracts, buildings and readings are referenced by composite keys;
   `bills → contracts` is `ON DELETE RESTRICT`, so a contract with bills can't be deleted even by a crafted request.
 - `billing.LoadRoom` gains `direct_supplier`; `readings.Bill` gains the reading ids it used, for `bill_readings`.
