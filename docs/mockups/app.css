@@ -866,6 +866,7 @@ body {
 .admin-row-meta dd,
 .summary-card dd {
   margin: 0;
+  white-space: nowrap; /* an amount never splits from its đ */
   font-weight: 700;
   color: var(--ink);
   font-variant-numeric: tabular-nums;

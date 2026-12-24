@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Còn nợ · Quản lý nhà trọ</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    /* Preview controls stay outside the application screens (same as contracts.html). */
+    .mockup-shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+    .mockup-shell .page { flex: 1 0 auto; min-height: auto; }
+    .mockup-bar {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 6px;
+      background: #171a19; color: #ffffff; font-size: 1rem;
+    }
+    .mockup-bar button {
+      border: 1px solid #a9b3bb; border-radius: 8px; background: #262a2e; color: inherit; font: inherit;
+      min-height: 44px; padding: 4px 10px; cursor: pointer;
+    }
+    .mockup-bar button[aria-pressed="true"] { background: #ffffff; color: #171a19; font-weight: 700; text-decoration: underline; }
+    .shot-mode .mockup-bar, [data-show-in][hidden] { display: none; }
+  </style>
+</head>
+<body class="mockup-shell">
+  <!-- SPEC-07 DEC-1, C-07-002. Invented people and numbers, buildings "Nhà trọ Hoa Mai" and "Nhà trọ Cúc", today 03/02/2027.
+       ?state=home|home-none|owes|owes-one|owes-none|pay|pay-credit|pay-error|contract|bill&lang=en&shot=1&text=200&check=1 -->
+  <nav class="mockup-bar" aria-label="Mock-up">
+    <button type="button" data-pick-state="home">Trang chính</button>
+    <button type="button" data-pick-state="home-none">… không ai nợ</button>
+    <button type="button" data-pick-state="owes">Còn nợ: hai nhà</button>
+    <button type="button" data-pick-state="owes-one">… một nhà</button>
+    <button type="button" data-pick-state="owes-none">… không ai nợ</button>
+    <button type="button" data-pick-state="pay">Ghi tiền thu</button>
+    <button type="button" data-pick-state="pay-credit">… trả dư</button>
+    <button type="button" data-pick-state="pay-error">… lỗi số tiền</button>
+    <button type="button" data-pick-state="contract">Hợp đồng: tiền</button>
+    <button type="button" data-pick-state="bill">Phiếu: còn nợ tháng trước</button>
+  </nav>
+
+  <div class="page">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand brand-link" href="?state=home">
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M8.5 13h7"></path><path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="app.name">Quản lý nhà trọ</span>
+        </a>
+        <form class="lang-form" method="post" action="/lang" data-lang-form>
+          <input type="hidden" name="lang" value="en" data-lang-input>
+          <button class="lang-btn" type="submit" data-lang-btn aria-label="Chuyển sang tiếng Anh (English)">
+            <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle><path d="M2.5 12h19"></path><path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+            </svg>
+            <span data-i18n="lang.switch" data-lang-switch-label lang="en">English</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <div class="page-body">
+
+      <!-- ==================== Home: the owes line (FR-17) ==================== -->
+      <main class="main" data-show-in="home home-none">
+        <h1 class="page-title">Nhà trọ Hoa Mai</h1>
+        <section class="home-card" aria-labelledby="owes-home-h">
+          <div class="home-icon-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6 9.5v5"></path><path d="M18 9.5v5"></path></svg>
+          </div>
+          <h2 id="owes-home-h" class="home-card-title" data-i18n="home.owes_title">Còn nợ</h2>
+          <p class="home-card-body" data-show-in="home"><strong>4</strong> <span data-i18n="home.owes_rooms">phòng còn nợ</span> · <strong>5.260.000 đ</strong> <span data-i18n="home.owes_total">tổng cộng</span></p>
+          <p class="home-card-body" data-show-in="home-none" data-i18n="home.owes_none">Không ai còn nợ.</p>
+          <a class="btn btn-primary" href="?state=owes" data-show-in="home" data-i18n="home.owes_link">Xem ai còn nợ</a>
+        </section>
+        <div class="link-row"><a href="?state=home" data-i18n="home.readings">Ghi số điện nước</a><a href="?state=home" data-i18n="home.bills_link">Chốt phiếu</a><a href="?state=home" data-i18n="home.buildings">Nhà trọ</a></div>
+      </main>
+
+      <!-- ==================== GET /owes (FR-16) ==================== -->
+      <main class="main" data-show-in="owes owes-one owes-none">
+        <a class="back-link" href="?state=home">‹ <span data-i18n="nav.home">Trang chính</span></a>
+        <div class="page-header">
+          <h1 class="page-title" data-i18n="owes.title">Còn nợ</h1>
+        </div>
+        <section class="section" aria-labelledby="owes-b2" data-show-in="owes">
+          <h2 id="owes-b2" class="section-title">Nhà trọ Cúc <span class="count">1</span></h2>
+          <ul class="admin-list">
+            <li class="admin-row list-link"><a class="row-link" href="?state=pay"><span class="admin-row-name">Q1 · Phạm Thị Ví Dụ</span><span class="row-detail"><strong>3.060.000 đ</strong> · <span data-i18n="owes.since">từ tháng</span> 01/2027</span></a></li>
+          </ul>
+        </section>
+        <section class="section" aria-labelledby="owes-b1" data-show-in="owes owes-one">
+          <h2 id="owes-b1" class="section-title" data-show-in="owes">Nhà trọ Hoa Mai <span class="count">3</span></h2>
+          <ul class="admin-list">
+            <li class="admin-row list-link"><a class="row-link" href="?state=pay"><span class="admin-row-name">P101 · Nguyễn Thị Thử</span><span class="row-detail"><strong>1.000.000 đ</strong> · <span data-i18n="owes.since">từ tháng</span> 01/2027</span></a></li>
+            <li class="admin-row list-link"><a class="row-link" href="?state=pay"><span class="admin-row-name">P102 · Lê Văn Mẫu</span><span class="row-detail"><strong>500.000 đ</strong> · <span data-i18n="owes.since">từ tháng</span> 02/2027</span></a></li>
+            <li class="admin-row list-link"><a class="row-link" href="?state=pay"><span class="admin-row-name">P106 · Cao Thị Mẫu</span><span class="row-detail"><strong>700.000 đ</strong> · <span data-i18n="owes.since">từ tháng</span> 02/2027</span></a></li>
+          </ul>
+        </section>
+        <div class="empty-state" data-show-in="owes-none">
+          <svg class="empty-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+          <p><strong data-i18n="owes.none">Không ai còn nợ.</strong></p>
+          <p class="muted" data-i18n="owes.none_body">Phiếu đã chốt đều đã trả đủ. Tiền trả dư, nếu có, xem ở trang của phòng.</p>
+        </div>
+        <p class="muted" data-i18n="owes.note">Chỉ tính phiếu chốt trong ứng dụng. Nợ từ trước vẫn ghi trong sổ.</p>
+      </main>
+
+      <!-- ==================== GET /contracts/{id}/payments/new, POST (FR-3 to FR-6) ==================== -->
+      <main class="main" data-show-in="pay pay-credit pay-error">
+        <a class="back-link" href="?state=owes">‹ <span data-i18n="owes.title">Còn nợ</span></a>
+        <div class="page-header">
+          <p class="eyebrow">Q1 · Phạm Thị Ví Dụ</p>
+          <h1 class="page-title" data-i18n="pay.title">Ghi tiền thu</h1>
+        </div>
+        <section class="summary-card">
+          <dl><div><dt data-i18n="pay.owed">Còn nợ</dt><dd>3.060.000 đ</dd></div></dl>
+        </section>
+        <div class="alert alert-warn" role="alert" data-show-in="pay-credit">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+          <p><strong data-i18n="pay.credit_title">Nhiều hơn số còn nợ.</strong> <span data-i18n="pay.credit_body">2.940.000&nbsp;đ của lần thu này sẽ giữ làm tiền dư. Tiền dư sau lần thu: 2.940.000&nbsp;đ.</span> <span data-i18n="pay.credit_check">Xem lại số tiền trước khi lưu.</span></p>
+        </div>
+        <form class="stack-form" method="post" action="/contracts/c1/payments" data-go="contract">
+          <div class="field"><label for="pay-amt" data-i18n="pay.amount">Số tiền nhận</label>
+            <div class="money-input"><input id="pay-amt" name="amount" type="text" inputmode="numeric" autocomplete="off" aria-describedby="pay-amt-err" data-value-in='{"*": "3.060.000", "pay-credit": "6.000.000", "pay-error": "3.06O.000"}'><span aria-hidden="true">đ</span></div>
+            <p class="field-error" id="pay-amt-err" data-show-in="pay-error" data-i18n="pay.error_amount">Nhập số tiền bằng đồng, ví dụ 3.060.000.</p></div>
+          <fieldset class="choice-group">
+            <legend data-i18n="pay.method">Trả bằng gì?</legend>
+            <label class="check-row"><input type="radio" name="method" value="cash" checked> <span data-i18n="pay.method_cash">Tiền mặt</span></label>
+            <label class="check-row"><input type="radio" name="method" value="transfer"> <span data-i18n="pay.method_transfer">Chuyển khoản</span></label>
+          </fieldset>
+          <div class="field"><label for="pay-date" data-i18n="pay.date">Ngày nhận</label>
+            <input id="pay-date" name="received_on" type="date" value="2027-02-03" max="2027-02-03">
+            <p class="field-hint" data-i18n="pay.date_hint">Hôm nay, trừ khi tiền nhận từ hôm trước.</p></div>
+          <p class="field-hint" data-i18n="pay.oldest">Tiền trả vào phiếu cũ nhất trước. Phần nhiều hơn số còn nợ giữ làm tiền dư cho phiếu sau.</p>
+          <button class="btn btn-primary" type="submit" data-show-in="pay pay-error" data-i18n="pay.save">Lưu tiền thu</button>
+          <button class="btn btn-primary" type="submit" data-show-in="pay-credit" data-i18n="pay.credit_confirm">Đúng, giữ làm tiền dư</button>
+        </form>
+        <div class="link-row" data-show-in="pay-credit"><a href="?state=pay" data-i18n="pay.credit_change">Sửa số tiền</a></div>
+      </main>
+
+      <!-- ==================== GET /contracts/{id}: money and deposit (FR-19, FR-9, FR-10) ==================== -->
+      <main class="main" data-show-in="contract">
+        <a class="back-link" href="?state=home">‹ P101</a>
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="contract.eyebrow">Hợp đồng</p>
+          <h1 class="page-title">P101 · Nguyễn Thị Thử</h1>
+        </div>
+        <section class="section" aria-labelledby="money-h">
+          <h2 id="money-h" class="section-title" data-i18n="money.title">Tiền thu và còn nợ</h2>
+          <section class="summary-card">
+            <dl><div><dt data-i18n="money.balance">Còn nợ</dt><dd><strong>1.000.000 đ</strong></dd></div></dl>
+            <a class="btn btn-primary" href="?state=pay" data-i18n="money.record">Ghi tiền thu</a>
+          </section>
+          <h3 class="card-title" data-i18n="money.bills">Phiếu</h3>
+          <ul class="admin-list">
+            <li class="admin-row list-link"><a class="row-link" href="?state=bill"><span class="admin-row-name">02/2027 · 3.100.000 đ</span><span class="row-detail"><span class="status status-warn"><span data-i18n="money.left">còn</span> 1.000.000 đ</span></span></a></li>
+            <li class="admin-row list-link"><a class="row-link" href="?state=bill"><span class="admin-row-name">01/2027 · 3.000.000 đ</span><span class="row-detail"><span class="status status-on" data-i18n="money.paid">đã trả đủ</span></span></a></li>
+          </ul>
+          <h3 class="card-title" data-i18n="money.payments">Tiền đã thu</h3>
+          <ul class="admin-list">
+            <li class="admin-row">
+              <span class="admin-row-name">1.000.000 đ · <span data-i18n="money.method_deposit">Lấy từ tiền cọc</span></span>
+              <span class="row-detail">03/02/2027</span>
+              <form method="post" action="/payments/p4/reverse"><button class="btn btn-secondary btn-small" type="submit" data-i18n="deposit.reverse_applied">Hủy, trả lại vào tiền cọc</button></form>
+            </li>
+            <li class="admin-row">
+              <span class="admin-row-name">1.100.000 đ · <span data-i18n="money.method_transfer">Chuyển khoản</span></span>
+              <span class="row-detail">02/02/2027</span>
+              <form method="post" action="/payments/p3/reverse"><button class="btn btn-secondary btn-small" type="submit" data-i18n="money.reverse">Hủy lần thu này (ghi nhầm)</button></form>
+            </li>
+            <li class="admin-row">
+              <span class="admin-row-name"><s>500.000 đ · <span data-i18n="money.method_cash">Tiền mặt</span></s></span>
+              <span class="row-detail">20/01/2027 · <span data-i18n="money.reversed">đã hủy ngày</span> 21/01/2027</span>
+            </li>
+            <li class="admin-row">
+              <span class="admin-row-name">3.000.000 đ · <span data-i18n="money.method_cash">Tiền mặt</span></span>
+              <span class="row-detail">10/01/2027</span>
+              <form method="post" action="/payments/p1/reverse"><button class="btn btn-secondary btn-small" type="submit" data-i18n="money.reverse">Hủy lần thu này (ghi nhầm)</button></form>
+            </li>
+          </ul>
+        </section>
+        <section class="section" aria-labelledby="dep-h">
+          <h2 id="dep-h" class="section-title" data-i18n="contract.deposit">Tiền cọc</h2>
+          <p class="admin-row-name"><span data-i18n="contract.deposit_held">Tiền cọc đang giữ</span>: 2.000.000 đ</p>
+          <ul class="admin-list">
+            <li class="admin-row">
+              <span class="admin-row-name"><span data-i18n="deposit.applied">Dùng trả phiếu</span> 1.000.000 đ</span>
+              <span class="row-detail">03/02/2027</span>
+              <form method="post" action="/contracts/c1/deposits/e2/reverse"><button class="btn btn-secondary btn-small" type="submit" data-i18n="deposit.reverse_applied">Hủy, trả lại vào tiền cọc</button></form>
+            </li>
+            <li class="admin-row">
+              <span class="admin-row-name"><span data-i18n="deposit.received">Nhận cọc</span> 3.000.000 đ</span>
+              <span class="row-detail">05/03/2025</span>
+              <form method="post" action="/contracts/c1/deposits/e1/reverse"><button class="btn btn-secondary btn-small" type="submit" data-i18n="deposit.reverse">Hủy khoản này (ghi nhầm)</button></form>
+            </li>
+          </ul>
+          <section class="inline-card" aria-labelledby="apply-h">
+            <h3 id="apply-h" class="card-title" data-i18n="apply.title">Lấy tiền cọc trả nợ</h3>
+            <form class="stack-form" method="post" action="/contracts/c1/deposits/apply" data-go="contract">
+              <div class="field"><label for="apply-amt" data-i18n="apply.amount">Số tiền lấy từ cọc</label>
+                <div class="money-input"><input id="apply-amt" name="amount" type="text" inputmode="numeric" autocomplete="off" aria-describedby="apply-hint" value="1.000.000"><span aria-hidden="true">đ</span></div>
+                <p class="field-hint" id="apply-hint" data-i18n="apply.hint">Tối đa bằng tiền cọc đang giữ (2.000.000 đ) và số còn nợ (1.000.000 đ).</p></div>
+              <button class="btn btn-secondary" type="submit" data-i18n="apply.save">Lấy tiền cọc</button>
+            </form>
+          </section>
+        </section>
+      </main>
+
+      <!-- ==================== GET /bills/{id}: status and older debt (FR-18) ==================== -->
+      <main class="main" data-show-in="bill">
+        <a class="back-link" href="?state=owes">‹ <span data-i18n="owes.title">Còn nợ</span></a>
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="bill.eyebrow">Phiếu tiền phòng</p>
+          <h1 class="page-title">Q1 · 02/2027</h1>
+          <p class="row-detail"><span data-i18n="bill.rep">Người nhận phiếu:</span> Phạm Thị Ví Dụ</p>
+          <p class="status status-on"><span data-i18n="bill.issued_on">Đã chốt ngày</span> 03/02/2027</p>
+        </div>
+        <section class="inline-card bill-card">
+          <ul class="bill-lines">
+            <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span></span><span class="bill-line-amount">2.000.000 đ</span></li>
+            <li class="bill-line"><span class="bill-line-what">Rác<span class="bill-line-calc" data-i18n="line.per_room">theo phòng</span></span><span class="bill-line-amount">30.000 đ</span></li>
+          </ul>
+          <p class="bill-sum"><span data-i18n="bill.total">Tổng phiếu</span><span>2.030.000 đ</span></p>
+          <p class="bill-sum"><span data-i18n="bill.to_pay">Phải trả</span><span>2.030.000 đ</span></p>
+          <p class="status status-warn"><strong data-i18n="bill.unpaid">Chưa trả.</strong></p>
+        </section>
+        <section class="summary-card" aria-labelledby="room-debt-h">
+          <h2 id="room-debt-h" class="card-title" data-i18n="bill.room_debt">Nợ của phòng</h2>
+          <dl>
+            <div><dt data-i18n="bill.older">Phiếu tháng trước còn nợ</dt><dd>1.030.000 đ</dd></div>
+            <div><dt data-i18n="bill.contract_balance">Tổng còn nợ của phòng</dt><dd><strong>3.060.000 đ</strong></dd></div>
+          </dl>
+          <p class="muted" data-i18n="bill.info">Chỉ để xem, không cộng vào phiếu này.</p>
+          <a class="btn btn-primary" href="?state=pay" data-i18n="money.record">Ghi tiền thu</a>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const messages = {
+        en: {
+          "app.name": "Rental rooms", "lang.switch": "Tiếng Việt", "lang.switch_aria": "Switch to Vietnamese (Tiếng Việt)",
+          "nav.home": "Home", "home.readings": "Enter readings", "home.buildings": "Buildings", "home.bills_link": "Check and issue",
+          "home.owes_title": "Who owes", "home.owes_rooms": "rooms owe", "home.owes_total": "in total",
+          "home.owes_none": "Nobody owes money.", "home.owes_link": "See who owes",
+          "owes.title": "Who owes", "owes.since": "since", "owes.none": "Nobody owes money.",
+          "owes.none_body": "Every issued bill is paid. Credit, if any, shows on the room's page.", "owes.record": "Record a payment",
+          "owes.note": "Only bills issued in the app count. Debt from before the app stays in the notebook.",
+          "pay.title": "Record a payment", "pay.owed": "Still owed", "pay.amount": "Amount received", "pay.method": "How was it paid?",
+          "pay.method_cash": "Cash", "pay.method_transfer": "Bank transfer", "pay.date": "Day received",
+          "pay.date_hint": "Today unless the money came earlier.", "pay.save": "Save the payment",
+          "pay.oldest": "The money pays the oldest bill first. Anything above what is owed is kept as credit for the next bill.",
+          "pay.credit_title": "More than what is owed.",
+          "pay.credit_body": "2.940.000\u00a0đ of this payment will be kept as credit. Credit after it: 2.940.000\u00a0đ.",
+          "pay.credit_check": "Check the amount before saving.",
+          "pay.credit_confirm": "Yes, keep it as credit", "pay.credit_change": "Change the amount",
+          "pay.error_amount": "Type the amount in đồng, for example 3.060.000.",
+          "contract.eyebrow": "Contract", "money.title": "Payments and debt", "money.balance": "Still owed", "money.credit": "Credit",
+          "money.record": "Record a payment", "money.payments": "Payments",
+          "money.method_cash": "Cash", "money.method_transfer": "Transfer", "money.method_deposit": "From the deposit",
+          "money.reverse": "Undo this payment (typed wrong)", "money.reversed": "undone on", "money.reversal": "Undo of the payment of",
+          "money.bills": "Bills", "money.paid": "paid", "money.left": "left", "money.unpaid": "unpaid",
+          "contract.deposit": "Deposit", "contract.deposit_held": "Deposit held", "deposit.received": "Deposit received",
+          "deposit.applied": "Used for the bill", "deposit.reverse": "Undo this entry (typed wrong)",
+          "deposit.reverse_applied": "Undo, put it back in the deposit",
+          "apply.title": "Use the deposit to pay the debt", "apply.amount": "Amount from the deposit",
+          "apply.hint": "At most the deposit held (2.000.000 đ) and what is owed (1.000.000 đ).",
+          "apply.save": "Use the deposit",
+          "bill.eyebrow": "Room bill", "bill.rep": "Bill goes to:", "bill.issued_on": "Issued on", "bill.total": "Bill total",
+          "bill.to_pay": "To pay", "bill.unpaid": "Not paid yet.", "bill.room_debt": "This room's debt",
+          "bill.older": "Earlier months still unpaid", "bill.contract_balance": "Total still owed for this room",
+          "bill.info": "For information only, not part of this bill.", "line.rent": "Rent", "line.per_room": "per room"
+        }
+      };
+      // Vietnamese is what the page is written in.
+      messages.vi = {};
+      document.querySelectorAll("[data-i18n]").forEach(function (el) { messages.vi[el.dataset.i18n] = el.textContent; });
+      messages.vi["lang.switch_aria"] = "Chuyển sang tiếng Anh (English)";
+      messages.vi["lang.switch"] = "English";
+      const params = new URLSearchParams(window.location.search);
+      let state = params.get("state") || "owes";
+      let lang = params.get("lang") === "en" ? "en" : "vi";
+      if (params.get("shot") === "1") {
+        document.body.classList.remove("mockup-shell");
+        document.body.classList.add("shot-mode");
+      }
+      if (params.get("text") === "200") document.documentElement.style.fontSize = "200%";
+      function render() {
+        const dict = messages[lang];
+        document.documentElement.lang = lang;
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.querySelectorAll("[data-show-in]").forEach(function (el) {
+          el.hidden = !el.getAttribute("data-show-in").split(" ").includes(state);
+        });
+        document.querySelectorAll("[data-value-in]").forEach(function (i) {
+          const v = JSON.parse(i.dataset.valueIn);
+          i.value = v[state] !== undefined ? v[state] : (v["*"] || "");
+        });
+        document.getElementById("pay-amt").setAttribute("aria-invalid", state === "pay-error" ? "true" : "false");
+        const other = lang === "vi" ? "en" : "vi";
+        document.querySelectorAll("[data-lang-input]").forEach(function (i) { i.value = other; });
+        document.querySelectorAll("[data-lang-btn]").forEach(function (b) { b.setAttribute("aria-label", dict["lang.switch_aria"]); });
+        document.querySelectorAll("[data-lang-switch-label]").forEach(function (el) { el.setAttribute("lang", other); });
+        document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+          b.setAttribute("aria-pressed", b.dataset.pickState === state ? "true" : "false");
+        });
+      }
+      function go(next) { state = next; render(); window.scrollTo(0, 0); }
+      document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+        b.addEventListener("click", function () { go(b.dataset.pickState); });
+      });
+      document.querySelectorAll("a[href^='?state=']").forEach(function (a) {
+        a.addEventListener("click", function (e) { e.preventDefault(); go(new URLSearchParams(a.getAttribute("href")).get("state")); });
+      });
+      document.querySelectorAll("form").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+          e.preventDefault(); // the preview sends nothing
+          if (form.hasAttribute("data-lang-form")) { lang = lang === "vi" ? "en" : "vi"; render(); }
+          else if (form.dataset.go) go(form.dataset.go);
+        });
+      });
+      render();
+      if (params.get("check") === "1") {
+        const de = document.documentElement;
+        const clipped = Array.from(document.querySelectorAll("main:not([hidden]) *")).filter(function (el) {
+          return el.offsetParent && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible";
+        }).length;
+        document.body.setAttribute("data-check", "sideways=" + (de.scrollWidth > de.clientWidth) + " clipped=" + clipped);
+      }
+    })();
+  </script>
+</body>
+</html>
