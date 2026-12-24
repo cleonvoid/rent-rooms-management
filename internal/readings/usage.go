@@ -22,7 +22,7 @@ func (c contract) readOnly() bool { return c.cancelled || c.settled }
 
 // row is one stored reading of a contract and meter kind.
 type row struct {
-	typ                                 string
+	id, typ                             string
 	period                              time.Time
 	value, oldFinal, newStart, accepted *int64
 	version                             *int
@@ -86,14 +86,14 @@ func (k *calc) readings(c contract, kind string) ([]row, error) {
 	if rs, ok := k.rows[key]; ok {
 		return rs, nil
 	}
-	rows, err := k.tx.Query(k.ctx, `SELECT r.type, r.period, r.value, r.old_final, r.new_start, r.accepted_usage, r.version, r.edit_id::text
+	rows, err := k.tx.Query(k.ctx, `SELECT r.id::text, r.type, r.period, r.value, r.old_final, r.new_start, r.accepted_usage, r.version, r.edit_id::text
 		FROM readings r JOIN meters m ON m.id = r.meter_id WHERE r.contract_id = $1 AND m.kind = $2`, c.id, kind)
 	if err != nil {
 		return nil, err
 	}
 	rs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
 		var x row
-		err := r.Scan(&x.typ, &x.period, &x.value, &x.oldFinal, &x.newStart, &x.accepted, &x.version, &x.editID)
+		err := r.Scan(&x.id, &x.typ, &x.period, &x.value, &x.oldFinal, &x.newStart, &x.accepted, &x.version, &x.editID)
 		x.period = dateOf(x.period)
 		return x, err
 	})
@@ -131,6 +131,7 @@ func (k *calc) base(c contract, kind string, m time.Time) (Cell, error) {
 		return cell, err
 	}
 	if r := find(rs, "monthly", m); r != nil {
+		cell.newID = r.id
 		cell.Value, cell.OldFinal, cell.NewStart, cell.AcceptedUsage = r.value, r.oldFinal, r.newStart, r.accepted
 		if r.version != nil {
 			cell.Version = *r.version
@@ -146,6 +147,7 @@ func (k *calc) base(c contract, kind string, m time.Time) (Cell, error) {
 	if cell.NeedsStart {
 		if s := find(rs, "start", m); s != nil {
 			cell.Start, cell.Previous, cell.PreviousMonth = s.value, s.value, m
+			cell.previousID, cell.previousStart = s.id, true
 		} else {
 			cell.Warnings = append(cell.Warnings, StartMissing)
 		}
@@ -153,7 +155,7 @@ func (k *calc) base(c contract, kind string, m time.Time) (Cell, error) {
 		// Last month's new reading; when it is missing, the latest earlier one of the same metered stretch (Q-38).
 		for p := addMonths(m, -1); ; p = addMonths(p, -1) {
 			if r := find(rs, "monthly", p); r != nil && r.value != nil {
-				cell.Previous, cell.PreviousMonth = r.value, p
+				cell.Previous, cell.PreviousMonth, cell.previousID = r.value, p, r.id
 				break
 			}
 			previousMissing = true
@@ -164,6 +166,7 @@ func (k *calc) base(c contract, kind string, m time.Time) (Cell, error) {
 			if stretchStart {
 				if s := find(rs, "start", p); s != nil {
 					cell.Previous, cell.PreviousMonth = s.value, p
+					cell.previousID, cell.previousStart = s.id, true
 				}
 				break
 			}
@@ -270,7 +273,8 @@ func Usage(ctx context.Context, tx pgx.Tx, contractID, kind string, month time.T
 	if err != nil {
 		return Bill{}, err
 	}
-	b := Bill{Previous: cell.Previous, New: cell.Value, OldFinal: cell.OldFinal, NewStart: cell.NewStart}
+	b := Bill{Previous: cell.Previous, New: cell.Value, OldFinal: cell.OldFinal, NewStart: cell.NewStart,
+		PreviousID: cell.previousID, PreviousIsStart: cell.previousStart, NewID: cell.newID}
 	has := func(p Problem) bool {
 		for _, w := range cell.Warnings {
 			if w == p {

@@ -644,6 +644,38 @@ func TestVATDateHeld(t *testing.T) {
 	}
 }
 
+// AC-1, AC-2: a metered_tiered room is charged its comparison, with no room check; held, the line is missing (FR-3, FR-7).
+func TestTieredPreview(t *testing.T) {
+	tx, l := billsTx(t)
+	tiered := lease{room: "T1", start: "2025-01-01", rent: 3_000_000, people: 2, vehicles: 1, category: "student", declared: 4,
+		elec: []int64{1000, 1120}, water: []int64{100, 110}, representName: "Bậc Thử T1"}
+	moveIn := lease{room: "T2", start: "2027-01-10", rent: 3_100_000, people: 1, vehicles: 0, category: "student", declared: 1,
+		elec: []int64{500, 530}, water: []int64{50, 53}, representName: "Bậc Thử T2"}
+	h := newBillHouse(t, tx, l, tiered, moveIn)
+	for _, r := range []string{"T1", "T2"} {
+		rule(t, tx, l, h.b1, h.elecFee, h.extra[r].room, "metered_tiered", nil, "2027-01-01", "")
+	}
+	withVAT(t, tx, "2027-01-01", "2027-03-01")
+	m := preview(t, tx, jan)
+	// 100 × 1.901 + 20 × 2.289 = 235.880 before VAT, × 1,08 = 254.750,4 → 254.750.
+	t1 := billOf(t, m, h.extra["T1"].id)
+	wantLines(t, "T1", t1.Lines, map[string]int64{bills.CodeRent: 3_000_000, "Điện": 254_750, "Nước": 150_000, "Rác": 20_000, "Wifi": 100_000, "Xe": 100_000})
+	if !t1.Ready() || t1.Total != 3_624_750 || !t1.Electricity || t1.RoomCheck != nil {
+		t.Errorf("T1: ready %v total %d electricity %v room check %+v, want true 3.624.750 true none", t1.Ready(), t1.Total, t1.Electricity, t1.RoomCheck)
+	}
+	for _, ln := range t1.Lines {
+		if ln.FeeName == "Điện" && (ln.Code != billing.CodeMeteredTiered || ln.VATBP != 800 || ln.BeforeVAT != 235_880) {
+			t.Errorf("T1 electricity line %+v, want metered_tiered, 8%%, 235.880 before VAT", ln)
+		}
+	}
+	t2 := billOf(t, m, h.extra["T2"].id)
+	wantProblem(t, "T2 (move-in month)", t2, bills.Rule, billing.PeriodNotRegular)
+	wantNoProblem(t, "T2", t2, bills.ComparisonHeld, bills.RoomCheckUnacked)
+	if t2.Priced || t2.RoomCheck != nil || lineAmounts(t2.Lines)["Điện"] != 0 {
+		t.Errorf("T2: priced %v room check %+v lines %v, want unpriced with no electricity line", t2.Priced, t2.RoomCheck, lineAmounts(t2.Lines))
+	}
+}
+
 // ---- C-06-005: invoice and cap ----
 
 // AC-2 (invoice half): the four invoice codes on the bills and the cap.

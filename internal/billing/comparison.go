@@ -20,6 +20,7 @@ type Room struct {
 	DeclaredPeopleChanged bool // during the period (Q-8)
 	LeaseStart            time.Time
 	PlannedEnd            time.Time // zero when there is none
+	DirectSupplier        *bool     // the renters signed their own supply contract with EVN (SPEC-06 FR-11)
 }
 
 // ComparisonBasis picks the Article 12(5) case for a room and period, or a hold reason (FR-4, DEC-4, Q-19).

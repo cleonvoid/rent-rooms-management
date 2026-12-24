@@ -85,12 +85,12 @@ func LoadRoom(ctx context.Context, tx pgx.Tx, contractID string, p Period) (Room
 	var declared *int64
 	var end *time.Time
 	var changed bool
-	err := tx.QueryRow(ctx, `SELECT c.start_date, f.category, f.fully_declared, f.declared_people, f.lease_end,
+	err := tx.QueryRow(ctx, `SELECT c.start_date, f.category, f.fully_declared, f.declared_people, f.lease_end, f.direct_supplier,
 			(SELECT count(DISTINCT coalesce(g.declared_people, -1)) > 1 FROM contract_evn_facts g
 			 WHERE g.contract_id = c.id AND daterange(g.valid_from, g.valid_to) && daterange($2::date, $3::date))
 		FROM contracts c LEFT JOIN contract_evn_facts f ON f.contract_id = c.id AND daterange(f.valid_from, f.valid_to) @> ($3::date - 1)
 		WHERE c.id = $1`, contractID, p.From.Format(time.DateOnly), p.To.Format(time.DateOnly)).
-		Scan(&start, &category, &r.FullyDeclared, &declared, &end, &changed)
+		Scan(&start, &category, &r.FullyDeclared, &declared, &end, &r.DirectSupplier, &changed)
 	if errors.Is(err, pgx.ErrNoRows) || pgCode(err) == "22P02" {
 		return Room{}, &Error{Reason: NotFound}
 	}

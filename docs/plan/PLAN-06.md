@@ -1,6 +1,6 @@
 # PLAN-06: Bills: check, issue, adjust, void
 
-Status: Building (C-06-004) — 002 and 003 approved and committed; next: the preview (004)
+Status: Building (C-06-005) — 004 committed; next: invoice, cap and review (005)
 Spec: docs/spec/SPEC-06.md (approved 2026-12-24, revision 2)
 Branch: `feat/06-bills`
 

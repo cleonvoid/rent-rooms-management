@@ -65,6 +65,9 @@ type Cell struct {
 	Usage         *int64    // nil while it can't be calculated
 	Warnings      []Problem // what stops a bill, in FR-13's names
 	Missing       bool      // the new reading, or a start the cell needs, is empty and the cell can still be saved
+
+	previousID, newID string // the readings Previous and Value came from, for a bill's links (SPEC-06 FR-18)
+	previousStart     bool   // Previous is a start reading
 }
 
 // Row is one contract in a month's list.
@@ -211,6 +214,10 @@ type Bill struct {
 	Previous, New, OldFinal, NewStart *int64
 	Usage                             int64
 	Problem                           Problem // "" when the usage can be billed
+
+	// The readings used, for the bill's links (SPEC-06 FR-18): Previous's row (a start reading when PreviousIsStart) and New's.
+	PreviousID, NewID string
+	PreviousIsStart   bool
 }
 
 // Edit is one save of a cell (FR-9): the version she last saw (0 = never saved), a new edit id and all the cell's values. Start counts

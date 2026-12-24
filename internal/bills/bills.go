@@ -194,11 +194,6 @@ type Month struct {
 	Caps   []Cap    // one per building with a bill with electricity
 }
 
-// Preview calculates every bill of month and saves nothing (FR-1 to FR-9, FR-11, FR-13).
-func Preview(ctx context.Context, tx pgx.Tx, month time.Time) (Month, error) {
-	return Month{}, ErrNotImplemented
-}
-
 // InvoiceEdit is one save of an invoice; Version 0 is a first entry.
 type InvoiceEdit struct {
 	BuildingID  string
