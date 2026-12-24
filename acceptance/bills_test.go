@@ -941,6 +941,49 @@ func TestIssueOnce(t *testing.T) {
 	wantBills(t, "the request id for another month", err, bills.RequestReused)
 }
 
+// AC-9, AC-19: a double tap at once with one request id issues once and both get the same bills; another landlord's contract
+// is not found; a contract listed twice is refused. The snapshot keeps the comparison and the fee names.
+func TestIssueDoubleTap(t *testing.T) {
+	env := vatEnv(t)
+	l := env.NewLandlord(t)
+	h := committedHouse(t, env, l)
+	ok(t, "invoice", inTx(t, env, l, func(tx pgx.Tx) error { invoice(t, tx, h.b1, jan, 10_000_000); return nil }))
+	ready := seen(previewAs(t, env, l, jan), h.a.id, h.c.id)
+	req := bills.IssueRequest{RequestID: newUUID(t, nil), Month: jan, Bills: ready}
+	results := make([]bills.IssueResult, 2)
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range 2 {
+		wg.Go(func() { results[i], errs[i] = bills.Issue(context.Background(), env.App, l.ID, l.UserID, req) })
+	}
+	wg.Wait()
+	for i := range 2 {
+		if errs[i] != nil || len(results[i].Issued) != 2 || len(results[i].Skipped) != 0 {
+			t.Errorf("tap %d: %+v %v, want both bills and no skip", i, results[i], errs[i])
+		}
+	}
+	if !slices.Equal(slices.Sorted(slices.Values(results[0].Issued)), slices.Sorted(slices.Values(results[1].Issued))) {
+		t.Errorf("the two taps returned %v and %v, want the same bills", results[0].Issued, results[1].Issued)
+	}
+	for _, c := range []string{h.a.id, h.c.id} {
+		if n := liveBills(t, env, l, c); n != 1 {
+			t.Errorf("contract %s: %d live bills, want 1", c, n)
+		}
+	}
+	if got := readOne[string](t, env, l, `SELECT jsonb_array_length(snapshot->'comparison') || ' ' || (snapshot->'lines'->1->>'fee_name')
+		FROM bills WHERE contract_id = $1`, h.a.id); got != "1 Điện" {
+		t.Errorf("A's snapshot: comparison lines and second line's fee %q, want 1 Điện", got)
+	}
+	l2 := env.NewLandlord(t)
+	committedHouse(t, env, l2)
+	_, err := bills.Issue(t.Context(), env.App, l2.ID, l2.UserID, bills.IssueRequest{RequestID: newUUID(t, nil), Month: jan,
+		Bills: []bills.Seen{{ContractID: h.c.id, Fingerprint: "x"}}})
+	wantBills(t, "another landlord's contract", err, bills.NotFound)
+	_, err = bills.Issue(t.Context(), env.App, l.ID, l.UserID, bills.IssueRequest{RequestID: newUUID(t, nil), Month: jan,
+		Bills: []bills.Seen{{ContractID: h.c.id, Fingerprint: "x"}, {ContractID: h.c.id, Fingerprint: "y"}}})
+	wantBills(t, "a contract twice", err, bills.InvalidInput)
+}
+
 // AC-5: a bill with no electricity issues without an invoice.
 func TestIssueNoElectricity(t *testing.T) {
 	env := testdb.Open(t)
@@ -1008,8 +1051,28 @@ func TestIssueRaces(t *testing.T) {
 	l := env.NewLandlord(t)
 	twin := leaseA
 	twin.room, twin.representName = "P9", "Trần Thử Sinh Đôi"
-	h := committedHouse(t, env, l, twin)
+	third := leaseA
+	third.room, third.representName = "P7", "Trần Thử Ba"
+	h := committedHouse(t, env, l, twin, third)
 	ok(t, "invoice", inTx(t, env, l, func(tx pgx.Tx) error { invoice(t, tx, h.b1, jan, 10_000_000); return nil }))
+	// Issue and cancel truly at once: exactly one of them wins, whichever locks the contract first.
+	p7 := h.extra["P7"].id
+	sawP7 := seen(previewAs(t, env, l, jan), p7)
+	var raced bills.IssueResult
+	var cancelErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		raced, _ = bills.Issue(context.Background(), env.App, l.ID, l.UserID, bills.IssueRequest{RequestID: newUUID(t, nil), Month: jan, Bills: sawP7})
+	})
+	wg.Go(func() {
+		cancelErr = inTx(t, env, l, func(tx pgx.Tx) error {
+			return rental.CancelContract(context.Background(), tx, p7, rental.CancelMistake)
+		})
+	})
+	wg.Wait()
+	if (len(raced.Issued) == 1) == (cancelErr == nil) {
+		t.Errorf("issue %+v and cancel %v at once: want exactly one to win", raced, cancelErr)
+	}
 	var m bills.Month
 	// holdThenIssue runs hold in an open transaction, starts the issue, waits, then commits hold.
 	holdThenIssue := func(what string, hold func(tx pgx.Tx) error, contracts ...string) bills.IssueResult {

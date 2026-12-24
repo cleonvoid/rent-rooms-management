@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 )
@@ -111,6 +110,8 @@ type Line struct {
 	VATBP       int
 	Amount      int64
 	NormalRent  int64 // on an overridden rent line: the amount without the override
+
+	src billing.Line // the priced line, for the snapshot's detail (FR-17)
 }
 
 // RoomCheck is the flat electricity charge against its comparison (FR-7, FR-8).
@@ -134,6 +135,20 @@ type Bill struct {
 	VATUncovered                             time.Time               // first window day with no confirmed rate
 	ReconciliationDate                       time.Time               // the latest she entered, zero when none
 	Fingerprint                              string                  // what she saw (FR-15)
+
+	used                       []used // the readings each metered line used (FR-17, FR-18)
+	overrideID, overrideReason string
+	ackID                      string          // the acknowledgement that released the room check
+	comparison                 *billing.Priced // the room check's comparison, for the snapshot
+}
+
+// used is one metered kind's readings and usage.
+type used struct {
+	Kind                              string
+	PreviousID, NewID                 string
+	PreviousIsStart                   bool
+	Previous, New, OldFinal, NewStart *int64
+	Usage                             int64
 }
 
 // Ready reports whether the bill can be issued now.
@@ -211,26 +226,6 @@ type ReviewInput struct {
 	Basis     string
 }
 
-// Acknowledge stores her acknowledgement of a flat charge above its comparison (FR-8).
-func Acknowledge(ctx context.Context, tx pgx.Tx, contractID string, month time.Time, flat, comparison int64) error {
-	return ErrNotImplemented
-}
-
-// SetOverride sets the rent of one contract and month before issuing (FR-14).
-func SetOverride(ctx context.Context, tx pgx.Tx, contractID string, month time.Time, amount int64, reason string) error {
-	return ErrNotImplemented
-}
-
-// RemoveOverride removes it.
-func RemoveOverride(ctx context.Context, tx pgx.Tx, contractID string, month time.Time) error {
-	return ErrNotImplemented
-}
-
-// SetReconciliationDate stores the date she and the renter agreed the readings (FR-9). It never releases a bill.
-func SetReconciliationDate(ctx context.Context, tx pgx.Tx, contractID string, month, date time.Time) error {
-	return ErrNotImplemented
-}
-
 // Seen is one bill she saw ready: its contract and fingerprint.
 type Seen struct{ ContractID, Fingerprint string }
 
@@ -252,16 +247,6 @@ type Skip struct {
 type IssueResult struct {
 	Issued  []string // bill ids
 	Skipped []Skip
-}
-
-// Issue issues the bills of r, each invoice group in its own transaction (FR-15, FR-16).
-func Issue(ctx context.Context, pool *pgxpool.Pool, landlordID, userID string, r IssueRequest) (IssueResult, error) {
-	return IssueResult{}, ErrNotImplemented
-}
-
-// Load gives one stored bill with its adjustments.
-func Load(ctx context.Context, tx pgx.Tx, billID string) (Issued, error) {
-	return Issued{}, ErrNotImplemented
 }
 
 // ForContract gives a contract's bills, newest first.

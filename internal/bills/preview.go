@@ -114,8 +114,8 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 		}
 		line := fromBilling(l, billing.Applied{})
 		var override *int64
-		if err := tx.QueryRow(ctx, `SELECT amount FROM rent_overrides WHERE contract_id = $1 AND period = $2::date`,
-			c.id, month.Format(time.DateOnly)).Scan(&override); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := tx.QueryRow(ctx, `SELECT id::text, amount, reason FROM rent_overrides WHERE contract_id = $1 AND period = $2::date`,
+			c.id, month.Format(time.DateOnly)).Scan(&b.overrideID, &override, &b.overrideReason); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return Bill{}, err
 		}
 		if override != nil {
@@ -186,6 +186,8 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 				return Bill{}, err
 			}
 			fmt.Fprintf(h, "%s:%v:%v:%v:%v|", a.Kind, val(use.Previous), val(use.New), val(use.OldFinal), val(use.NewStart))
+			b.used = append(b.used, used{Kind: a.Kind, PreviousID: use.PreviousID, NewID: use.NewID, PreviousIsStart: use.PreviousIsStart,
+				Previous: use.Previous, New: use.New, OldFinal: use.OldFinal, NewStart: use.NewStart, Usage: use.Usage})
 			if use.Problem != "" {
 				problem(Reason(use.Problem), a.Kind, "")
 				b.Priced = false
@@ -227,10 +229,12 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 					return Bill{}, err
 				}
 				b.RoomCheck = &RoomCheck{Flat: rc.Flat, Comparison: rc.Comparison, Excess: rc.Excess, Higher: rc.Higher}
+				b.comparison = &priced
 				if rc.Higher {
-					if b.RoomCheck.Acknowledged, err = acknowledged(ctx, tx, c.id, month, rc.Flat, rc.Comparison); err != nil {
+					if b.ackID, err = acknowledged(ctx, tx, c.id, month, rc.Flat, rc.Comparison); err != nil {
 						return Bill{}, err
 					}
+					b.RoomCheck.Acknowledged = b.ackID != ""
 					if !b.RoomCheck.Acknowledged {
 						problem(RoomCheckUnacked, a.Kind, "")
 					}
@@ -279,8 +283,9 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 		b.Total = total
 	}
 	for _, l := range b.Lines {
-		fmt.Fprintf(h, "%s:%s:%s:%d:%d:%d|", l.Code, l.FeeID, l.Quantity, l.UnitPrice, l.Amount, l.NormalRent)
+		fmt.Fprintf(h, "%s:%s:%s:%s:%d:%d:%d:%d:%d|", l.Code, l.FeeID, l.RuleID, l.Quantity, l.UnitPrice, l.BeforeVAT, l.VATBP, l.Amount, l.NormalRent)
 	}
+	fmt.Fprintf(h, "override:%s", b.overrideReason)
 	b.Fingerprint = hex.EncodeToString(h.Sum(nil))
 	if err := tx.QueryRow(ctx, `SELECT agreed_on FROM reconciliation_dates WHERE contract_id = $1 AND period = $2::date
 		ORDER BY entered_at DESC, id DESC LIMIT 1`, c.id, month.Format(time.DateOnly)).Scan(&b.ReconciliationDate); err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -293,15 +298,17 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 	return b, nil
 }
 
-// acknowledged reports whether her latest acknowledgement for the contract and month has exactly these amounts (FR-8).
-func acknowledged(ctx context.Context, tx pgx.Tx, contractID string, month time.Time, flat, comparison int64) (bool, error) {
+// acknowledged is the id of her latest acknowledgement for the contract and month when it has exactly these amounts (FR-8),
+// else "".
+func acknowledged(ctx context.Context, tx pgx.Tx, contractID string, month time.Time, flat, comparison int64) (string, error) {
+	var id string
 	var f, c int64
-	err := tx.QueryRow(ctx, `SELECT flat_amount, comparison_amount FROM room_check_acks WHERE contract_id = $1 AND period = $2::date
-		ORDER BY acked_at DESC, id DESC LIMIT 1`, contractID, month.Format(time.DateOnly)).Scan(&f, &c)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+	err := tx.QueryRow(ctx, `SELECT id::text, flat_amount, comparison_amount FROM room_check_acks WHERE contract_id = $1 AND period = $2::date
+		ORDER BY acked_at DESC, id DESC LIMIT 1`, contractID, month.Format(time.DateOnly)).Scan(&id, &f, &c)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (f != flat || c != comparison)) {
+		return "", nil
 	}
-	return err == nil && f == flat && c == comparison, err
+	return id, err
 }
 
 // refusal is the billing reason of a billing refusal; any other error is not one.
@@ -315,7 +322,7 @@ func refusal(err error) (billing.Reason, bool) {
 
 func fromBilling(l billing.Line, a billing.Applied) Line {
 	return Line{Code: l.Code, FeeID: a.FeeID, RuleID: a.Rule.ID, FeeName: a.Fee, Electricity: a.Kind == "electricity",
-		Quantity: l.Quantity.RatString(), UnitPrice: l.UnitPrice, BeforeVAT: l.BeforeVAT, VATBP: l.VATBP, Amount: l.Amount}
+		Quantity: l.Quantity.RatString(), UnitPrice: l.UnitPrice, BeforeVAT: l.BeforeVAT, VATBP: l.VATBP, Amount: l.Amount, src: l}
 }
 
 func val(p *int64) any {
