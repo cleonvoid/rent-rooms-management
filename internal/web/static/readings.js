@@ -99,7 +99,7 @@
   function typed(c) {
     const e = load(c.key) || { base: c.version, sent: [] };
     Object.assign(e, fields(c));
-    e.edit = null; delete e.a; delete e.conflict; c.refused = null;
+    e.edit = null; delete e.a; delete e.conflict; delete e.refused; c.refused = null;
     store(c.key, e);
     paint(c, "unsaved");
     counts();
@@ -140,10 +140,13 @@
       }
       e.conflict = j; store(c.key, e); paint(c, "unsaved"); counts(); return;
     }
+    // Refused: never retried (FR-11). A read-only, locked or gone cell can't be saved, so the copy goes and her number stays on
+    // screen with the reason; a refused typo stays on the device, marked, until she corrects it.
     if (status === 409 && (j.status === "read_only" || j.status === "locked")) {
       c.refused = T["reason" + (j.reason || "").replace(/^./, function (x) { return x.toUpperCase(); })] || T.reasonBilled;
-    } else if (status === 422) c.refused = T.invalid;
-    else if (status === 404) c.refused = T.gone;
+      drop(c.key);
+    } else if (status === 404) { c.refused = T.gone; drop(c.key); }
+    else if (status === 422) { c.refused = T.invalid; e.refused = "invalid"; store(c.key, e); }
     paint(c, c.refused ? "refused" : "unsaved"); // a server error or lost signal keeps the number; the timer retries
     counts();
   }
@@ -152,7 +155,8 @@
     return digits(e.v) === (j.value == null ? "" : String(j.value)) &&
       (digits(e.s) === "" || digits(e.s) === String(j.start)) &&
       digits(e.swap ? e.o : "") === (j.old_final == null ? "" : String(j.old_final)) &&
-      digits(e.swap ? e.n : "") === (j.new_start == null ? "" : String(j.new_start));
+      digits(e.swap ? e.n : "") === (j.new_start == null ? "" : String(j.new_start)) &&
+      (e.a == null ? j.accepted_usage == null : j.accepted_usage === e.a);
   }
 
   function confirmed(c, j) {
@@ -167,6 +171,8 @@
   // shown puts a confirmed reply on the cell: the state line and the warnings, from the server's numbers.
   function shown(c, j) {
     c.last = j;
+    const prev = c.node.querySelector("[data-prev-start]"); // a corrected start is the cell's new "Số cũ"
+    if (prev && j.start != null) prev.textContent = fmt(T.previous, group(j.start));
     paint(c, "saved");
   }
 
@@ -242,6 +248,7 @@
     if (act === "start-fix") {
       c.start.closest("[data-start-field]").hidden = false;
       b.remove();
+      showSwap(c, !c.node.querySelector("[data-swap]").hidden); // labels the new reading under the opened start
       c.start.focus();
     } else if (act === "swap") {
       showSwap(c, true);
@@ -256,7 +263,7 @@
     } else if (act === "use-saved" && e && e.conflict) {
       const j = e.conflict;
       setFields(c, { v: group(j.value), s: group(j.start), o: group(j.old_final), n: group(j.new_start) });
-      c.version = j.version; drop(c.key); shown(c, j); counts();
+      confirmed(c, j); // other tabs drop their conflict box and learn the version
     }
   }
 
@@ -267,7 +274,7 @@
     const torn = [];
     cells.forEach(function (c) {
       const e = load(c.key);
-      if (e && !e.done) (e.conflict ? torn.push(c) : pending++);
+      if (e && !e.done && !e.refused) (e.conflict ? torn.push(c) : pending++);
     });
     const plural = function (k, n) { return fmt(n === 1 ? T[k + "One"] : T[k], n); };
     const p = document.querySelector("[data-pending]");
@@ -275,6 +282,7 @@
     const q = document.querySelector("[data-conflicts]"), a = q.querySelector("a");
     q.hidden = torn.length === 0; a.textContent = plural("conflicts", torn.length);
     a.onclick = function (ev) { ev.preventDefault(); torn[0].node.scrollIntoView({ block: "center" }); torn[0].node.querySelector("[data-conflict] button").focus(); };
+    let left = 0;
     document.querySelectorAll("[data-row]").forEach(function (row) {
       const badge = row.querySelector("[data-all-in]");
       if (!badge || row.hasAttribute("data-read-only")) return;
@@ -282,13 +290,17 @@
         if (c.node.closest("[data-row]") !== row) return false;
         return load(c.key) || c.input.value.trim() === "" || (c.start && c.start.value.trim() === "");
       });
+      if (!badge.hidden) return;
+      left++;
     });
+    const count = document.querySelector("[data-left]");
+    if (count) count.textContent = left ? plural("left", left) : T.done;
   }
 
   // ---- retries: load, a timer, online, the page shown again ----
   function retry() {
     if (signedOut) return;
-    cells.forEach(function (c) { const e = load(c.key); if (e && !e.done && !e.conflict) send(c); });
+    cells.forEach(function (c) { const e = load(c.key); if (e && !e.done && !e.conflict && !e.refused) send(c); });
   }
   window.addEventListener("online", retry);
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") retry(); });
@@ -301,7 +313,7 @@
     let e;
     try { e = JSON.parse(ev.newValue); } catch (x) { return; }
     if (e.done) { c.version = e.version; c.editId = e.edit_id; if (document.activeElement !== c.input) setFields(c, { v: group(e.reply.value), s: group(e.reply.start), o: group(e.reply.old_final), n: group(e.reply.new_start) }); shown(c, e.reply); counts(); return; }
-    setFields(c, e); c.refused = null; paint(c, "unsaved"); counts();
+    setFields(c, e); c.refused = e.refused ? T.invalid : null; paint(c, c.refused ? "refused" : "unsaved"); counts();
   });
 
   // "Next" on the keyboard: electricity → water → next room (ux.md §3).
@@ -320,7 +332,8 @@
     if (!e) return;
     if (e.done) { drop(c.key); return; }
     setFields(c, e);
-    paint(c, "unsaved");
+    c.refused = e.refused ? T.invalid : null;
+    paint(c, c.refused ? "refused" : "unsaved");
   });
   counts();
   retry();
