@@ -1,6 +1,6 @@
 # INTENT-05: Monthly readings
 
-Status: Approved
+Status: Done 2026-12-24
 Roadmap: ROADMAP-01 row 5
 Asked by: the owner · Written: 2026-12-24 · Approved: 2026-12-24 (revision 2, after two reviews)
 

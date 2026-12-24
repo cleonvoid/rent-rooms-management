@@ -1,6 +1,6 @@
 # SPEC-05: Monthly readings
 
-Status: Approved (revision 3: PLAN-05 review found the backfill method wrong; §3 Migration under RLS, §3 A save and AC-15 changed)
+Status: Done 2026-12-24 (revision 3: PLAN-05 review found the backfill method wrong; §3 Migration under RLS, §3 A save and AC-15 changed)
 Approved by the owner on 2026-12-24: DEC-1 (a), DEC-2 (a), DEC-3 (a), DEC-4 (a); §4 as proposed.
 Intent: docs/intent/INTENT-05.md (approved 2026-12-24; Q-6 decided by the owner, Q-9, Q-13 and Q-34 to Q-39 as the defaults)
 

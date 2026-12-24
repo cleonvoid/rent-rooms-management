@@ -1,6 +1,6 @@
 # PLAN-05: Monthly readings
 
-Status: Proof (C-05-001 to C-05-007 built; PROOF log §6 waits for the owner's OK and the human checks)
+Status: Done 2026-12-24 — PROOF approved; human checks on her iPad and phone and the AC-19 timing still to do
 Spec: docs/spec/SPEC-05.md (approved 2026-12-24, revision 3)
 Revision 2 of this plan: two reviews of 2026-12-24.
 Branch: `feat/05-monthly-readings`
