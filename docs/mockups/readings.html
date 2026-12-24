@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ghi số điện nước · Quản lý nhà trọ</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    /* Preview controls stay outside the application screens (same as contracts.html). */
+    .mockup-shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+    .mockup-shell .page { flex: 1 0 auto; min-height: auto; }
+    .mockup-bar {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 6px;
+      background: #171a19; color: #ffffff; font-size: 1rem;
+    }
+    .mockup-bar button {
+      border: 1px solid #a9b3bb; border-radius: 8px; background: #262a2e; color: inherit; font: inherit;
+      min-height: 44px; padding: 4px 10px; cursor: pointer;
+    }
+    .mockup-bar button[aria-pressed="true"] { background: #ffffff; color: #171a19; font-weight: 700; text-decoration: underline; }
+    .shot-mode .mockup-bar, [data-show-in][hidden] { display: none; }
+  </style>
+</head>
+<body class="mockup-shell">
+  <!-- SPEC-05 DEC-4, C-05-002. Invented people and numbers. ?state=home|home-done|home-none|list|zalo&lang=en&shot=1&text=200&check=1;
+       &demo=warnings|conflict|storage|offline fills the list for a screenshot. Typed numbers stay across a reload (localStorage). -->
+  <nav class="mockup-bar" aria-label="Mock-up">
+    <button type="button" data-pick-state="home">Trang chính</button>
+    <button type="button" data-pick-state="home-done">… đã đủ số</button>
+    <button type="button" data-pick-state="home-none">… không phòng nào</button>
+    <button type="button" data-pick-state="list">Ghi số</button>
+    <button type="button" data-pick-state="zalo">Tin nhắn Zalo</button>
+    <button type="button" data-toggle="offline" aria-pressed="false">Mất sóng</button>
+    <button type="button" data-toggle="storage" aria-pressed="false">Không giữ được trên máy</button>
+    <button type="button" data-action="conflict">Máy khác sửa P101</button>
+    <button type="button" data-action="reset">Xóa số đã nhập</button>
+  </nav>
+
+  <div class="page">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand brand-link" href="?state=home">
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M8.5 13h7"></path><path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="app.name">Quản lý nhà trọ</span>
+        </a>
+        <form class="lang-form" method="post" action="/lang" data-lang-form>
+          <input type="hidden" name="lang" value="en" data-lang-input>
+          <button class="lang-btn" type="submit" data-lang-btn aria-label="Chuyển sang tiếng Anh (English)">
+            <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle><path d="M2.5 12h19"></path><path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+            </svg>
+            <span data-i18n="lang.switch" data-lang-switch-label lang="en">English</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <div class="page-body">
+
+      <!-- ==================== Home: the readings line (FR-12), three wordings ==================== -->
+      <main class="main" data-show-in="home home-done home-none">
+        <h1 class="page-title">Nhà trọ Hoa Mai</h1>
+        <section class="home-card" aria-labelledby="readings-h">
+          <div class="home-icon-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"></path></svg>
+          </div>
+          <h2 id="readings-h" class="home-card-title" data-i18n="readings.home_title">Số điện nước</h2>
+          <p class="home-card-body" data-show-in="home"><span data-i18n="readings.home_missing_before">Còn</span> <strong>10</strong> <span data-i18n="readings.home_missing_after">phòng chưa ghi đủ số tháng</span> 01/2027.</p>
+          <p class="home-card-body" data-show-in="home-done"><span data-i18n="readings.home_done">Đã ghi đủ số tháng</span> 01/2027.</p>
+          <p class="home-card-body" data-show-in="home-none"><span data-i18n="readings.home_none">Không phòng nào cần ghi số tháng</span> 01/2027.</p>
+          <a class="btn btn-primary" href="?state=list" data-i18n="readings.home_link">Ghi số điện nước</a>
+        </section>
+        <div class="link-row"><a href="?state=home" data-i18n="home.buildings">Nhà trọ</a></div>
+      </main>
+
+      <!-- ==================== GET /readings (FR-1 to FR-11) ==================== -->
+      <main class="main" data-show-in="list">
+        <a class="back-link" href="?state=home">‹ <span data-i18n="nav.home">Trang chính</span></a>
+        <div class="page-header">
+          <p class="eyebrow">Nhà trọ Hoa Mai</p>
+          <h1 class="page-title"><span data-i18n="readings.title">Số điện nước tháng</span> 01/2027</h1>
+        </div>
+        <nav class="month-nav" aria-label="Tháng" data-i18n-aria="readings.months">
+          <span class="month-nav-edge">‹ <span data-i18n="readings.first_month">Không có tháng trước</span></span>
+          <a class="month-nav-link" href="?state=list">02/2027 ›</a>
+        </nav>
+        <div class="alert alert-warn" role="alert" data-storage-alert hidden>
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+          <p data-i18n="readings.storage_blocked">Trình duyệt này không cho giữ số trên máy. Số chưa lưu chỉ còn khi trang còn mở. Việc lưu vẫn hoạt động bình thường.</p>
+        </div>
+        <p class="readings-count" aria-live="polite"><span data-i18n="readings.left_before">Còn</span> <strong data-left>9</strong> <span data-i18n="readings.left_after">phòng chưa ghi đủ số</span></p>
+        <p class="readings-pending" data-pending hidden></p>
+        <p class="readings-pending" data-conflicts hidden><a href="#" data-conflict-link></a></p>
+        <p class="field-hint" data-i18n="readings.how">Gõ số rồi bấm “Tiếp” trên bàn phím: điện, rồi nước, rồi phòng sau. Mỗi ô tự lưu khi chuyển sang ô khác.</p>
+        <ol class="reading-list" data-rows></ol>
+      </main>
+
+      <!-- ==================== Timing sheet: invented renter messages, Zalo style ==================== -->
+      <main class="main" data-show-in="zalo">
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="zalo.eyebrow">Để bấm giờ (không phải màn hình của ứng dụng)</p>
+          <h1 class="page-title" data-i18n="zalo.title">Tin nhắn người thuê gửi số</h1>
+        </div>
+        <p class="field-hint" data-i18n="zalo.how">Đọc từng tin và ghi số, lần lượt trên giấy và trên màn hình ghi số. Tin đến không theo thứ tự phòng; có một tin sửa lại số.</p>
+        <ol class="zalo-thread">
+          <li class="zalo-msg"><span class="zalo-who">P203 · Bùi Văn Mẫu</span><span>Cô ơi điện 3.130, nước 89 nha cô</span></li>
+          <li class="zalo-msg"><span class="zalo-who">P101 · Nguyễn Thị Thử</span><span>Dạ số điện 1250, nước 238 ạ</span></li>
+          <li class="zalo-msg"><span class="zalo-who">P105 · Hoàng Thị Mẫu</span><span>điện 1.611 nước 309</span></li>
+          <li class="zalo-msg"><span class="zalo-who">P102 · Trần Văn Mẫu</span><span>[ảnh đồng hồ] điện 2.402, nước 420</span></li>
+          <li class="zalo-msg"><span class="zalo-who">P301 · Dương Thị Mẫu</span><span>Con mới vô hôm 15, giờ điện 588, nước 126 cô ơi</span></li>
+          <li class="zalo-msg"><span class="zalo-who">P101 · Nguyễn Thị Thử</span><span>À cô ơi em gửi lộn, điện 1280 mới đúng ạ</span></li>
+          <li class="zalo-msg"><span class="zalo-who">P201 · Võ Văn Ví Dụ</span><span>4170 điện, 161 nước</span></li>
+          <li class="zalo-msg"><span class="zalo-who">P302 · Lý Văn Ví Dụ</span><span>Điện 2.260. Nước đồng hồ mới gắn đầu tháng là 0, giờ 6 khối</span></li>
+          <li class="zalo-msg"><span class="zalo-who">P103 · Lê Thị Ví Dụ</span><span>điện 921 cô</span></li>
+          <li class="zalo-msg"><span class="zalo-who">P205 · Ngô Văn Thử</span><span>Điện 2.035, nước 517</span></li>
+          <li class="zalo-msg"><span class="zalo-who">P202 · Đặng Thị Thử</span><span>681</span></li>
+        </ol>
+      </main>
+    </div>
+  </div>
+
+  <!-- One cell; readings.js fills it per room and kind. -->
+  <template id="cell-template">
+    <div class="reading-cell" data-cell>
+      <div class="reading-cell-head">
+        <label class="reading-label" data-label></label>
+        <p class="reading-prev" data-prev></p>
+      </div>
+      <div class="field reading-start" data-start-field hidden>
+        <label data-start-label></label>
+        <input type="text" inputmode="numeric" enterkeyhint="next" autocomplete="off" data-start-input>
+      </div>
+      <div class="reading-swap" data-swap hidden>
+        <div class="field"><label data-old-label></label><input type="text" inputmode="numeric" enterkeyhint="next" autocomplete="off" data-old></div>
+        <div class="field"><label data-new-label></label><input type="text" inputmode="numeric" enterkeyhint="next" autocomplete="off" data-new></div>
+      </div>
+      <label class="reading-swap-now" data-now-label hidden></label>
+      <input class="reading-input" type="text" inputmode="numeric" enterkeyhint="next" autocomplete="off" data-input>
+      <p class="reading-state" data-state aria-live="polite"></p>
+      <div class="reading-warn" data-warn hidden></div>
+      <div class="reading-conflict" data-conflict hidden></div>
+    </div>
+  </template>
+
+  <script src="readings.js"></script>
+</body>
+</html>
