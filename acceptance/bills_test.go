@@ -481,14 +481,12 @@ func inSuperTx(t *testing.T, env *testdb.Env, l testdb.Landlord, fn func(tx pgx.
 func TestMigration10(t *testing.T) {
 	env := testdb.Throwaway(t)
 	ctx := t.Context()
-	if err := db.MigrateTo(ctx, env.Owner, 9); err != nil {
-		t.Fatalf("migrate to 9: %v", err)
-	}
-	l := env.NewLandlord(t)
-	h := committedHouse(t, env, l)
+	// The house is built on 10: its fixture settles through rental.Settle, which reads bills.
 	if err := db.MigrateTo(ctx, env.Owner, 10); err != nil {
 		t.Fatalf("migrate to 10: %v", err)
 	}
+	l := env.NewLandlord(t)
+	h := committedHouse(t, env, l)
 	if err := db.MigrateTo(ctx, env.Owner, 9); err != nil {
 		t.Fatalf("down to 9 with no bill: %v", err)
 	}
@@ -497,10 +495,19 @@ func TestMigration10(t *testing.T) {
 			EditID: newUUID(t, tx), Value: i64(1121), Today: day(2027, 2, 3)})
 		return err
 	}))
+	// Plain SQL: the restored migration 9 trigger bodies are under test, and today's Go code expects the bills tables.
 	ok(t, "cancel on 9", inTx(t, env, l, func(tx pgx.Tx) error {
-		return rental.CancelContract(ctx, tx, h.c.id, rental.CancelMistake)
+		_, err := tx.Exec(ctx, `UPDATE contracts SET cancelled_at = now(), cancel_reason = 'entered_by_mistake' WHERE id = $1`, h.c.id)
+		return err
 	}))
-	ok(t, "settle on 9", inTx(t, env, l, func(tx pgx.Tx) error { settleOn(t, tx, h.bb.id, day(2027, 2, 15)); return nil }))
+	ok(t, "settle on 9", inTx(t, env, l, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE contracts SET moved_out_on = '2027-02-15' WHERE id = $1`, h.bb.id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO paper_settlements (landlord_id, contract_id, moved_out_on, request_id)
+			VALUES ($1, $2, '2027-02-15', gen_random_uuid())`, l.ID, h.bb.id)
+		return err
+	}))
 	if err := db.MigrateTo(ctx, env.Owner, 10); err != nil {
 		t.Fatalf("up to 10 again: %v", err)
 	}
@@ -1410,6 +1417,25 @@ func TestAdjustmentRaces(t *testing.T) {
 	if errs := race(t, env, l, adjust(-60_000), adjust(-60_000)); wins(errs) != 1 {
 		t.Errorf("two −60.000 on 100.000: %v, want one", errs)
 	}
+	// One request id on two bills of different contracts at once: one lands, the other is RequestReused, not a raw 23505.
+	var other string
+	committedSuper(t, env, l, func(tx pgx.Tx) { other = seedBill(t, tx, l, h.a.id, "2027-01-01", rentLine(100_000)) })
+	shared := newUUID(t, nil)
+	on := func(bill string) func(pgx.Tx) error {
+		return func(tx pgx.Tx) error {
+			_, err := bills.Adjust(t.Context(), tx, bills.AdjustInput{RequestID: shared, BillID: bill, Reason: bills.AdjustDiscount, Amount: -1_000})
+			return err
+		}
+	}
+	errs := race(t, env, l, on(id), on(other))
+	if wins(errs) != 1 {
+		t.Errorf("one request id on two contracts: %v, want one", errs)
+	}
+	for _, err := range errs {
+		if err != nil {
+			wantBills(t, "the request id on the other contract", err, bills.RequestReused)
+		}
+	}
 	void := func(tx pgx.Tx) error { return bills.Void(t.Context(), tx, id, bills.VoidWrongTerms) }
 	first, second := inOrder(t, env, l, void, adjust(-1_000))
 	ok(t, "void first", first)
@@ -1420,6 +1446,17 @@ func TestAdjustmentRaces(t *testing.T) {
 	h3 := committedHouse(t, env, l3)
 	var id3 string
 	committedSuper(t, env, l3, func(tx pgx.Tx) { id3 = seedBill(t, tx, l3, h3.c.id, "2027-01-01", rentLine(100_000)) })
+	before := newUUID(t, nil)
+	retry := func() (string, error) {
+		var got string
+		err := inTx(t, env, l3, func(tx pgx.Tx) error {
+			var err error
+			got, err = bills.Adjust(t.Context(), tx, bills.AdjustInput{RequestID: before, BillID: id3, Reason: bills.AdjustDiscount, Amount: -2_000})
+			return err
+		})
+		return got, err
+	}
+	kept := must[string](t, "adjust before the settle")(retry())
 	settle := func(tx pgx.Tx) error { settleOn(t, tx, h3.c.id, day(2027, 2, 15)); return nil }
 	adjust3 := func(tx pgx.Tx) error {
 		_, err := bills.Adjust(t.Context(), tx, bills.AdjustInput{RequestID: newUUID(t, tx), BillID: id3, Reason: bills.AdjustDiscount, Amount: -1_000})
@@ -1428,6 +1465,9 @@ func TestAdjustmentRaces(t *testing.T) {
 	first, second = inOrder(t, env, l3, settle, adjust3)
 	ok(t, "settle first", first)
 	wantBills(t, "adjust after the settle", second, bills.Settled)
+	if got, err := retry(); err != nil || got != kept {
+		t.Errorf("retry after the settle: %s, %v; want %s", got, err, kept)
+	}
 	wantBills(t, "void after the settle", inTx(t, env, l3, func(tx pgx.Tx) error { return bills.Void(t.Context(), tx, id3, bills.VoidWrongTerms) }), bills.Settled)
 }
 
@@ -1440,15 +1480,17 @@ func TestContractRulesWithBills(t *testing.T) {
 		elec: []int64{0}, water: []int64{0}, representName: "Ngô Thử N2"}
 	h := newBillHouse(t, tx, l, extra, fresh)
 	cb := seedBill(t, tx, l, h.c.id, "2027-01-01", rentLine(2_000_000))
-	if err := rental.CancelContract(t.Context(), tx, h.c.id, rental.CancelMistake); err == nil {
-		t.Error("a contract with a live bill was cancelled")
+	sp0, _ := tx.Begin(t.Context()) // a refusal from a trigger would abort the transaction
+	if err := rental.CancelContract(t.Context(), sp0, h.c.id, rental.CancelMistake); !isRental(err, rental.BillLive) {
+		t.Errorf("cancel with a live bill: %v, want bill_live", err)
 	}
+	_ = sp0.Rollback(t.Context())
 	// Settle with a move-out in a billed month, by the function and by a direct insert.
 	sp, _ := tx.Begin(t.Context())
 	st := must[rental.DepositState](t, "state")(rental.LoadDeposit(t.Context(), sp, h.c.id))
 	if _, err := rental.Settle(t.Context(), sp, rental.Settlement{RequestID: newUUID(t, sp), ContractID: h.c.id, MoveOut: day(2027, 1, 20),
-		SeenHeld: st.Held, SeenLastEntry: st.LastEntryID}); err == nil {
-		t.Error("settled with a move-out in a billed month")
+		SeenHeld: st.Held, SeenLastEntry: st.LastEntryID}); !isRental(err, rental.BillLive) {
+		t.Errorf("settle with a move-out in a billed month: %v, want bill_live", err)
 	}
 	_ = sp.Rollback(t.Context())
 	sqlRefused(t, tx, "P0001", `INSERT INTO paper_settlements (landlord_id, contract_id, moved_out_on, request_id)
@@ -1506,6 +1548,11 @@ func TestBillsLog(t *testing.T) {
 	if got := one1(t, tx, `SELECT after->>'amount' FROM activity_log WHERE entity = 'adjustments'`); got != "-10000" {
 		t.Errorf("adjustment logged amount %q, want -10000", got)
 	}
+}
+
+func isRental(err error, r rental.Reason) bool {
+	var re *rental.Error
+	return errors.As(err, &re) && re.Reason == r
 }
 
 func one1(t *testing.T, tx pgx.Tx, sql string, args ...any) string {

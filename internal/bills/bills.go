@@ -254,20 +254,10 @@ func ForContract(ctx context.Context, tx pgx.Tx, contractID string) ([]Issued, e
 	return nil, ErrNotImplemented
 }
 
-// Void voids a live bill (FR-20).
-func Void(ctx context.Context, tx pgx.Tx, billID, reason string) error {
-	return ErrNotImplemented
-}
-
 // AdjustInput is one adjustment (FR-21).
 type AdjustInput struct {
 	RequestID, BillID, Reason string
 	Amount                    int64
-}
-
-// Adjust adds an adjustment to a live bill and returns its id.
-func Adjust(ctx context.Context, tx pgx.Tx, a AdjustInput) (string, error) {
-	return "", ErrNotImplemented
 }
 
 // HomeCount is Home's bills line (FR-23).

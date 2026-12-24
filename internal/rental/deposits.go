@@ -343,6 +343,15 @@ func Settle(ctx context.Context, tx pgx.Tx, s Settlement) (string, error) {
 	if !s.MoveOut.After(c.start) {
 		return "", &Error{Reason: InvalidInput, Field: "moved_out_on"}
 	}
+	// The move-out month and later are row 10's to bill: a live bill there must be voided first (SPEC-06 FR-22).
+	var billed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bills WHERE contract_id = $1 AND voided_at IS NULL
+		AND period >= date_trunc('month', $2::date)::date)`, s.ContractID, s.MoveOut.Format(time.DateOnly)).Scan(&billed); err != nil {
+		return "", err
+	}
+	if billed {
+		return "", &Error{Reason: BillLive, Field: "moved_out_on"}
+	}
 	// Changes lock the contract too, so none can be scheduled after this check.
 	var later bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM contract_rents WHERE contract_id = $1 AND valid_from >= $2::date)
@@ -465,16 +474,26 @@ func CancelContract(ctx context.Context, tx pgx.Tx, contractID, reason string) e
 	if n != 0 {
 		return &Error{Reason: DepositHeld}
 	}
+	var billed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bills WHERE contract_id = $1 AND voided_at IS NULL)`, contractID).Scan(&billed); err != nil {
+		return err
+	}
+	if billed {
+		return &Error{Reason: BillLive} // SPEC-06 FR-22
+	}
 	_, err = tx.Exec(ctx, `UPDATE contracts SET cancelled_at = now(), cancel_reason = $2 WHERE id = $1`, contractID, reason)
 	return err
 }
 
-// Deletable reports whether a contract has no deposit entry, no settlement (undone ones count) and no reading but its start readings.
+// Deletable reports whether a contract has no deposit entry, no settlement (undone ones count), no bill and no reading but its
+// start readings.
 func Deletable(ctx context.Context, tx pgx.Tx, contractID string) (bool, error) {
 	var history bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deposit_entries WHERE contract_id = $1)
 		OR EXISTS (SELECT 1 FROM paper_settlements WHERE contract_id = $1)
-		OR EXISTS (SELECT 1 FROM readings WHERE contract_id = $1 AND type <> 'start')`, contractID).Scan(&history)
+		OR EXISTS (SELECT 1 FROM readings WHERE contract_id = $1 AND type <> 'start')
+		OR EXISTS (SELECT 1 FROM bills WHERE contract_id = $1)
+		OR EXISTS (SELECT 1 FROM invoice_review_items WHERE contract_id = $1)`, contractID).Scan(&history) // a bill, voided too (SPEC-06 FR-22); a review item restricts the delete
 	return !history, err
 }
 

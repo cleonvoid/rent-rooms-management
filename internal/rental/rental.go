@@ -31,6 +31,7 @@ const (
 	RoomArchived      Reason = "room_archived"
 	DepositHeld       Reason = "deposit_held" // cancel needs nothing held (FR-12)
 	HasHistory        Reason = "has_history"  // delete needs nothing but start readings, terms and occupants (FR-12)
+	BillLive          Reason = "bill_live"    // a live bill blocks a cancel, or a move-out in or before its month (SPEC-06 FR-22)
 	NoRepresentative  Reason = "no_representative"
 	OccupantExists    Reason = "occupant_exists"    // the tenant is already in the contract on that date
 	DateOutside       Reason = "date_outside"       // before move-in or on/after move-out
