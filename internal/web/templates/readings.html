@@ -24,6 +24,11 @@
         {{if not .Next.IsZero}}<a class="month-nav-link" href="/readings?month={{.Next.Format "2006-01"}}">{{month .Next}} <span aria-hidden="true">{{"›"}}</span></a>{{end}}
       </nav>
       <noscript><div class="alert alert-warn" role="alert">{{template "error-icon"}}<p>{{t "readings.needs_js"}}</p></div></noscript>
+      <div hidden id="readings-text" data-t-saving="{{t "readings.saving"}}" data-t-saved="{{t "readings.saved"}}" data-t-unsaved="{{t "readings.unsaved"}}" data-t-cleared="{{t "readings.cleared"}}" data-t-kept="{{t "readings.kept"}}" data-t-used="{{t "readings.used"}}" data-t-pending="{{t "readings.pending"}}" data-t-pending-one="{{t "readings.pending_one"}}" data-t-conflicts="{{t "readings.conflicts"}}" data-t-conflicts-one="{{t "readings.conflicts_one"}}" data-t-conflict="{{t "readings.conflict"}}" data-t-keep-mine="{{t "readings.keep_mine"}}" data-t-use-saved="{{t "readings.use_saved"}}" data-t-invalid="{{t "readings.invalid"}}" data-t-gone="{{t "readings.gone"}}" data-t-reason-cancelled="{{t "readings.reason_cancelled"}}" data-t-reason-settled="{{t "readings.reason_settled"}}" data-t-reason-billed="{{t "readings.reason_billed"}}" data-t-previous-missing="{{t "readings.previous_missing"}}" data-t-swap-incomplete="{{t "readings.swap_incomplete"}}" data-t-below="{{t "readings.below"}}" data-t-high="{{t "readings.high"}}" data-t-keep="{{t "readings.keep"}}" data-t-swap="{{t "readings.swap"}}" data-t-swap-cancel="{{t "readings.swap_cancel"}}" data-t-swap-link="{{t "readings.swap_link"}}" data-t-now-plain="{{t "readings.now_plain"}}" data-t-now-new="{{t "readings.now_new"}}"></div>
+      <div class="alert alert-error" role="alert" data-signed-out hidden>
+        {{template "error-icon"}}
+        <p>{{t "readings.signed_out"}} <a href="/login">{{t "readings.sign_in"}}</a></p>
+      </div>
       <div class="alert alert-warn" role="alert" data-storage-alert hidden>
         {{template "error-icon"}}
         <p>{{t "readings.storage_blocked"}}</p>
@@ -53,6 +58,7 @@
     </main>
   </div>
 </div>
+{{if not .NeedsSetup}}<script src="/static/readings.js"></script>{{end}}
 </body>
 </html>
 

@@ -434,5 +434,20 @@
   "readings.keep": "Yes, keep this number",
   "readings.swap": "New meter fitted",
   "readings.swap_cancel": "Not a new meter",
-  "readings.swap_link": "Meter replaced?"
+  "readings.swap_link": "Meter replaced?",
+  "readings.saving": "Saving…",
+  "readings.unsaved": "Not saved yet",
+  "readings.pending": "%d numbers not saved yet. They are kept on this device and save when the signal is back.",
+  "readings.pending_one": "%d number not saved yet. It is kept on this device and saves when the signal is back.",
+  "readings.conflicts": "%d numbers need your choice: another device saved different ones ↓",
+  "readings.conflicts_one": "%d number needs your choice: another device saved a different one ↓",
+  "readings.conflict": "Another device just saved %s. This one has %s. Which do you keep?",
+  "readings.keep_mine": "Keep %s",
+  "readings.use_saved": "Use %s",
+  "readings.invalid": "Not a valid number: digits only, for example 1.250.",
+  "readings.signed_out": "You were signed out. Your numbers are kept on this device; sign in again to keep saving.",
+  "readings.sign_in": "Sign in again",
+  "readings.gone": "This room is no longer in this month. Reload the page.",
+  "home.logout_unsaved": "%d meter numbers are not saved yet on this device. Signing out deletes them. Press Sign out again to sign out anyway.",
+  "home.logout_unsaved_one": "%d meter number is not saved yet on this device. Signing out deletes it. Press Sign out again to sign out anyway."
 }

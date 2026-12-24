@@ -434,5 +434,20 @@
   "readings.keep": "Đúng, giữ số này",
   "readings.swap": "Thay đồng hồ mới",
   "readings.swap_cancel": "Không phải đồng hồ mới",
-  "readings.swap_link": "Đã thay đồng hồ?"
+  "readings.swap_link": "Đã thay đồng hồ?",
+  "readings.saving": "Đang lưu…",
+  "readings.unsaved": "Chưa lưu",
+  "readings.pending": "%d số chưa lưu. Số vẫn giữ trên máy, có sóng sẽ tự lưu.",
+  "readings.pending_one": "%d số chưa lưu. Số vẫn giữ trên máy, có sóng sẽ tự lưu.",
+  "readings.conflicts": "%d số cần chọn: máy khác đã ghi số khác ↓",
+  "readings.conflicts_one": "%d số cần chọn: máy khác đã ghi số khác ↓",
+  "readings.conflict": "Máy khác vừa ghi %s. Máy này đang có %s. Giữ số nào?",
+  "readings.keep_mine": "Giữ %s",
+  "readings.use_saved": "Lấy %s",
+  "readings.invalid": "Số không đúng: chỉ gõ chữ số, ví dụ 1.250.",
+  "readings.signed_out": "Bạn đã bị đăng xuất. Số vẫn giữ trên máy này; đăng nhập lại để lưu tiếp.",
+  "readings.sign_in": "Đăng nhập lại",
+  "readings.gone": "Phòng này không còn trong tháng này. Tải lại trang.",
+  "home.logout_unsaved": "Còn %d số điện nước chưa lưu trên máy này. Đăng xuất sẽ xóa các số đó. Bấm Đăng xuất lần nữa nếu vẫn muốn đăng xuất.",
+  "home.logout_unsaved_one": "Còn %d số điện nước chưa lưu trên máy này. Đăng xuất sẽ xóa số đó. Bấm Đăng xuất lần nữa nếu vẫn muốn đăng xuất."
 }

@@ -44,6 +44,10 @@
       </section>{{end}}
       <a class="btn btn-primary" href="/buildings">{{t "home.buildings_link"}}</a>
       <form class="action-footer" method="post" action="/logout" data-logout="{{.LandlordID}}">
+        <div class="alert alert-warn" role="alert" data-logout-warn data-many="{{t "home.logout_unsaved"}}" data-one="{{t "home.logout_unsaved_one"}}" hidden>
+          {{template "error-icon"}}
+          <p></p>
+        </div>
         <button class="btn btn-secondary home-logout-btn" type="submit">
           <svg class="btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
@@ -56,5 +60,6 @@
     </main>
   </div>
 </div>
+<script src="/static/logout.js"></script>
 </body>
 </html>
