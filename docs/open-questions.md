@@ -10,7 +10,7 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 |---|---|---|---|---|
 | Q-2 | What is the VAT rate on electricity from 2027-01-01? The 8% rate ends on 2026-12-31, and no extension was reported by mid-December | None. Refuse to issue | One row of data. **Without it, January electricity can't be billed** | 8 |
 | Q-5 | What are her real numbers: rooms, rent, price per kWh and per m³, fixed fees? Is the kWh price final, with VAT included? | Price is final, VAT included. Test with invented numbers | Her setup data, and how the room check compares | 6 |
-| Q-6 | On which day does she bill? Is rent paid for the coming month or the past one? | One bill per calendar month: that month's rent, plus usage since the last reading | Period dates, proration, the due date | 5 |
+| Q-6 | On which day does she issue bills? Is rent paid for the coming month or the past one? | That month's rent plus usage since the last reading | Rent month and due date. The reading period is settled below | 6 |
 | Q-17 | Can she issue bills with electricity before the shared EVN invoice arrives? | No decision. The owner will check her billing routine. Show "not checked" in the meantime | Whether bills can be issued or only previewed while waiting | 6 |
 | Q-18 | Which date fixes the VAT rate on a room's electricity? Decree 181/2025 Art. 16(2)(b) uses the completion of data reconciliation between the parties, at the latest 7 days after the agreed period. Is that, for her bill, the day she and the renter agree the readings? | One rate when the whole window (last day to last day + 7) has one; otherwise hold. Until this is answered, a preview shows the amount for each confirmed rate in the window, and an entered date can't release a real bill (SPEC-02 FR-11, DEC-9) | Which rate applies across 1 January, and whether she must enter a date then | none (row 2 holds) |
 | Q-19 | Circular 60 Art. 12(7) and 12(11) adjust tier limits "by the actual days" of a reading period after a new supply, a contract change or a changed reading day. For a room period that isn't one regular month (move-in, move-out, a changed reading day), what are the days divided by: the days of the month, 30, or something else? | Hold quota-based EVN comparisons (and a `metered_tiered` charge) for such periods. Tier 2 for all usage is not held: it has no tier limits | Every first and last month of a rental, and any month whose reading day moved | none (row 2 holds) |
@@ -19,15 +19,15 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 
 | # | Question | Default | What the answer changes | Decide by |
 |---|---|---|---|---|
-| Q-9 | When is usage "unusually high"? | More than twice the room's last usage | One number | 5 |
 | Q-11 | Which language does a tenant's bill page open in? | Vietnamese, with a switch to English | One setting | 9 |
-| Q-13 | Is a reading ever a decimal, for example 12.5 m³? | No, whole numbers | Column type, keyboard | 5 |
 | Q-14 | Do the Vietnamese words in `domain.md` sound right to her? | Use the list as it is | Text only | 6 |
 
 ## Answered
 
 | Date | Question | Answer |
 |---|---|---|
+| 2026-12-24 | Q-6 · Which month does a reading close? | The owner decided: all rooms use the same calendar month in Asia/Ho_Chi_Minh. A reading for December closes December even if the meter was read or the number arrived or was entered in early January. Those dates do not shift the room to a different billing cycle. Existing rules for partial periods and Q-19 holds still apply. |
+| 2026-12-24 | Q-9, Q-13 and Q-34 to Q-39 · Row 5 gaps (high-usage warning, whole numbers, timing her, which contracts are listed, metering restarts, meter replacement, missing months, start-reading typos) | Defaults approved as written in [INTENT-05](intent/INTENT-05.md) §5 |
 | 2026-12-24 | Q-7 · Does the move-out day count as a day of rent? | No. A contract covers its start date up to, not including, the move-out date, so a new tenant can move in the same day |
 | 2026-12-24 | Q-12 · How long are ID numbers and old tenants' data kept? | Until the landlord deletes them. No deletion feature on this roadmap; settle before other landlords join |
 | 2026-12-24 | Q-26 to Q-33 · Row 4 gaps (deposit actions, paper settlement before row 10, changes during a contract, EVN evidence, deposit choice lock, tenant details, mistaken contracts, which rooms can be let) | Defaults approved as written in [INTENT-04](intent/INTENT-04.md) §5 |
