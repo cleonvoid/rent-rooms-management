@@ -185,7 +185,7 @@ Row 6 (SPEC-06, migration 10). All L, forced RLS, composite keys; insert-only fo
 
 | Table | Main columns | Keys and constraints |
 |---|---|---|
-| `payments` L | contract_id, amount, method (cash, transfer, deposit), received_on, note, reverses_id, deposit_entry_id, request_id | insert only, unique (landlord_id, request_id), unique deposit_entry_id, a payment is reversed at most once |
+| `payments` L | contract_id, amount, method (cash, transfer, deposit), received_on, reverses_id, deposit_entry_id, request_id | insert only, unique (landlord_id, request_id), unique deposit_entry_id, a payment is reversed at most once; no free-text note (Q-47) |
 
 - Payments, adjustments and deposit entries each keep one required `request_id` per action across retries.
   An identical retry returns the original result, even if the deposit has since been exhausted. Reject a reused key with different

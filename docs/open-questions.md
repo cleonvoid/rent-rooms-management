@@ -23,6 +23,7 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 
 | Date | Question | Answer |
 |---|---|---|
+| 2026-12-25 | Q-45 to Q-51 · Row 7 gaps (paying ahead, payment dates, no free-text note, applying deposits, adjustments below 0, who is on Who owes, earlier debt on the bill page) | Defaults approved as written in [INTENT-07](intent/INTENT-07.md) §5 |
 | 2026-12-24 | Q-44 · Fixed fees (per room, per person, per vehicle) in a move-in month? | Full price, not prorated (owner; SPEC-06 DEC-3) |
 | 2026-12-24 | Q-40 · A flat electricity bill whose room-check comparison can't be priced (no VAT rate, Q-2/Q-18, missing EVN facts, Q-19)? | The owner decided: hold it with the reason. December and January electricity bills may stay held until Q-2 and Q-18 are answered ([INTENT-06](intent/INTENT-06.md)) |
 | 2026-12-24 | Q-14 · Do the Vietnamese words sound right to her? | Use `domain.md` §1 as it is (owner, 2026-12-24) |
