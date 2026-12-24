@@ -66,7 +66,8 @@ Asked by: the owner · Written: 2026-12-24 · Approved: 2026-12-24 (revision 2, 
     (SPEC-04 FR-12). "Balance 0" waits for row 7.
   - Delete contract (`Deletable`, `deposits.go:473`): refused once any bill, voided included, or adjustment exists.
   - Paper move-out (`Settle`, `deposits.go:316`): refused when the move-out month or a later one has a live bill (Q-35: no bill
-    for a paper-settled move-out month). Earlier unbilled months stay billable. The confirmation page stops saying
+    for a paper-settled move-out month). A paper-settled contract takes no new bill, void or adjustment until the settlement
+    is undone (SPEC-06 DEC-6, owner 2026-12-24). The confirmation page stops saying
     "No bills in the app yet" (`move_out.no_bills`) and lists the contract's live bills.
 
 ## 4. Out of scope

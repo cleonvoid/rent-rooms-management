@@ -23,6 +23,7 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 
 | Date | Question | Answer |
 |---|---|---|
+| 2026-12-24 | Q-44 · Fixed fees (per room, per person, per vehicle) in a move-in month? | Full price, not prorated (owner; SPEC-06 DEC-3) |
 | 2026-12-24 | Q-40 · A flat electricity bill whose room-check comparison can't be priced (no VAT rate, Q-2/Q-18, missing EVN facts, Q-19)? | The owner decided: hold it with the reason. December and January electricity bills may stay held until Q-2 and Q-18 are answered ([INTENT-06](intent/INTENT-06.md)) |
 | 2026-12-24 | Q-14 · Do the Vietnamese words sound right to her? | Use `domain.md` §1 as it is (owner, 2026-12-24) |
 | 2026-12-24 | Q-5 · Needed for row 6? | No: prices are final with VAT included (SPEC-02 DEC-3, SPEC-03 FR-5); invented numbers until row 8. Q-5 now blocks row 8 |
