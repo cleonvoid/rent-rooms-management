@@ -202,11 +202,6 @@ type InvoiceEdit struct {
 	Version     int
 }
 
-// SaveInvoice enters or corrects a building's invoice (FR-10). A stale version is refused with the current invoice.
-func SaveInvoice(ctx context.Context, tx pgx.Tx, e InvoiceEdit) (Invoice, error) {
-	return Invoice{}, ErrNotImplemented
-}
-
 // ReviewInput judges the unclear charges under an invoice (FR-12).
 type ReviewInput struct {
 	InvoiceID string
@@ -214,11 +209,6 @@ type ReviewInput struct {
 	Covered   map[string]bool // contract id → covered, for every unclear charge
 	Seen      map[string]int64
 	Basis     string
-}
-
-// Review stores a mixed-building review and returns its id.
-func Review(ctx context.Context, tx pgx.Tx, r ReviewInput) (string, error) {
-	return "", ErrNotImplemented
 }
 
 // Acknowledge stores her acknowledgement of a flat charge above its comparison (FR-8).

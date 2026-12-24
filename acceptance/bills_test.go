@@ -25,6 +25,7 @@ package acceptance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -660,8 +661,11 @@ func TestTieredPreview(t *testing.T) {
 	// 100 × 1.901 + 20 × 2.289 = 235.880 before VAT, × 1,08 = 254.750,4 → 254.750.
 	t1 := billOf(t, m, h.extra["T1"].id)
 	wantLines(t, "T1", t1.Lines, map[string]int64{bills.CodeRent: 3_000_000, "Điện": 254_750, "Nước": 150_000, "Rác": 20_000, "Wifi": 100_000, "Xe": 100_000})
-	if !t1.Ready() || t1.Total != 3_624_750 || !t1.Electricity || t1.RoomCheck != nil {
-		t.Errorf("T1: ready %v total %d electricity %v room check %+v, want true 3.624.750 true none", t1.Ready(), t1.Total, t1.Electricity, t1.RoomCheck)
+	if !t1.Priced || t1.Total != 3_624_750 || !t1.Electricity || t1.RoomCheck != nil {
+		t.Errorf("T1: priced %v total %d electricity %v room check %+v, want true 3.624.750 true none", t1.Priced, t1.Total, t1.Electricity, t1.RoomCheck)
+	}
+	if len(t1.Problems) != 1 || t1.Problems[0].Reason != bills.InvoiceMissing {
+		t.Errorf("T1 problems %+v, want only the missing invoice", t1.Problems)
 	}
 	for _, ln := range t1.Lines {
 		if ln.FeeName == "Điện" && (ln.Code != billing.CodeMeteredTiered || ln.VATBP != 800 || ln.BeforeVAT != 235_880) {
@@ -772,6 +776,14 @@ func TestMixedReview(t *testing.T) {
 	if c := capOf(t, m, h.b1); c.ReviewID != id || c.Covered != 240_000 || c.Status != "" {
 		t.Errorf("cap %+v, want review %s, covered 240.000, passing", c, id)
 	}
+	// Covered charges alone above the invoice: blocked, no review.
+	must[bills.Invoice](t, "lower invoice")(bills.SaveInvoice(t.Context(), tx, bills.InvoiceEdit{BuildingID: h.b1, Month: jan, KWh: 500,
+		Amount: 200_000, Version: inv.Version}))
+	if c := capOf(t, preview(t, tx, jan), h.b1); c.Status != bills.InvoiceExcess {
+		t.Errorf("covered alone above: status %s, want invoice_excess", c.Status)
+	}
+	// Each house adds a VAT rate in its own open transaction: the first must end before the second adds an overlapping one.
+	_ = tx.Rollback(t.Context())
 	// A family marked covered pushes the covered total over: blocked.
 	tx2, l2 := billsTx(t)
 	h2 := newBillHouse(t, tx2, l2, fam)
@@ -782,11 +794,42 @@ func TestMixedReview(t *testing.T) {
 	must[string](t, "review covered")(bills.Review(t.Context(), tx2, bills.ReviewInput{InvoiceID: inv2.ID, Version: inv2.Version,
 		Covered: map[string]bool{f2: true}, Seen: map[string]int64{h2.a.id: 240_000, f2: 200_000}, Basis: bills.BasisCheckedWithEVN}))
 	wantProblem(t, "covered after review above", billOf(t, preview(t, tx2, jan), h2.a.id), bills.InvoiceExcess, "")
-	// Covered charges alone above the invoice: blocked, no review.
-	must[bills.Invoice](t, "lower invoice")(bills.SaveInvoice(t.Context(), tx, bills.InvoiceEdit{BuildingID: h.b1, Month: jan, KWh: 500,
-		Amount: 200_000, Version: inv.Version}))
-	if c := capOf(t, preview(t, tx, jan), h.b1); c.Status != bills.InvoiceExcess {
-		t.Errorf("covered alone above: status %s, want invoice_excess", c.Status)
+}
+
+// AC-7, AC-19: another landlord's building or a month before the start is not found; a review only where one is needed; only
+// the latest review counts, so a superseded one never applies again.
+func TestInvoiceReviewRules(t *testing.T) {
+	other, l2 := billsTx(t)
+	h2 := newBillHouse(t, other, l2)
+	tx, l := billsTx(t)
+	fam := lease{room: "F1", start: "2025-01-01", rent: 1_000_000, people: 3, vehicles: 0, category: "family", declared: 3,
+		elec: []int64{0, 100}, water: []int64{0, 1}, representName: "Gia Đình Thử"}
+	h := newBillHouse(t, tx, l, fam)
+	withVAT(t, tx, "2027-01-01", "2027-03-01")
+	for _, v := range []int{0, 1} {
+		_, err := bills.SaveInvoice(t.Context(), tx, bills.InvoiceEdit{BuildingID: h2.b1, Month: jan, KWh: 1, Amount: 1, Version: v})
+		wantBills(t, fmt.Sprintf("another landlord's building, version %d", v), err, bills.NotFound)
+	}
+	_, err := bills.SaveInvoice(t.Context(), tx, bills.InvoiceEdit{BuildingID: h.b1, Month: month(2026, 12), KWh: 1, Amount: 1})
+	wantBills(t, "a month before the first period", err, bills.NotFound)
+
+	f := h.extra["F1"].id
+	inv := invoice(t, tx, h.b1, jan, 1_000_000) // 240.000 + 200.000 is below: no review
+	_, err = bills.Review(t.Context(), tx, bills.ReviewInput{InvoiceID: inv.ID, Version: inv.Version, Covered: map[string]bool{f: false},
+		Seen: map[string]int64{h.a.id: 240_000, f: 200_000}, Basis: bills.BasisFamilyPointB})
+	wantBills(t, "a review nothing needs", err, bills.Changed)
+	inv = must[bills.Invoice](t, "lower")(bills.SaveInvoice(t.Context(), tx, bills.InvoiceEdit{BuildingID: h.b1, Month: jan, KWh: 1, Amount: 300_000, Version: inv.Version}))
+	must[string](t, "first review")(bills.Review(t.Context(), tx, bills.ReviewInput{InvoiceID: inv.ID, Version: inv.Version,
+		Covered: map[string]bool{f: false}, Seen: map[string]int64{h.a.id: 240_000, f: 200_000}, Basis: bills.BasisFamilyPointB}))
+	reading := func(v int) {
+		fixture(t, tx, `UPDATE readings SET value = $2, version = version + 1, edit_id = gen_random_uuid() WHERE id = $1`, h.a.elec[1], v)
+	}
+	reading(1125) // A 250.000
+	must[string](t, "second review")(bills.Review(t.Context(), tx, bills.ReviewInput{InvoiceID: inv.ID, Version: inv.Version,
+		Covered: map[string]bool{f: true}, Seen: map[string]int64{h.a.id: 250_000, f: 200_000}, Basis: bills.BasisCheckedWithEVN}))
+	reading(1120) // back to what the first review saw
+	if c := capOf(t, preview(t, tx, jan), h.b1); c.Status != bills.InvoiceReviewStale {
+		t.Errorf("cap %+v, want the superseded review not to apply (stale)", c)
 	}
 }
 

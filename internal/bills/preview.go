@@ -23,7 +23,7 @@ type contract struct {
 	start                                          time.Time
 }
 
-// Preview calculates every bill of month and saves nothing (FR-1 to FR-9, FR-13). A month before the first period, or before
+// Preview calculates every bill of month and its invoice checks, and saves nothing (FR-1 to FR-13). A month before the first period, or before
 // setup, is NotFound.
 func Preview(ctx context.Context, tx pgx.Tx, month time.Time) (Month, error) {
 	cs, err := toBill(ctx, tx, month)
@@ -37,6 +37,9 @@ func Preview(ctx context.Context, tx pgx.Tx, month time.Time) (Month, error) {
 			return Month{}, err
 		}
 		out.Bills = append(out.Bills, b)
+	}
+	if err := applyCaps(ctx, tx, &out); err != nil { // before sorting: invoice problems make ready bills wait
+		return Month{}, err
 	}
 	names := map[string]string{}
 	for _, c := range cs {
