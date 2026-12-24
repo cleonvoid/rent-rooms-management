@@ -1,6 +1,6 @@
 # PLAN-07: Payments and who owes
 
-Status: Approved 2026-12-25 (revision 2, after one review)
+Status: Building (C-07-002, C-07-003) — next: mock-up and migration 11, both stop for review
 Spec: docs/spec/SPEC-07.md (approved 2026-12-25, revision 2)
 Branch: `feat/07-payments`
 
@@ -11,12 +11,11 @@ Written in C-07-001 against the current code plus compiling skeletons, as C-06-0
 implemented". Routes don't exist (404), the table doesn't exist (`42P01`), skeletons refuse: every test fails for one of those
 reasons and no other. **Each test function belongs to exactly one card, and only to a card that builds everything it needs.**
 
-- **Bills in fixtures** come from the real issue path: rent-only and water-only contracts issue without a VAT rate (SPEC-06
-  FR-5), so no SQL seeding of bills and no throwaway database for VAT. `bills.Issue` takes the pool and commits its own
-  transactions, so **fixture setup commits**: contracts, deposits and bills are made on a fresh `env.NewLandlord(t)` with
-  `committedHouse` and `bills.Issue`, as row 6's committing tests. Each non-race database test then opens one rolled-back
-  transaction for its payment calls, each refusal in its own savepoint. Voids, reissues and adjustments a test depends on
-  (AC-2, AC-11) are made in that committed setup or inside the test's transaction (`bills.Void` and `bills.Adjust` take a `tx`).
+- **Bills in fixtures** (decided in C-07-001): database tests seed issued bills with row 6's `seedBill` (as owner, inside the
+  test's transaction), so most tests stay in one rolled-back transaction, with savepoints for refusals; voids and adjustments use
+  `bills.Void` and `bills.Adjust` on the same `tx`. Races and the pairing trigger commit their setup with `committedHouse` and
+  `committedSuper`. HTTP tests issue C's January bill through the page (`issueOnPage`, rent and a per-room fee, no VAT), as
+  row 6's do.
 - **Clock.** Payment dates are checked in Go against the `today` passed in (FR-4). Database tests pass a fixed date; HTTP tests
   set `opts.clock`, so a payment dated "today" on 2027-02-03 is accepted.
 - **Commits.** Beyond the setup, these commit on a fresh `env.NewLandlord(t)`: the races (the same request from two sessions at
@@ -35,27 +34,32 @@ reasons and no other. **Each test function belongs to exactly one card, and only
   with no live bill**, so a payment ahead or a reversal recorded after the page opened gives 409. `rental.Settlement` gains no field.
 - The `-run` patterns in the cards are anchored lists of the new test names.
 
+Seen failing on 2026-12-25 (C-07-001): all 30 new tests fail, each for one of the expected reasons: schema missing (3:
+`deposit_entries_type_check` refuses `applied`, or `payments` is `42P01`), "payments: not implemented" (18), route 404 or page
+text missing (8), message keys missing (1, `TestEveryPaymentReasonHasText`). The rest of the suite passes
+(`go test -skip <the list> ./...`: acceptance 38.8 s, internal/auth, internal/web ok).
+
 | AC | Test (card that turns it green) | Fails now? |
 |---|---|---|
-| AC-1 | `TestBalanceSpread` (004: two and three bills, adjustment, partial, total 0, no stored link) | [ ] |
-| AC-2 | `TestSpreadAfterVoid` (004: void → credit, reissue, credit pays a new bill) | [ ] |
-| AC-3 | `TestCreditConfirmation` (005: exact, 1 đ over, nothing billed, existing credit X and Y, stale `confirm_credit`) | [ ] |
-| AC-4 | `TestPaymentDates` (005: today, tomorrow, before the first app month, first app month next month) | [ ] |
-| AC-5 | `TestPaymentInput` (005: grouping, 0, negative, too large, letters, `deposit` method) · `TestPaymentRoutes` (007: typed value kept, `from`/`bill` fallback, `method=deposit` 422) | [ ] |
-| AC-6 | `TestPaymentOnce` (005, commit: retry; the same request id from two sessions **concurrently** → one row, one log entry; reused id 409; confirmed retry; two different payments concurrently, both saved) | [ ] |
-| AC-7 | `TestPaymentReversal` (005: reversed, again 409, reversal of a reversal 409, the same reversal retried after a lost response → the original) | [ ] |
-| AC-8 | `TestApplyDeposit` (006: the amount offered as the Go value, linked rows with one request id, above held or balance, as-`app` crafted links refused) · `TestApplyRaces` (006, commit: two applications, against a void and an adjustment, retry after a lost response for apply and for reverse) · `TestContractPayments` (007: the form shows 1.000.000) | [ ] |
-| AC-9 | `TestReverseApplication` (006: from either side writes both) · `TestPairingTrigger` (003, commit: a lone reversal of either side refused at commit) | [ ] |
-| AC-10 | `TestHeldGuard` (006: reversing received below held 409; a received reversal racing an application) · `TestDepositHeldTrigger` (003: a direct insert leaving held below 0 refused) | [ ] |
-| AC-11 | `TestVoidAfterApplication` (006) | [ ] |
-| AC-12 | `TestClosedContractPayments` (005: payment and reversal functions refused, direct inserts refused, settled balance frozen, undo → accepted) · `TestClosedContractApply` (006: application and its reversal refused) · `TestPaymentRoutes` (007: the three routes answer 409) | [ ] |
-| AC-13 | `TestContractRulesWithPayments` (005: cancel with a live payment 409, after reversal allowed, delete with a reversed payment 409) | [ ] |
-| AC-14 | `TestMoveOutPagePayments` (007: balance line, a payment after the page was shown → 409) | [ ] |
-| AC-15 | `TestOwes` (004: who is listed, order, credit not listed, the count and total for Home) · `TestOwesPage` (007: rows link to the payment page with the balance, empty text, Home line, before setup) | [ ] |
-| AC-16 | `TestBillPagePayments` (007: status, older bills only earlier months, voided bill shows none) | [ ] |
-| AC-17 | `TestContractPayments` (007: list, reverse buttons, apply form only when allowed; Room balance) | [ ] |
-| AC-18 | `TestPaymentsLog` (005: payment and reversal, one entry per row in its transaction) · `TestApplyLog` (006: an application and its reversal, two entries each) · `TestPaymentsNoPersonalData` (007: log and server log after the HTTP flows) · `TestEveryPaymentReasonHasText` (007: every `payments.Reason` and new `rental.Reason` has a key in `vi.json` and `en.json`) · `acceptance/i18n_test.go` (existing) | [ ] |
-| AC-19 | `TestPaymentsIsolation` (007: every route, B's ids → 404, no change, including `POST /contracts/{id}/deposits/{eid}/reverse` on B's `applied` entry) · `TestPaymentsNeedLandlord` (007: signed out, Admin, cross-site) · `TestLoginTableGrants`, `TestNoContextNoRows` (existing, updated in 003) · `TestMigration11` (003) | [ ] |
+| AC-1 | `TestBalanceSpread` (004: two and three bills, adjustment, partial, total 0, no stored link) | [x] |
+| AC-2 | `TestSpreadAfterVoid` (004: void → credit, reissue, credit pays a new bill) | [x] |
+| AC-3 | `TestCreditConfirmation` (005: exact, 1 đ over, nothing billed, existing credit X and Y, stale `confirm_credit`) | [x] |
+| AC-4 | `TestPaymentDates` (005: today, tomorrow, before the first app month, first app month next month) | [x] |
+| AC-5 | `TestPaymentInput` (005: grouping, 0, negative, too large, letters, `deposit` method) · `TestPaymentRoutes` (007: typed value kept, `from`/`bill` fallback, `method=deposit` 422) | [x] |
+| AC-6 | `TestPaymentOnce` (005, commit: retry; the same request id from two sessions **concurrently** → one row, one log entry; reused id 409; confirmed retry; two different payments concurrently, both saved) | [x] |
+| AC-7 | `TestPaymentReversal` (005: reversed, again 409, reversal of a reversal 409, the same reversal retried after a lost response → the original) | [x] |
+| AC-8 | `TestApplyDeposit` (006: the amount offered as the Go value, linked rows with one request id, above held or balance, as-`app` crafted links refused) · `TestApplyRaces` (006, commit: two applications, against a void and an adjustment, retry after a lost response for apply and for reverse) · `TestContractPayments` (007: the form shows 1.000.000) | [x] |
+| AC-9 | `TestReverseApplication` (006: from either side writes both) · `TestPairingTrigger` (003, commit: a lone reversal of either side refused at commit) | [x] |
+| AC-10 | `TestHeldGuard` (006: reversing received below held 409; a received reversal racing an application) · `TestDepositHeldTrigger` (003: a direct insert leaving held below 0 refused) | [x] |
+| AC-11 | `TestVoidAfterApplication` (006) | [x] |
+| AC-12 | `TestClosedContractPayments` (005: payment and reversal functions refused, direct inserts refused, settled balance frozen, undo → accepted) · `TestClosedContractApply` (006: application and its reversal refused) · `TestPaymentRoutes` (007: the three routes answer 409) | [x] |
+| AC-13 | `TestContractRulesWithPayments` (005: cancel with a live payment 409, after reversal allowed, delete with a reversed payment 409) | [x] |
+| AC-14 | `TestMoveOutPagePayments` (007: balance line, a payment after the page was shown → 409) | [x] |
+| AC-15 | `TestOwes` (004: who is listed, order, credit not listed, the count and total for Home) · `TestOwesPage` (007: rows link to the payment page with the balance, empty text, Home line, before setup) | [x] |
+| AC-16 | `TestBillPagePayments` (007: status, older bills only earlier months, voided bill shows none) | [x] |
+| AC-17 | `TestContractPayments` (007: list, reverse buttons, apply form only when allowed; Room balance) | [x] |
+| AC-18 | `TestPaymentsLog` (005: payment and reversal, one entry per row in its transaction) · `TestApplyLog` (006: an application and its reversal, two entries each) · `TestPaymentsNoPersonalData` (007: log and server log after the HTTP flows) · `TestEveryPaymentReasonHasText` (007, in `internal/web/payments_test.go`: every `payments.Reason` and new `rental.Reason` has a key in `vi.json` and `en.json`) · `acceptance/i18n_test.go` (existing) | [x] |
+| AC-19 | `TestPaymentsIsolation` (007: every route, B's ids → 404, no change, including `POST /contracts/{id}/deposits/{eid}/reverse` on B's `applied` entry) · `TestPaymentsNeedLandlord` (007: signed out, Admin, cross-site) · `TestLoginTableGrants`, `TestNoContextNoRows` (existing, updated in 003) · `TestMigration11` (003) | [x] |
 | AC-20 | page review rounds against the approved mock-up (007), screenshots at PROOF | n/a: by eye |
 
 ## 2. Files that change
