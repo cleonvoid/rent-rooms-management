@@ -193,6 +193,7 @@
         {{if not .Closed}}<details class="inline-card" id="cancel"{{if eq .FormName "cancel"}} open{{end}}>
           <summary>{{t "contract.cancel"}}</summary>
           {{$f := .F "cancel"}}<form class="stack-form" method="post" action="/contracts/{{.ID}}/cancel#cancel" novalidate>
+            {{template "sub-alert" $f}}
             <p class="field-hint">{{t "contract.cancel_hint"}}</p>
             <fieldset class="field choice-group">
               <legend>{{t "contract.cancel_reason"}}</legend>

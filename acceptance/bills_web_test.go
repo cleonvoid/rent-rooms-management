@@ -138,7 +138,7 @@ func TestBillRoutes(t *testing.T) {
 	wantIn(t, stale, `data-reason="stale"`, `value="999"`)
 	bad := b.send("/evn-invoices", url.Values{"building": {h.b1}, "month": {"2027-01"}, "kwh": {"12,5"}, "amount": {"abc"}, "version": {"1"}})
 	wantStatus(t, bad, http.StatusUnprocessableEntity)
-	wantIn(t, bad, `value="abc"`)
+	wantIn(t, bad, `value="abc"`, `data-reason="invalid_input"`)
 	inv := one(t, s.env, `SELECT id::text FROM evn_invoices WHERE building_id = $1`, h.b1)
 	r := b.send("/evn-invoices/"+inv+"/review", url.Values{"version": {"1"}, "basis": {bills.BasisOtherChecked}, "covered_" + h.a.id: {"maybe"}})
 	wantStatus(t, r, http.StatusUnprocessableEntity)
@@ -181,6 +181,9 @@ func TestMoveOutPageBills(t *testing.T) {
 		t.Fatalf("issued %v, want C", ids)
 	}
 	wantIn(t, b.get(path), `data-live-bill="`+ids[0]+`"`)
+	cancel := b.send("/contracts/"+h.c.id+"/cancel", url.Values{"reason": {"entered_by_mistake"}})
+	wantStatus(t, cancel, http.StatusConflict)
+	wantIn(t, cancel, messages(t, "vi")["contract.error_bill_live"])
 	r := b.send(path, url.Values{"request_id": {attr(t, before, `name="request_id" value`)}, "moved_out_on": {"2027-02-15"},
 		"seen_held": {attr(t, before, `name="seen_held" value`)}, "seen_entry": {attr(t, before, `name="seen_entry" value`)},
 		"seen_bills": {attr(t, before, `name="seen_bills" value`)}})

@@ -109,9 +109,9 @@ func saveInvoice(r *http.Request, tx pgx.Tx) (time.Time, error) {
 	amount, okAmount := parseMoney(r.PostFormValue("amount"))
 	switch {
 	case (!ok || kwh == nil) && !okAmount:
-		return m, bad("kwh amount", "bills.error_invoice_numbers")
+		return m, bad("kwh amount", "bills.field_invoice_numbers")
 	case !ok || kwh == nil:
-		return m, bad("kwh", "bills.error_kwh")
+		return m, bad("kwh", "bills.field_kwh")
 	case !okAmount:
 		return m, bad("amount", "form.error_money")
 	}

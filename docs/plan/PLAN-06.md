@@ -1,6 +1,6 @@
 # PLAN-06: Bills: check, issue, adjust, void
 
-Status: Building done (C-06-008 committed); next: PROOF
+Status: PROOF — waiting for the owner's OK; human checks 1–4 open
 Spec: docs/spec/SPEC-06.md (approved 2026-12-24, revision 2)
 Branch: `feat/06-bills`
 
@@ -130,8 +130,48 @@ Rough time for the whole build: 14–20 hours of agent time, plus the waits at s
 
 ## 6. PROOF log (step 5)
 
-- Checks: [ ]
-- Attack (access and personal data): [ ]
+Run on 2026-12-24 on `19519da` plus the two PROOF fixes below (uncommitted until the owner's OK).
+
+- Page review: done in C-06-008, two subagent rounds against the C-06-002 mock-up; fixes and what is left are in its card.
+  Captures in `/tmp/billshots` (not committed).
+- Fixes found in PROOF:
+  - A refused cancel on the Contract page answered 409 with no message (the cancel form had no alert; this was there since
+    row 4, for deposits too). It now shows the reason, here `contract.error_bill_live`; `TestMoveOutPageBills` checks the text
+    and fails without the fix.
+  - A refused invoice reported `data-reason="invoice_numbers"` (a key name); the two field keys are now `bills.field_*`, so it
+    reports `invalid_input`; `TestBillRoutes` checks it.
+- Checks:
+  - `go vet ./...` and `gofmt -l .` → no output.
+  - `go test -shuffle=on -count=1 ./...` → `ok` for acceptance (251 tests, 36.5 s), internal/auth and internal/web.
+  - `go test -race -shuffle=on -count=1 ./...` → `ok` (acceptance 176 s), on `19519da` before the two PROOF fixes, which touch
+    a template, two message keys and tests only.
+  - Migration 10 on the development database (`cmd/admin migrate`, as owner): version 9 → 10; RLS forced on `bills`,
+    `adjustments`, `evn_invoices`.
+- Real calls (development server, real clock 24/12/2026; two landlords made with `cmd/admin create-landlord`, invented names
+  and numbers; landlord A's house seeded with SQL as owner: setup 12/2026, a building with electricity 3.500 đ/kWh, water
+  18.000 đ/m³ and a 20.000 đ room fee with P1 (students) and P2 (family), and a building with only a 30.000 đ room fee with Q1):
+  - Home: `data-bills-month="2026-12"`, ready 1, waiting 2 (P1 and P2 had no readings). December readings saved through
+    `POST /readings` (200 saved, usage 120/10 and 150/8).
+  - Check and issue: P1 3.620.000 đ and P2 3.189.000 đ (by hand: rent + kWh × 3.500 + m³ × 18.000 + 20.000) held
+    `comparison_held:no_vat_rate` and `invoice_missing` (no confirmed VAT rate for the January window, Q-2/Q-40, as decided);
+    Q1 ready at 2.030.000 đ. Invoice 270 kWh, 950.000 đ → 303, panel `ok`; version 0 again → 409 `stale` with 999 kept;
+    `12,5`/`abc` → 422.
+  - Issue → 200, one bill; the same request again → the same bill id. Adjustment −50.000 → 303, the same request again → 303,
+    one row; same id with −40.000 → 409 `request_reused`; −5.000.000 → 409 `below_zero`, amount kept; reason `electricity` →
+    422. Void page lists the adjustment; void → 303; again → 409 `voided`; adjust the voided bill → 409 `voided`. The old
+    request again → skipped `Q1 voided`, no new bill. A new request → a new bill with `replaces_id` = the voided one.
+  - Room and Contract pages link both bills. Cancel → 409 with the `bill_live` text; delete → 409. Move-out page lists the live
+    bill; after an adjustment the page shown earlier → 409 "Vừa có phiếu mới…"; a fresh page with a move-out in December →
+    409 `bill_live`.
+  - `activity_log` for landlord A: bills 3 (two issues, one void), adjustments 2, evn_invoices 1; refused calls wrote none.
+- Attack (access and personal data):
+  - Landlord B's session with A's ids on every route (bill, void page, adjustment, void, invoice, review, ack, override and its
+    removal, reconciliation date, issue, move-out) → 404 each; A's bills, adjustments, invoices, overrides, acks, reviews,
+    dates and log rows hash the same before and after. B's `/bills` holds none of A's ids.
+  - Signed out: `GET /bills` and `POST /bills/issue` → 303 `/login`. Cross-site POST with A's session → 403. Admin → 404
+    (`TestBillsNeedLandlord`).
+  - `/bills?month=x`, `2026-13`, `2026-11` (before setup), `2027-02` (after the range), `/bills/x`, an unknown bill → 404.
+  - Tenant names, the landlord's name or phone in `activity_log` or bill snapshots: 0. Server log lines with a name or phone: 0.
 - Human checks (only a person can do them) · Result: [blank until the owner reports it]
   1. On her iPad (portrait and landscape) and a 360 px phone, in Safari, both languages: Home shows the bills line; Check and issue
      lists problems first, each with its reason in plain Vietnamese and a link that goes to the fix.
@@ -139,5 +179,30 @@ Rough time for the whole build: 14–20 hours of agent time, plus the waits at s
   3. Enter an invoice, issue the ready bills with one tap, tap again → no second bill. Open a bill, add an adjustment, void it,
      reissue → the voided one stays visible.
   4. The Vietnamese words read naturally to her (Q-14: "phiếu tiền phòng", "chốt phiếu", "hủy phiếu", "điều chỉnh").
-- Every AC: [ ]
-- Result: [ ]
+- Every AC:
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-1 preview | pass | TestBillPreview; real calls (totals by hand) |
+| AC-2 problems shown | pass | TestBillProblems, TestInvoiceProblems, TestBillsPage, i18n tests, TestEveryBillReasonHasText; real calls |
+| AC-3 room check | pass | TestRoomCheckPreview, TestRoomCheckAck, TestBillsPage |
+| AC-4 VAT date | pass (automated) | TestVATDateHeld, TestReconciliationDate, TestBillRoutes; the "no confirmed rate from" line has no fixture (C-06-008) |
+| AC-5 invoice missing | pass | TestInvoiceMissing, TestIssueNoElectricity; real calls (P1, P2 held, Q1 issued) |
+| AC-6 invoice cap | pass | TestInvoiceCap, TestInvoiceCapRace |
+| AC-7 mixed review | pass | TestMixedReview, TestReviewStaleAfterVoid, TestInvoiceReviewRules |
+| AC-8 invoice correction | pass | TestInvoiceCorrection, TestCorrectionReissue; real calls (stale 409) |
+| AC-9 exactly once | pass | TestIssueOnce, TestIssueDoubleTap, TestVoidThenRetry; real calls (same request, old request after void) |
+| AC-10 changed and races | pass | TestIssueChanged, TestIssueRaces (5 runs), race detector |
+| AC-11 readings lock | pass | TestReadingsLockedByBill, TestVoidUnlocks |
+| AC-12 immutability, migration | pass | TestBillTriggers, TestMigration10; development database 9 → 10 |
+| AC-13 void | pass | TestVoid; real calls (void, `replaces_id`) |
+| AC-14 adjustments | pass | TestAdjustments, TestAdjustmentRaces, TestBillsPage; real calls |
+| AC-15 rent override | pass | TestRentOverride, TestBillRoutes |
+| AC-16 contract rules | pass | TestContractRulesWithBills, TestMoveOutPageBills; real calls (cancel, delete, move-out) |
+| AC-17 Home and lists | pass | TestBillsHome, TestBillLists; real calls |
+| AC-18 log, no personal data | pass | TestBillsLog, TestBillsNoPersonalData; real calls (log counts, 0 names) |
+| AC-19 isolation, guards | pass | TestBillsIsolation, TestBillsNeedLandlord, TestLoginTableGrants, TestNoContextNoRows; attack above |
+| AC-20 first invoice save race | pass | TestInvoiceFirstSaveRace |
+| AC-21 pages match the mock-up | pass (two review rounds) · human checks 1–4 pending | C-06-008 card |
+
+- Result: every automated AC passes; the human checks 1–4 are open.
