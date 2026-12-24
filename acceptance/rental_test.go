@@ -784,8 +784,8 @@ func TestExistingContract(t *testing.T) {
 		WHERE r.contract_id = $1`, c); !slices.Equal(got, []string{"electricity 1250 2027-01-01 start"}) {
 		t.Errorf("readings: %q", got)
 	}
-	if got := rows(t, tx, `SELECT type || ' ' || amount FROM deposit_entries WHERE contract_id = $1`, c); !slices.Equal(got, []string{"opening 2000000"}) {
-		t.Errorf("deposit entries: %q, want only the opening entry", got)
+	if got := rows(t, tx, `SELECT type || ' ' || amount || ' ' || entry_date FROM deposit_entries WHERE contract_id = $1`, c); !slices.Equal(got, []string{"opening 2000000 2027-01-01"}) {
+		t.Errorf("deposit entries: %q, want only the opening entry, dated the first period", got)
 	}
 	if got := rows(t, tx, `SELECT rent || ' ' || valid_from FROM contract_rents WHERE contract_id = $1`, c); !slices.Equal(got, []string{"3000000 2025-06-10"}) {
 		t.Errorf("rents: %q", got)
@@ -1030,5 +1030,103 @@ func TestSetupContractRace(t *testing.T) {
 	total := readOne[int](t, env, l, `SELECT count(*) FROM contracts WHERE room_id = $1`, r1)
 	if total != 1 || agree != 1 {
 		t.Errorf("%d contracts, %d agreeing with the setup that stands; want exactly 1 and 1", total, agree)
+	}
+}
+
+// FR-10, FR-11 race: an undo and a contract starting on the move-out day, at once → one wins; the loser gets a named refusal.
+func TestUndoCreateRace(t *testing.T) {
+	env := testdb.Open(t)
+	l := env.NewLandlord(t)
+	var r1, c, s string
+	committed(t, env, l, func(tx pgx.Tx) {
+		setupRow(t, tx, l, "2027-01-01", "app")
+		_, r1, _, _ = lettable(t, tx, l)
+		c = newContract(t, tx, r1, day(2027, 2, 1), nil)
+		s = must[string](t, "settle")(rental.Settle(t.Context(), tx, rental.Settlement{RequestID: newUUID(t, tx), ContractID: c, MoveOut: day(2027, 4, 1)}))
+	})
+	key := testKey(t)
+	errs := race(t, env, l,
+		func(tx pgx.Tx) error { return rental.UndoSettlement(t.Context(), tx, newUUID(t, tx), c, s) },
+		func(tx pgx.Tx) error {
+			_, err := rental.CreateContract(t.Context(), tx, key, rental.NewContract{RequestID: newUUID(t, tx), RoomID: r1,
+				MoveIn: day(2027, 4, 1), Rent: 1, Tenants: oneTenant("Người Thử Sau"), Readings: map[string]int64{"electricity": 1}})
+			return err
+		})
+	if wins(errs) != 1 {
+		t.Fatalf("undo, create: %v, want exactly one success", errs)
+	}
+	if errs[0] != nil {
+		wantRental(t, "undo after the new contract", errs[0], rental.LaterContract)
+	} else {
+		wantRental(t, "new contract after the undo", errs[1], rental.Overlap)
+	}
+	if n := readOne[int](t, env, l, `SELECT count(*) FROM contracts WHERE room_id = $1 AND cancelled_at IS NULL AND moved_out_on IS NULL`, r1); n != 1 {
+		t.Errorf("%d open contracts in the room, want 1", n)
+	}
+}
+
+// DEC-6, FR-2 (C-04-006 review): a double tap returns the first contract, also at the same moment; an edited resubmission
+// under the same request_id is refused; a picked tenant can't be in two live contracts; a received deposit is dated today.
+func TestCreateContractRetry(t *testing.T) {
+	env := testdb.Open(t)
+	l := env.NewLandlord(t)
+	var r1, r2 string
+	committed(t, env, l, func(tx pgx.Tx) {
+		setupRow(t, tx, l, "2027-01-01", "app")
+		_, r1, r2, _ = lettable(t, tx, l)
+	})
+	key := testKey(t)
+	form := rental.NewContract{RequestID: newUUID(nil, nil), RoomID: r1, MoveIn: day(2027, 2, 1), Rent: 1,
+		Tenants:  []rental.Occupant{{New: rental.NewTenant{FullName: "Người Thử Bấm", IDNumber: "079300001234"}, Representative: true}},
+		Readings: map[string]int64{"electricity": 1}, Deposit: 500_000}
+	ids := make([]string, 2)
+	create := func(i int) func(tx pgx.Tx) error {
+		return func(tx pgx.Tx) error {
+			f := form
+			f.Tenants = slices.Clone(form.Tenants)
+			var err error
+			ids[i], err = rental.CreateContract(t.Context(), tx, key, f)
+			return err
+		}
+	}
+	errs := race(t, env, l, create(0), create(1))
+	if errs[0] != nil || errs[1] != nil || ids[0] != ids[1] {
+		t.Fatalf("double tap at once: %v %v, ids %q, want both the first contract", errs[0], errs[1], ids)
+	}
+	if n := readOne[int](t, env, l, `SELECT count(*) FROM deposit_entries WHERE contract_id = $1`, ids[0]); n != 1 {
+		t.Errorf("%d deposit entries, want 1", n)
+	}
+	n := time.Now().In(billing.VN)
+	if got := readOne[string](t, env, l, `SELECT entry_date::text FROM deposit_entries WHERE contract_id = $1`, ids[0]); got != n.Format(time.DateOnly) {
+		t.Errorf("received deposit dated %s, want today %s", got, n.Format(time.DateOnly))
+	}
+
+	tx := settingsTx(t, env, l)
+	ctx := t.Context()
+	edited := form
+	edited.Tenants = slices.Clone(form.Tenants)
+	edited.Deposit = 800_000
+	_, err := rental.CreateContract(ctx, tx, key, edited)
+	wantRental(t, "edited resubmission", err, rental.RequestReused)
+	edited.Deposit, edited.Tenants[0].New.IDNumber = 500_000, " 0793 0000 1234 " // the same form, typed with spaces
+	if got := must[string](t, "retry with the ID typed differently")(rental.CreateContract(ctx, tx, key, edited)); got != ids[0] {
+		t.Errorf("retry gave %s, want %s", got, ids[0])
+	}
+
+	big := form
+	big.RequestID, big.RoomID, big.Readings = newUUID(nil, nil), r2, map[string]int64{"electricity": 100_000_001}
+	_, err = rental.CreateContract(ctx, tx, key, big)
+	wantRental(t, "reading over the limit", err, rental.InvalidInput)
+
+	tenant := rows(t, tx, `SELECT tenant_id::text FROM contract_occupants WHERE contract_id = $1`, ids[0])[0]
+	busy := rental.NewContract{RequestID: newUUID(nil, nil), RoomID: r2, MoveIn: day(2027, 3, 1), Rent: 1,
+		Tenants: []rental.Occupant{{TenantID: tenant, Representative: true}}, Readings: map[string]int64{"electricity": 1}}
+	_, err = rental.CreateContract(ctx, tx, key, busy)
+	wantRental(t, "tenant in another live contract", err, rental.OccupantExists)
+
+	// A blank ID number on edit keeps the stored one, spaces included.
+	ok(t, "edit with a blank ID", rental.UpdateTenant(ctx, tx, key, tenant, rental.NewTenant{FullName: "Người Thử Bấm", IDNumber: "   "}, false))
+	if got := must[string](t, "ID number")(rental.TenantIDNumber(ctx, tx, key, tenant)); got != "079300001234" {
+		t.Errorf("ID number after a blank edit: %q", got)
 	}
 }

@@ -3,6 +3,8 @@ package rental
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -15,6 +17,7 @@ const keyVersion = 1
 // Key opens and seals ID numbers (SPEC-04 §3, DEC-1): AES-256-GCM with a random nonce, one version byte before it.
 type Key struct {
 	aead cipher.AEAD
+	mac  []byte // fingerprints New contract requests (migration 6); derived, so it never equals the cipher key
 }
 
 // ParseKey reads ID_KEY: 64 hex characters (32 bytes). The error never repeats the key.
@@ -31,7 +34,19 @@ func ParseKey(hexKey string) (Key, error) {
 	if err != nil {
 		return Key{}, err
 	}
-	return Key{aead}, nil
+	h := hmac.New(sha256.New, raw)
+	h.Write([]byte("rentrooms request fingerprint v1"))
+	return Key{aead: aead, mac: h.Sum(nil)}, nil
+}
+
+// fingerprint is an HMAC of a request's content, safe to store although the content holds an ID number.
+func (k Key) fingerprint(content []byte) ([]byte, error) {
+	if k.mac == nil {
+		return nil, errors.New("no ID key")
+	}
+	h := hmac.New(sha256.New, k.mac)
+	h.Write(content)
+	return h.Sum(nil), nil
 }
 
 // NormalizeID removes spaces, upper-cases letters and accepts 6 to 20 ASCII letters or digits: a citizen ID (12 digits), an
