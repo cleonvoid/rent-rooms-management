@@ -4,11 +4,17 @@
 package readings
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"regexp"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
 
 // ErrNotImplemented is returned by the skeleton (C-05-001) until C-05-004 and C-05-005 build the functions.
@@ -62,7 +68,7 @@ type Cell struct {
 	PreviousMonth time.Time
 	Usage         *int64    // nil while it can't be calculated
 	Warnings      []Problem // what stops a bill, in FR-13's names
-	Missing       bool      // the new reading is empty and the cell can still be saved
+	Missing       bool      // the new reading, or a start the cell needs, is empty and the cell can still be saved
 }
 
 // Row is one contract in a month's list.
@@ -74,20 +80,133 @@ type Row struct {
 }
 
 // List gives the month's rows (FR-1), grouped by building, rows with a missing value first, then by room name. A month
-// before the first period is NotFound; the caller checks the end of the range with Months.
+// before the first period, or not midnight of a day 1 in Asia/Ho_Chi_Minh, is NotFound; the caller checks the end of the
+// range with Months.
 func List(ctx context.Context, tx pgx.Tx, month time.Time) ([]Row, error) {
-	return nil, ErrNotImplemented
+	first, ok, err := firstPeriod(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || !isMonth(month) || month.Before(first) {
+		return nil, &Error{Reason: NotFound}
+	}
+	return list(newCalc(ctx, tx, first), month)
 }
 
+func list(k *calc, month time.Time) ([]Row, error) {
+	next := addMonths(month, 1).Format(time.DateOnly)
+	rows, err := k.tx.Query(k.ctx, contractColumns+`WHERE c.cancelled_at IS NULL AND c.start_date < $1::date
+		AND (c.moved_out_on IS NULL OR c.moved_out_on >= $1::date)`, next)
+	if err != nil {
+		return nil, err
+	}
+	contracts, err := pgx.CollectRows(rows, scanContract)
+	if err != nil {
+		return nil, err
+	}
+	var out []Row
+	for _, c := range contracts {
+		if month.Before(k.firstApp(c)) {
+			continue
+		}
+		r := Row{ContractID: c.id, BuildingID: c.buildingID, BuildingName: c.buildingName, RoomID: c.roomID, RoomName: c.roomName}
+		if c.readOnly() {
+			r.ReadOnly = ReadOnly
+		}
+		for _, kind := range []string{"electricity", "water"} {
+			on, err := k.metered(c.roomID, kind, month)
+			if err != nil {
+				return nil, err
+			}
+			if !on {
+				continue
+			}
+			cell, err := k.cell(c, kind, month)
+			if err != nil {
+				return nil, err
+			}
+			r.Cells = append(r.Cells, cell)
+		}
+		if len(r.Cells) == 0 {
+			continue // nothing metered for this contract this month
+		}
+		// The representative on the last day the contract covers in the month.
+		last := addMonths(month, 1)
+		if c.out != nil && c.out.Before(last) {
+			last = *c.out
+		}
+		err := k.tx.QueryRow(k.ctx, `SELECT coalesce((SELECT t.full_name FROM contract_occupants o JOIN tenants t ON t.id = o.tenant_id
+			WHERE o.contract_id = $1 AND o.representative AND o.valid_from <= $2::date AND (o.valid_to IS NULL OR o.valid_to > $2::date)), '')`,
+			c.id, last.AddDate(0, 0, -1).Format(time.DateOnly)).Scan(&r.Representative)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	slices.SortStableFunc(out, func(a, b Row) int {
+		return cmp.Or(cmp.Compare(a.BuildingName, b.BuildingName), cmp.Compare(a.BuildingID, b.BuildingID),
+			-cmp.Compare(boolInt(missing(a)), boolInt(missing(b))), cmp.Compare(a.RoomName, b.RoomName), cmp.Compare(a.ContractID, b.ContractID))
+	})
+	return out, nil
+}
+
+// missing reports whether a row has a cell that still needs a number and can be saved.
+func missing(r Row) bool {
+	for _, c := range r.Cells {
+		if c.Missing {
+			return true
+		}
+	}
+	return false
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// firstPeriod is the landlord's first period; ok is false before setup.
+func firstPeriod(ctx context.Context, tx pgx.Tx) (time.Time, bool, error) {
+	s, ok, err := rental.LoadSetup(ctx, tx)
+	return s.FirstPeriod, ok, err
+}
+
+func validID(id string) bool { return uuid.MatchString(id) }
+
+var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
 // Range is the months a landlord may open on a day (FR-2): First is the first period, Last the later of the current month
-// and First, Open the earliest with a missing value in a cell that can still be saved, else Last.
+// and First, Open the earliest with a cell that can still be saved and is Missing (new reading or needed start), else Last.
 type Range struct {
 	First, Last, Open time.Time
 }
 
 // Months gives the range for today, a date in Asia/Ho_Chi_Minh; ok is false before setup.
+// shortcut: lists every month from the first period to find the open one; keep the earliest complete month when it gets slow.
 func Months(ctx context.Context, tx pgx.Tx, today time.Time) (r Range, ok bool, err error) {
-	return Range{}, false, ErrNotImplemented
+	first, ok, err := firstPeriod(ctx, tx)
+	if err != nil || !ok {
+		return Range{}, ok, err
+	}
+	r = Range{First: first, Last: monthOf(today.In(billing.VN))}
+	if r.Last.Before(first) {
+		r.Last = first
+	}
+	r.Open = r.Last
+	k := newCalc(ctx, tx, first)
+	for m := first; !m.After(r.Last); m = addMonths(m, 1) {
+		rows, err := list(k, m)
+		if err != nil {
+			return r, true, err
+		}
+		if slices.ContainsFunc(rows, missing) {
+			r.Open = m
+			break
+		}
+	}
+	return r, true, nil
 }
 
 // Bill is what row 6 bills for a contract, kind and month (FR-13): the numbers, and the usage or the Problem that stops it.
@@ -95,11 +214,6 @@ type Bill struct {
 	Previous, New, OldFinal, NewStart *int64
 	Usage                             int64
 	Problem                           Problem // "" when the usage can be billed
-}
-
-// Usage gives the Bill for contract, kind and month (FR-4, FR-5, FR-7, FR-13).
-func Usage(ctx context.Context, tx pgx.Tx, contractID, kind string, month time.Time) (Bill, error) {
-	return Bill{}, ErrNotImplemented
 }
 
 // Edit is one save of a cell (FR-9): the version she last saw, a new edit id and all the cell's values. Accept is the usage
