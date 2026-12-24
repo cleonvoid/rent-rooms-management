@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chốt phiếu · Quản lý nhà trọ</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    /* Preview controls stay outside the application screens (same as contracts.html). */
+    .mockup-shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+    .mockup-shell .page { flex: 1 0 auto; min-height: auto; }
+    .mockup-bar {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 6px;
+      background: #171a19; color: #ffffff; font-size: 1rem;
+    }
+    .mockup-bar button {
+      border: 1px solid #a9b3bb; border-radius: 8px; background: #262a2e; color: inherit; font: inherit;
+      min-height: 44px; padding: 4px 10px; cursor: pointer;
+    }
+    .mockup-bar button[aria-pressed="true"] { background: #ffffff; color: #171a19; font-weight: 700; text-decoration: underline; }
+    .shot-mode .mockup-bar, [data-show-in][hidden] { display: none; }
+  </style>
+</head>
+<body class="mockup-shell">
+  <!-- SPEC-06 DEC-7, C-06-002. Invented people and numbers, building "Nhà trọ Hoa Mai", month 01/2027.
+       ?state=home|home-done|check|check-ok|check-excess|check-review|result|bill|void|voided|adjust-error&lang=en&shot=1&text=200&check=1 -->
+  <nav class="mockup-bar" aria-label="Mock-up">
+    <button type="button" data-pick-state="home">Trang chính</button>
+    <button type="button" data-pick-state="home-done">… đã chốt hết</button>
+    <button type="button" data-pick-state="check">Chốt phiếu: chưa có hóa đơn EVN</button>
+    <button type="button" data-pick-state="check-ok">… hóa đơn đạt</button>
+    <button type="button" data-pick-state="check-excess">… vượt hóa đơn</button>
+    <button type="button" data-pick-state="check-review">… cần xem lại</button>
+    <button type="button" data-pick-state="result">Kết quả chốt</button>
+    <button type="button" data-pick-state="bill">Phiếu</button>
+    <button type="button" data-pick-state="adjust-error">Lỗi điều chỉnh</button>
+    <button type="button" data-pick-state="void">Hủy phiếu</button>
+    <button type="button" data-pick-state="voided">Phiếu đã hủy</button>
+  </nav>
+
+  <div class="page">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand brand-link" href="?state=home">
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M8.5 13h7"></path><path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="app.name">Quản lý nhà trọ</span>
+        </a>
+        <form class="lang-form" method="post" action="/lang" data-lang-form>
+          <input type="hidden" name="lang" value="en" data-lang-input>
+          <button class="lang-btn" type="submit" data-lang-btn aria-label="Chuyển sang tiếng Anh (English)">
+            <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle><path d="M2.5 12h19"></path><path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+            </svg>
+            <span data-i18n="lang.switch" data-lang-switch-label lang="en">English</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <div class="page-body">
+
+      <!-- ==================== Home: the bills line (FR-23) ==================== -->
+      <main class="main" data-show-in="home home-done">
+        <h1 class="page-title">Nhà trọ Hoa Mai</h1>
+        <section class="home-card" aria-labelledby="bills-h">
+          <div class="home-icon-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v15H6z"></path><path d="M14 2v6h6"></path><path d="M9 13h8"></path><path d="M9 17h5"></path></svg>
+          </div>
+          <h2 id="bills-h" class="home-card-title" data-i18n="home.bills_title">Phiếu tiền phòng</h2>
+          <p class="home-card-body" data-show-in="home"><strong>2</strong> <span data-i18n="home.bills_ready">phiếu sẵn sàng chốt tháng</span> 01/2027 · <strong>7</strong> <span data-i18n="home.bills_waiting">phiếu đang chờ</span></p>
+          <p class="home-card-body" data-show-in="home-done"><span data-i18n="home.bills_all">Đã chốt hết phiếu tháng</span> 01/2027.</p>
+          <a class="btn btn-primary" href="?state=check" data-i18n="home.bills_link">Chốt phiếu</a>
+        </section>
+        <div class="link-row"><a href="?state=home" data-i18n="home.readings">Ghi số điện nước</a><a href="?state=home" data-i18n="home.buildings">Nhà trọ</a></div>
+      </main>
+
+      <!-- ==================== GET /bills?month= (FR-4, FR-8 to FR-14) ==================== -->
+      <main class="main" data-show-in="check check-ok check-excess check-review">
+        <a class="back-link" href="?state=home">‹ <span data-i18n="nav.home">Trang chính</span></a>
+        <div class="page-header">
+          <p class="eyebrow">Nhà trọ Hoa Mai</p>
+          <h1 class="page-title"><span data-i18n="check.title">Chốt phiếu tháng</span> 01/2027</h1>
+        </div>
+        <nav class="month-nav" aria-label="Tháng" data-i18n-aria="check.months">
+          <span class="month-nav-edge">‹ <span data-i18n="check.first_month">Không có tháng trước</span></span>
+          <a class="month-nav-link" href="?state=check">02/2027 ›</a>
+        </nav>
+
+        <!-- Invoice panel, one per building with electricity bills (FR-10 to FR-12). -->
+        <section class="inline-card bill-invoice" aria-labelledby="inv-h">
+          <h2 id="inv-h" class="card-title" data-i18n="inv.title">Hóa đơn điện EVN tháng 01/2027</h2>
+
+          <div data-show-in="check">
+            <p class="status status-warn"><strong data-i18n="inv.missing">Chưa kiểm tra.</strong> <span data-i18n="inv.missing_body">Nhập hóa đơn EVN của nhà này. 4 phiếu có tiền điện chờ đến khi có hóa đơn.</span></p>
+            <form class="stack-form" method="post" action="/evn-invoices">
+              <div class="field"><label for="inv-kwh" data-i18n="inv.kwh">Số điện trên hóa đơn (kWh)</label><input id="inv-kwh" type="text" inputmode="numeric" autocomplete="off"></div>
+              <div class="field"><label for="inv-amt" data-i18n="inv.amount">Tổng tiền phải trả, đã có VAT</label>
+                <div class="money-input"><input id="inv-amt" type="text" inputmode="numeric" autocomplete="off"><span>đ</span></div></div>
+              <button class="btn btn-primary" type="submit" data-i18n="inv.save">Lưu và kiểm tra</button>
+            </form>
+          </div>
+
+          <div data-show-in="check-ok check-excess check-review">
+            <dl class="bill-facts summary-dl">
+              <div><dt data-i18n="inv.on_invoice">Hóa đơn EVN</dt><dd>1.480 kWh · <span data-show-in="check-ok">1.600.000 đ</span><span data-show-in="check-review">1.500.000 đ</span><span data-show-in="check-excess">1.100.000 đ</span></dd></div>
+              <div><dt data-i18n="inv.charged">Tiền điện trên các phiếu</dt><dd>1.550.000 đ</dd></div>
+            </dl>
+            <p class="status status-on" data-show-in="check-ok"><strong data-i18n="inv.ok">Đạt:</strong> <span data-i18n="inv.ok_body">tiền điện thu không cao hơn hóa đơn.</span></p>
+            <div class="alert alert-error" role="alert" data-show-in="check-excess">
+              <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+              <p><strong data-i18n="inv.excess">Không chốt được phiếu có tiền điện.</strong> <span data-i18n="inv.excess_body">Tiền điện của phòng sinh viên, công nhân là 1.140.000 đ, cao hơn hóa đơn 40.000 đ. Theo quy định, tiền điện thu của các phòng này không được cao hơn hóa đơn EVN.</span>
+                <a href="#" data-i18n="inv.excess_fix">Sửa giá điện của nhà</a> · <a href="#inv-fix" data-i18n="inv.fix_invoice">Sửa số trên hóa đơn</a></p>
+            </div>
+            <div data-show-in="check-review">
+              <div class="alert alert-warn" role="alert">
+                <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+                <p><strong data-i18n="inv.review">Cần xem lại:</strong> <span data-i18n="inv.review_body">tổng tiền điện cao hơn hóa đơn 50.000 đ. Tiền điện của phòng sinh viên, công nhân (1.140.000 đ) vẫn thấp hơn hóa đơn. Phòng dưới đây chưa rõ có phải giữ trong mức hóa đơn không.</span></p>
+              </div>
+              <form class="stack-form" method="post" action="/evn-invoices/1/review">
+                <fieldset class="choice-group">
+                  <legend>P106 · 410.000 đ · <span data-i18n="inv.family">Hộ gia đình</span></legend>
+                  <label class="check-row"><input type="radio" name="covered-p106" value="yes"> <span data-i18n="inv.covered_yes">Có, giữ trong mức hóa đơn</span></label>
+                  <label class="check-row"><input type="radio" name="covered-p106" value="no" checked> <span data-i18n="inv.covered_no">Không, phòng này không cần</span></label>
+                </fieldset>
+                <div class="field"><label for="basis" data-i18n="inv.basis">Căn cứ</label>
+                  <select id="basis">
+                    <option data-i18n="basis.family_point_b">Hộ gia đình thuê, theo điểm b</option>
+                    <option data-i18n="basis.own_evn_contract">Người thuê có hợp đồng điện riêng với EVN</option>
+                    <option data-i18n="basis.checked_with_evn">Đã hỏi EVN</option>
+                    <option data-i18n="basis.other_checked">Lý do khác, đã ghi trong sổ</option>
+                  </select></div>
+                <p class="field-hint" data-i18n="inv.covered_fixed">Phòng sinh viên, công nhân luôn giữ trong mức hóa đơn. Thông tin sai thì sửa ở trang Hợp đồng.</p>
+                <button class="btn btn-primary" type="submit" data-i18n="inv.review_save">Lưu và kiểm tra lại</button>
+              </form>
+            </div>
+            <details class="bill-more" id="inv-fix">
+              <summary data-i18n="inv.correct">Sửa hóa đơn</summary>
+              <form class="stack-form" method="post" action="/evn-invoices">
+                <div class="field"><label for="inv-kwh2" data-i18n="inv.kwh">Số điện trên hóa đơn (kWh)</label><input id="inv-kwh2" type="text" inputmode="numeric" value="1.480"></div>
+                <div class="field"><label for="inv-amt2" data-i18n="inv.amount">Tổng tiền phải trả, đã có VAT</label>
+                  <div class="money-input"><input id="inv-amt2" type="text" inputmode="numeric" value="1.500.000"><span>đ</span></div></div>
+                <button class="btn btn-secondary" type="submit" data-i18n="inv.save">Lưu và kiểm tra</button>
+              </form>
+            </details>
+          </div>
+        </section>
+
+        <!-- Problems first (FR-13) -->
+        <section class="section" aria-labelledby="wait-h">
+          <h2 id="wait-h" class="section-title"><span data-i18n="check.waiting">Đang chờ</span> <span class="count" data-show-in="check check-excess check-review">(7)</span><span class="count" data-show-in="check-ok">(3)</span></h2>
+          <ul class="bill-list">
+
+            <!-- Invoice holds the electricity bills (Q-17), shown as one group. -->
+            <li class="inline-card bill-card" data-show-in="check check-excess check-review">
+              <p class="bill-problem"><strong data-show-in="check" data-i18n="p.invoice_missing">Chờ hóa đơn EVN:</strong><strong data-show-in="check-excess" data-i18n="p.invoice_excess">Tiền điện cao hơn hóa đơn EVN:</strong><strong data-show-in="check-review" data-i18n="p.invoice_review">Chờ xem lại hóa đơn EVN:</strong>
+                P101, P104, P106, P203. <span data-i18n="p.invoice_whole">Cả phiếu chờ, kể cả tiền phòng và tiền nước.</span> <a href="#inv-h" data-i18n="p.invoice_fix">Xem hóa đơn ↑</a></p>
+              <ul class="bill-mini">
+                <li><details class="bill-more"><summary><span>P101 · Nguyễn Thị Thử<span class="bill-line-calc"><span data-i18n="line.electricity">Điện</span> 240.000 đ</span></span><span>3.610.000 đ</span></summary>
+                  <ul class="bill-lines">
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.electricity">Điện</span><span class="bill-line-calc">120 kWh × 2.000 đ</span></span><span class="bill-line-amount">240.000 đ</span></li>
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span></span><span class="bill-line-amount">3.000.000 đ</span></li>
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.others">Nước và phí khác</span></span><span class="bill-line-amount">370.000 đ</span></li>
+                  </ul>
+                  <form class="stack-form" method="post" action="/bills/override">
+                    <div class="field"><label for="ovr-held-p101" data-i18n="ovr.amount">Tiền phòng tháng 01/2027</label>
+                      <div class="money-input"><input id="ovr-held-p101" type="text" inputmode="numeric" value="3.000.000"><span>đ</span></div></div>
+                    <div class="field"><label for="ovr-held-r-p101" data-i18n="ovr.reason">Lý do</label>
+                      <select id="ovr-held-r-p101"><option data-i18n="ovr.agreed_discount">Bớt theo thỏa thuận</option><option data-i18n="ovr.partial_month">Ở không đủ tháng, đã thỏa thuận</option><option data-i18n="ovr.other">Lý do khác</option></select></div>
+                    <button class="btn btn-secondary btn-small" type="submit" data-i18n="ovr.save">Lưu tiền phòng</button>
+                  </form>
+                </details></li>
+                <li><details class="bill-more"><summary><span>P104 · Phạm Văn Thử<span class="bill-line-calc"><span data-i18n="line.electricity">Điện</span> 420.000 đ</span></span><span>3.420.000 đ</span></summary>
+                  <ul class="bill-lines">
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.electricity">Điện</span><span class="bill-line-calc">210 kWh × 2.000 đ</span></span><span class="bill-line-amount">420.000 đ</span></li>
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span></span><span class="bill-line-amount">2.700.000 đ</span></li>
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.others">Nước và phí khác</span></span><span class="bill-line-amount">300.000 đ</span></li>
+                  </ul>
+                </details></li>
+                <li><details class="bill-more"><summary><span>P106 · Cao Thị Mẫu<span class="bill-line-calc"><span data-i18n="line.electricity">Điện</span> 410.000 đ</span></span><span>3.290.000 đ</span></summary>
+                  <ul class="bill-lines">
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.electricity">Điện</span><span class="bill-line-calc">205 kWh × 2.000 đ</span></span><span class="bill-line-amount">410.000 đ</span></li>
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span></span><span class="bill-line-amount">2.600.000 đ</span></li>
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.others">Nước và phí khác</span></span><span class="bill-line-amount">280.000 đ</span></li>
+                  </ul>
+                </details></li>
+                <li><details class="bill-more"><summary><span>P203 · Bùi Văn Mẫu<span class="bill-line-calc"><span data-i18n="line.electricity">Điện</span> 280.000 đ</span></span><span>2.780.000 đ</span></summary>
+                  <ul class="bill-lines">
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.electricity">Điện</span><span class="bill-line-calc">140 kWh × 2.000 đ</span></span><span class="bill-line-amount">280.000 đ</span></li>
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span></span><span class="bill-line-amount">2.200.000 đ</span></li>
+                    <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.others">Nước và phí khác</span></span><span class="bill-line-amount">300.000 đ</span></li>
+                  </ul>
+                </details></li>
+              </ul>
+            </li>
+
+            <!-- room_check_unacknowledged (FR-8): the one hold an acknowledgement releases. -->
+            <li class="inline-card bill-card">
+              <div class="bill-head"><h3 class="bill-room">P102 · Trần Văn Mẫu</h3><span class="bill-total">3.330.000 đ</span></div>
+              <p class="bill-problem"><strong data-i18n="p.room_check">Tiền điện cao hơn giá EVN.</strong> <span data-i18n="p.room_check_body">150 kWh tính 2.000 đ/kWh là 300.000 đ. Cùng số điện, giá EVN là 268.400 đ: cao hơn 31.600 đ.</span></p>
+              <form method="post" action="/bills/ack"><button class="btn btn-secondary btn-small" type="submit" data-i18n="p.room_check_ack">Đã xem, vẫn tính 300.000 đ</button></form>
+              <details class="bill-more"><summary data-i18n="check.lines">Xem từng khoản</summary>
+                <ul class="bill-lines">
+                  <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span></span><span class="bill-line-amount">2.800.000 đ</span></li>
+                  <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.electricity">Điện</span><span class="bill-line-calc">150 kWh × 2.000 đ</span></span><span class="bill-line-amount">300.000 đ</span></li>
+                  <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.water">Nước</span><span class="bill-line-calc">7 m³ × 15.000 đ</span></span><span class="bill-line-amount">105.000 đ</span></li>
+                  <li class="bill-line"><span class="bill-line-what">Rác<span class="bill-line-calc" data-i18n="line.per_room">theo phòng</span></span><span class="bill-line-amount">20.000 đ</span></li>
+                  <li class="bill-line"><span class="bill-line-what">Wifi<span class="bill-line-calc">2 <span data-i18n="line.people">người</span> × 50.000 đ</span></span><span class="bill-line-amount">100.000 đ</span></li>
+                  <li class="bill-line"><span class="bill-line-what">Xe<span class="bill-line-calc">0 <span data-i18n="line.vehicles">xe</span> × 100.000 đ</span></span><span class="bill-line-amount">0 đ</span></li>
+                </ul>
+              </details>
+            </li>
+
+            <!-- A reading problem: the fix is on the readings screen. -->
+            <li class="inline-card bill-card">
+              <div class="bill-head"><h3 class="bill-room">P103 · Lê Thị Ví Dụ</h3><span class="bill-total muted" data-i18n="check.no_total">Chưa tính được tổng</span></div>
+              <p class="bill-problem"><strong data-i18n="p.missing">Chưa có số điện tháng này.</strong> <a href="readings.html?state=list" data-i18n="p.missing_fix">Ghi số điện nước</a></p>
+            </li>
+
+            <!-- vat_date_unconfirmed with the reconciliation date (FR-9): stored, never releases the bill yet (Q-18). -->
+            <li class="inline-card bill-card">
+              <div class="bill-head"><h3 class="bill-room">P105 · Hoàng Thị Mẫu</h3><span class="bill-total">3.165.000 đ</span></div>
+              <p class="bill-problem"><strong data-i18n="p.vat_date">Chưa so được với giá EVN.</strong> <span data-i18n="p.vat_date_body">Khoảng ngày chốt số điện (31/01 – 07/02/2027) có hai mức VAT. Giá EVN với VAT 8% là 262.000 đ, với VAT 10% là 266.900 đ.</span></p>
+              <form class="stack-form" method="post" action="/bills/reconciliation">
+                <div class="field"><label for="rec-p105" data-i18n="p.vat_date_field">Ngày hai bên thống nhất số điện</label><input id="rec-p105" type="date" min="2027-01-31" max="2027-02-07" value="2027-02-01"></div>
+                <button class="btn btn-secondary btn-small" type="submit" data-i18n="p.vat_date_save">Lưu ngày</button>
+              </form>
+              <p class="field-hint"><span data-i18n="p.vat_date_saved">Đã lưu ngày 01/02/2027.</span> <span data-i18n="p.vat_date_still">Phiếu vẫn chờ: ứng dụng chưa có cách tính cho trường hợp này. Tính tiền tháng này trong sổ.</span></p>
+            </li>
+          </ul>
+        </section>
+
+        <!-- Ready (FR-13, FR-14, FR-15) -->
+        <section class="section" aria-labelledby="ready-h">
+          <h2 id="ready-h" class="section-title"><span data-i18n="check.ready">Sẵn sàng chốt</span> <span class="count" data-show-in="check check-excess check-review">(2)</span><span class="count" data-show-in="check-ok">(6)</span></h2>
+          <ul class="bill-list">
+            <li class="inline-card bill-card" data-show-in="check-ok">
+              <div class="bill-head"><h3 class="bill-room">P101 · Nguyễn Thị Thử</h3><span class="bill-total">3.610.000 đ</span></div>
+              <ul class="bill-lines">
+                <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span></span><span class="bill-line-amount">3.000.000 đ</span></li>
+                <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.electricity">Điện</span><span class="bill-line-calc">1.000 → 1.120 · 120 kWh × 2.000 đ</span></span><span class="bill-line-amount">240.000 đ</span></li>
+                <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.water">Nước</span><span class="bill-line-calc">100 → 110 · 10 m³ × 15.000 đ</span></span><span class="bill-line-amount">150.000 đ</span></li>
+                <li class="bill-line"><span class="bill-line-what">Rác<span class="bill-line-calc" data-i18n="line.per_room">theo phòng</span></span><span class="bill-line-amount">20.000 đ</span></li>
+                <li class="bill-line"><span class="bill-line-what">Wifi<span class="bill-line-calc">2 <span data-i18n="line.people">người</span> × 50.000 đ</span></span><span class="bill-line-amount">100.000 đ</span></li>
+                <li class="bill-line"><span class="bill-line-what">Xe<span class="bill-line-calc">1 <span data-i18n="line.vehicles">xe</span> × 100.000 đ</span></span><span class="bill-line-amount">100.000 đ</span></li>
+              </ul>
+              <!-- Rent override (FR-14), collapsed: rare. -->
+              <details class="bill-more"><summary data-i18n="ovr.open">Đổi tiền phòng tháng này</summary>
+                <form class="stack-form" method="post" action="/bills/override">
+                  <div class="field"><label for="ovr-p101" data-i18n="ovr.amount">Tiền phòng tháng 01/2027</label>
+                    <div class="money-input"><input id="ovr-p101" type="text" inputmode="numeric" value="3.000.000"><span>đ</span></div></div>
+                  <div class="field"><label for="ovr-r-p101" data-i18n="ovr.reason">Lý do</label>
+                    <select id="ovr-r-p101">
+                      <option data-i18n="ovr.agreed_discount">Bớt theo thỏa thuận</option>
+                      <option data-i18n="ovr.partial_month">Ở không đủ tháng, đã thỏa thuận</option>
+                      <option data-i18n="ovr.other">Lý do khác</option>
+                    </select></div>
+                  <button class="btn btn-secondary btn-small" type="submit" data-i18n="ovr.save">Lưu tiền phòng</button>
+                </form>
+              </details>
+            </li>
+            <li class="inline-card bill-card">
+              <div class="bill-head"><h3 class="bill-room">P202 · Đặng Thị Thử</h3><span class="bill-total">2.950.000 đ</span></div>
+              <p class="bill-override"><span data-i18n="ovr.set">Tiền phòng đã đổi:</span> <strong>2.800.000 đ</strong> (<span data-i18n="ovr.normal">bình thường</span> 3.000.000 đ) · <span data-i18n="ovr.agreed_discount">Bớt theo thỏa thuận</span></p>
+              <form method="post" action="/bills/override/delete"><button class="btn btn-secondary btn-small" type="submit" data-i18n="ovr.remove">Bỏ, tính tiền phòng bình thường</button></form>
+              <details class="bill-more"><summary data-i18n="check.lines">Xem từng khoản</summary>
+                <ul class="bill-lines">
+                  <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span><span class="bill-line-calc"><span data-i18n="ovr.normal">bình thường</span> 3.000.000 đ</span></span><span class="bill-line-amount">2.800.000 đ</span></li>
+                  <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.water">Nước</span><span class="bill-line-calc">2 <span data-i18n="line.people">người</span> × 50.000 đ</span></span><span class="bill-line-amount">100.000 đ</span></li>
+                  <li class="bill-line"><span class="bill-line-what">Rác<span class="bill-line-calc" data-i18n="line.per_room">theo phòng</span></span><span class="bill-line-amount">50.000 đ</span></li>
+                </ul>
+              </details>
+            </li>
+            <li class="inline-card bill-card">
+              <div class="bill-head"><h3 class="bill-room">P204 · Đỗ Thị Ví Dụ</h3><span class="bill-total">2.150.000 đ</span></div>
+              <details class="bill-more"><summary data-i18n="check.lines">Xem từng khoản</summary>
+                <ul class="bill-lines">
+                  <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span></span><span class="bill-line-amount">2.000.000 đ</span></li>
+                  <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.water">Nước</span><span class="bill-line-calc">2 <span data-i18n="line.people">người</span> × 50.000 đ</span></span><span class="bill-line-amount">100.000 đ</span></li>
+                  <li class="bill-line"><span class="bill-line-what">Rác<span class="bill-line-calc" data-i18n="line.per_room">theo phòng</span></span><span class="bill-line-amount">50.000 đ</span></li>
+                </ul>
+              </details>
+            </li>
+            <li class="inline-card bill-card" data-show-in="check-ok"><div class="bill-head"><h3 class="bill-room">P104 · Phạm Văn Thử</h3><span class="bill-total">3.420.000 đ</span></div></li>
+            <li class="inline-card bill-card" data-show-in="check-ok"><div class="bill-head"><h3 class="bill-room">P106 · Cao Thị Mẫu</h3><span class="bill-total">3.290.000 đ</span></div></li>
+            <li class="inline-card bill-card" data-show-in="check-ok"><div class="bill-head"><h3 class="bill-room">P203 · Bùi Văn Mẫu</h3><span class="bill-total">2.780.000 đ</span></div></li>
+          </ul>
+          <form class="stack-form" method="post" action="/bills/issue" data-go="result">
+            <p class="field-hint" data-i18n="check.issue_note">Chốt xong thì phiếu không sửa được nữa. Sai thì điều chỉnh, hoặc hủy và chốt lại.</p>
+            <button class="btn btn-primary" type="submit"><span data-i18n="check.issue_before">Chốt</span> <span data-show-in="check check-excess check-review">2</span><span data-show-in="check-ok">6</span> <span data-i18n="check.issue_after">phiếu sẵn sàng</span></button>
+          </form>
+        </section>
+
+        <!-- Issued and voided of the month -->
+        <section class="section" aria-labelledby="done-h">
+          <h2 id="done-h" class="section-title" data-i18n="check.issued">Đã chốt</h2>
+          <ul class="admin-list">
+            <li class="admin-row list-link"><a class="row-link" href="?state=bill"><span class="admin-row-name">P201 · Võ Văn Ví Dụ</span><span class="row-detail"><strong>3.040.000 đ</strong> · <span data-i18n="check.issued_on">chốt ngày</span> 02/02/2027</span></a></li>
+            <li class="admin-row list-link"><a class="row-link" href="?state=voided"><span class="admin-row-name">P201 · Võ Văn Ví Dụ</span><span class="row-detail"><s>3.110.000 đ</s> · <span class="status-void" data-i18n="bill.voided_tag">đã hủy</span> 02/02/2027</span></a></li>
+          </ul>
+        </section>
+      </main>
+
+      <!-- ==================== POST /bills/issue result (FR-15) ==================== -->
+      <main class="main" data-show-in="result">
+        <div class="page-header">
+          <p class="eyebrow">Nhà trọ Hoa Mai</p>
+          <h1 class="page-title"><span data-i18n="result.title">Kết quả chốt phiếu tháng</span> 01/2027</h1>
+        </div>
+        <div class="alert alert-ok" role="status">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+          <p><span data-i18n="result.issued_before">Đã chốt</span> <strong>5</strong> <span data-i18n="result.issued_after">phiếu.</span></p>
+        </div>
+        <ul class="admin-list">
+          <li class="admin-row list-link"><a class="row-link" href="?state=bill"><span class="admin-row-name">P101 · Nguyễn Thị Thử</span><span class="row-detail"><strong>3.610.000 đ</strong></span></a></li>
+          <li class="admin-row list-link"><a class="row-link" href="?state=bill"><span class="admin-row-name">P104 · Phạm Văn Thử</span><span class="row-detail"><strong>3.420.000 đ</strong></span></a></li>
+          <li class="admin-row list-link"><a class="row-link" href="?state=bill"><span class="admin-row-name">P106 · Cao Thị Mẫu</span><span class="row-detail"><strong>3.290.000 đ</strong></span></a></li>
+          <li class="admin-row list-link"><a class="row-link" href="?state=bill"><span class="admin-row-name">P202 · Đặng Thị Thử</span><span class="row-detail"><strong>2.950.000 đ</strong></span></a></li>
+          <li class="admin-row list-link"><a class="row-link" href="?state=bill"><span class="admin-row-name">P204 · Đỗ Thị Ví Dụ</span><span class="row-detail"><strong>2.150.000 đ</strong></span></a></li>
+        </ul>
+        <section class="section" aria-labelledby="skip-h">
+          <h2 id="skip-h" class="section-title"><span data-i18n="result.skipped">Chưa chốt</span> <span class="count">(1)</span></h2>
+          <div class="alert alert-warn" role="alert">
+            <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+            <p><strong>P203 · Bùi Văn Mẫu:</strong> <span data-i18n="result.changed">số tiền đã thay đổi từ lúc bạn xem (vừa có số điện mới). Kiểm tra lại rồi chốt.</span></p>
+          </div>
+        </section>
+        <a class="btn btn-primary" href="?state=check-ok" data-i18n="result.back">Về trang chốt phiếu</a>
+      </main>
+
+      <!-- ==================== GET /bills/{id} (FR-21, FR-23); voided (FR-20) ==================== -->
+      <main class="main" data-show-in="bill adjust-error voided">
+        <a class="back-link" href="?state=check-ok">‹ <span data-i18n="check.title">Chốt phiếu tháng</span> 01/2027</a>
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="bill.eyebrow">Phiếu tiền phòng</p>
+          <h1 class="page-title">P201 · 01/2027</h1>
+          <p class="row-detail"><span data-i18n="bill.rep">Người nhận phiếu:</span> Võ Văn Ví Dụ</p>
+          <p class="status status-on" data-show-in="bill adjust-error"><span data-i18n="bill.issued_on">Đã chốt ngày</span> 02/02/2027</p>
+        </div>
+        <div class="alert alert-error" role="status" data-show-in="voided">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="m8.5 8.5 7 7"></path><path d="m15.5 8.5-7 7"></path></svg>
+          <p><strong data-i18n="bill.voided">Đã hủy ngày 02/02/2027: ghi sai số.</strong> <span data-i18n="bill.voided_body">Phiếu này giữ lại để xem, không còn tính tiền.</span> <a href="?state=check" data-i18n="bill.reissue">Chốt lại phiếu tháng 01/2027</a></p>
+        </div>
+        <section class="inline-card bill-card">
+          <ul class="bill-lines">
+            <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span></span><span class="bill-line-amount">2.500.000 đ</span></li>
+            <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.electricity">Điện</span><span class="bill-line-calc">4.120 → <span data-show-in="voided">4.255</span><span data-show-in="bill adjust-error">4.220</span> · <span data-show-in="voided">135</span><span data-show-in="bill adjust-error">100</span> kWh × 2.000 đ</span></span><span class="bill-line-amount"><span data-show-in="voided">270.000 đ</span><span data-show-in="bill adjust-error">200.000 đ</span></span></li>
+            <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.water">Nước</span><span class="bill-line-calc">155 → 163 · 8 m³ × 15.000 đ</span></span><span class="bill-line-amount">120.000 đ</span></li>
+            <li class="bill-line"><span class="bill-line-what">Rác<span class="bill-line-calc" data-i18n="line.per_room">theo phòng</span></span><span class="bill-line-amount">20.000 đ</span></li>
+            <li class="bill-line"><span class="bill-line-what">Wifi<span class="bill-line-calc">2 <span data-i18n="line.people">người</span> × 50.000 đ</span></span><span class="bill-line-amount">100.000 đ</span></li>
+            <li class="bill-line"><span class="bill-line-what">Xe<span class="bill-line-calc">1 <span data-i18n="line.vehicles">xe</span> × 100.000 đ</span></span><span class="bill-line-amount">100.000 đ</span></li>
+          </ul>
+          <p class="bill-sum"><span data-i18n="bill.total">Tổng phiếu</span><span><span data-show-in="voided"><s>3.110.000 đ</s></span><span data-show-in="bill adjust-error">3.040.000 đ</span></span></p>
+          <ul class="bill-lines">
+            <li class="bill-line"><span class="bill-line-what"><span data-i18n="adj.fee_waived">Miễn một khoản</span><span class="bill-line-calc">03/02/2027<span data-show-in="voided"> · <span data-i18n="adj.not_counting">không còn tính</span></span></span></span><span class="bill-line-amount"><span data-show-in="bill adjust-error">−20.000 đ</span><s data-show-in="voided">−20.000 đ</s></span></li>
+          </ul>
+          <p class="bill-sum" data-show-in="bill adjust-error"><span data-i18n="bill.to_pay">Phải trả</span><span>3.020.000 đ</span></p>
+        </section>
+
+        <section class="inline-card" aria-labelledby="adj-h" data-show-in="bill adjust-error">
+          <h2 id="adj-h" class="card-title" data-i18n="adj.title">Điều chỉnh phiếu</h2>
+          <form class="stack-form" method="post" action="/bills/1/adjustments">
+            <fieldset class="choice-group">
+              <legend data-i18n="adj.direction">Bớt hay thêm tiền?</legend>
+              <label class="check-row"><input type="radio" name="dir" value="minus" checked> <span data-i18n="adj.minus">Bớt tiền</span></label>
+              <label class="check-row"><input type="radio" name="dir" value="plus"> <span data-i18n="adj.plus">Thêm tiền</span></label>
+            </fieldset>
+            <div class="field"><label for="adj-amt" data-i18n="adj.amount">Số tiền</label>
+              <div class="money-input"><input id="adj-amt" type="text" inputmode="numeric" data-error-value="4.000.000"><span>đ</span></div>
+              <p class="field-error" data-show-in="adjust-error" data-i18n="adj.below_zero">Không lưu: bớt 4.000.000 đ thì phiếu xuống dưới 0 đ. Phiếu còn phải trả 3.020.000 đ.</p></div>
+            <div class="field"><label for="adj-r" data-i18n="adj.reason">Lý do</label>
+              <select id="adj-r">
+                <option data-i18n="adj.discount">Giảm giá</option>
+                <option data-i18n="adj.fee_waived">Miễn một khoản</option>
+                <option data-i18n="adj.rent_correction">Sửa tiền phòng</option>
+                <option data-i18n="adj.water_correction">Sửa tiền nước</option>
+                <option data-i18n="adj.other_fee">Khoản phí khác</option>
+              </select></div>
+            <p class="field-hint" data-i18n="adj.no_electricity">Tiền điện sai thì hủy phiếu rồi chốt lại, không điều chỉnh.</p>
+            <button class="btn btn-primary" type="submit" data-i18n="adj.save">Lưu điều chỉnh</button>
+          </form>
+        </section>
+        <div class="link-row" data-show-in="bill adjust-error"><a href="?state=void" data-i18n="void.open">Hủy phiếu này</a></div>
+      </main>
+
+      <!-- ==================== GET /bills/{id}/void (FR-20, Q-42) ==================== -->
+      <main class="main" data-show-in="void">
+        <a class="back-link" href="?state=bill">‹ P201 · 01/2027</a>
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="bill.eyebrow">Phiếu tiền phòng</p>
+          <h1 class="page-title"><span data-i18n="void.title">Hủy phiếu</span> P201 · 01/2027</h1>
+        </div>
+        <section class="summary-card">
+          <dl>
+            <div><dt data-i18n="bill.total">Tổng phiếu</dt><dd>3.040.000 đ</dd></div>
+            <div><dt data-i18n="bill.to_pay">Phải trả</dt><dd>3.020.000 đ</dd></div>
+          </dl>
+        </section>
+        <div class="alert alert-warn" role="note">
+          <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+          <p data-i18n="void.adjustments">Điều chỉnh dưới đây sẽ không còn tính. Nếu vẫn đúng, nhập lại vào phiếu mới:</p>
+        </div>
+        <ul class="bill-lines">
+          <li class="bill-line"><span class="bill-line-what"><span data-i18n="adj.fee_waived">Miễn một khoản</span><span class="bill-line-calc">03/02/2027</span></span><span class="bill-line-amount">−20.000 đ</span></li>
+        </ul>
+        <form class="stack-form" method="post" action="/bills/1/void" data-go="voided">
+          <fieldset class="choice-group">
+            <legend data-i18n="void.reason">Lý do hủy</legend>
+            <label class="check-row"><input type="radio" name="reason" value="wrong_reading" checked> <span data-i18n="void.wrong_reading">Ghi sai số</span></label>
+            <label class="check-row"><input type="radio" name="reason" value="wrong_terms"> <span data-i18n="void.wrong_terms">Sai giá hoặc sai điều khoản</span></label>
+            <label class="check-row"><input type="radio" name="reason" value="issued_by_mistake"> <span data-i18n="void.issued_by_mistake">Chốt nhầm</span></label>
+          </fieldset>
+          <p class="field-hint" data-i18n="void.note">Phiếu đã hủy vẫn giữ lại để xem. Sau đó chốt lại phiếu tháng này ở trang Chốt phiếu.</p>
+          <button class="btn btn-danger" type="submit" data-i18n="void.confirm">Hủy phiếu</button>
+        </form>
+        <div class="link-row"><a href="?state=bill" data-i18n="void.keep">Không hủy, quay lại</a></div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const messages = {
+        en: {
+          "app.name": "Rental rooms", "lang.switch": "Tiếng Việt", "lang.switch_aria": "Switch to Vietnamese (Tiếng Việt)",
+          "nav.home": "Home", "home.buildings": "Buildings", "home.readings": "Enter readings",
+          "home.bills_title": "Room bills", "home.bills_ready": "bills ready to issue for", "home.bills_waiting": "waiting",
+          "home.bills_all": "All bills for this month are issued:", "home.bills_link": "Check and issue",
+          "check.title": "Check and issue", "check.months": "Months", "check.first_month": "No earlier month",
+          "inv.title": "EVN electricity invoice, 01/2027",
+          "inv.missing": "Not checked.", "inv.missing_body": "Enter this building's EVN invoice. 4 bills with electricity wait until it is in.",
+          "inv.kwh": "kWh on the invoice", "inv.amount": "Total to pay, VAT included", "inv.save": "Save and check",
+          "inv.on_invoice": "EVN invoice", "inv.charged": "Electricity on the bills",
+          "inv.ok": "Passes:", "inv.ok_body": "the electricity charged is not above the invoice.",
+          "inv.excess": "Bills with electricity can't be issued.",
+          "inv.excess_body": "Electricity for student and worker rooms is 1.140.000 đ, 40.000 đ above the invoice. By law, what these rooms pay for electricity can't be above the EVN invoice.",
+          "inv.excess_fix": "Change the building's electricity price", "inv.fix_invoice": "Correct the invoice",
+          "inv.review": "Needs a review:",
+          "inv.review_body": "the electricity total is 50.000 đ above the invoice. Student and worker rooms (1.140.000 đ) are still below it. For the room below it isn't clear whether it must stay within the invoice.",
+          "inv.family": "Family household", "inv.covered_yes": "Yes, keep it within the invoice", "inv.covered_no": "No, this room doesn't need to",
+          "inv.basis": "Based on", "basis.family_point_b": "Family household renting, under point (b)",
+          "basis.own_evn_contract": "The renters have their own EVN contract", "basis.checked_with_evn": "Checked with EVN",
+          "basis.other_checked": "Other, written in the notebook",
+          "inv.covered_fixed": "Student and worker rooms always stay within the invoice. If a room's facts are wrong, fix them on the Contract page.",
+          "inv.review_save": "Save and check again", "inv.correct": "Correct the invoice",
+          "check.waiting": "Waiting", "check.ready": "Ready to issue", "check.issued": "Issued", "check.lines": "Show each line",
+          "check.no_total": "No total yet", "check.issued_on": "issued on",
+          "p.invoice_missing": "Waiting for the EVN invoice:", "p.invoice_excess": "Electricity above the EVN invoice:",
+          "p.invoice_review": "Waiting for the invoice review:", "p.invoice_whole": "The whole bill waits, rent and water too.",
+          "p.invoice_fix": "See the invoice ↑",
+          "p.room_check": "Electricity above the EVN price.",
+          "p.room_check_body": "150 kWh at 2.000 đ/kWh is 300.000 đ. For the same usage the EVN price is 268.400 đ: 31.600 đ more.",
+          "p.room_check_ack": "Seen, still charge 300.000 đ",
+          "p.missing": "No electricity reading this month.", "p.missing_fix": "Enter readings",
+          "p.vat_date": "Can't compare with the EVN price yet.",
+          "p.vat_date_body": "The window for agreeing the reading (31/01 – 07/02/2027) spans two VAT rates. The EVN price is 262.000 đ at 8% VAT and 266.900 đ at 10%.",
+          "p.vat_date_field": "Date you and the renter agreed the reading", "p.vat_date_save": "Save the date",
+          "p.vat_date_saved": "Date saved: 01/02/2027.", "p.vat_date_still": "The bill still waits: the app can't price this case yet. Bill this month in the notebook.",
+          "line.rent": "Rent", "line.electricity": "Electricity", "line.water": "Water", "line.per_room": "per room",
+          "line.others": "Water and other fees", "line.people": "people", "line.vehicles": "vehicles",
+          "ovr.open": "Change this month's rent", "ovr.amount": "Rent for 01/2027", "ovr.reason": "Reason",
+          "ovr.agreed_discount": "Agreed discount", "ovr.partial_month": "Part of the month, agreed", "ovr.other": "Other reason",
+          "ovr.save": "Save the rent", "ovr.set": "Rent changed:", "ovr.normal": "normally", "ovr.remove": "Remove, charge the normal rent",
+          "check.issue_note": "Once issued, a bill can't be edited. If it's wrong, adjust it, or void it and issue again.",
+          "check.issue_before": "Issue", "check.issue_after": "ready bills",
+          "result.title": "Issued bills for", "result.issued_before": "Issued", "result.issued_after": "bills.",
+          "result.skipped": "Not issued", "result.changed": "the amounts changed since you looked (a new electricity reading came in). Check again, then issue.",
+          "result.back": "Back to Check and issue",
+          "bill.eyebrow": "Room bill", "bill.rep": "Bill goes to:", "bill.issued_on": "Issued on",
+          "bill.voided": "Voided on 02/02/2027: wrong reading.", "bill.voided_body": "Kept for reference; it no longer counts.",
+          "bill.reissue": "Issue the 01/2027 bill again", "bill.voided_tag": "voided", "bill.total": "Bill total", "bill.to_pay": "To pay",
+          "adj.title": "Adjust this bill", "adj.direction": "Take off or add?", "adj.minus": "Take off", "adj.plus": "Add",
+          "adj.amount": "Amount", "adj.reason": "Reason",
+          "adj.below_zero": "Not saved: taking off 4.000.000 đ would put the bill below 0 đ. The bill has 3.020.000 đ to pay.",
+          "adj.discount": "Discount", "adj.fee_waived": "Fee waived", "adj.rent_correction": "Rent correction",
+          "adj.water_correction": "Water correction", "adj.other_fee": "Other fee",
+          "adj.no_electricity": "If the electricity is wrong, void the bill and issue it again instead of adjusting.",
+          "adj.save": "Save the adjustment", "adj.not_counting": "no longer counts", "void.open": "Void this bill",
+          "void.title": "Void bill", "void.adjustments": "These adjustments will stop counting. If they still apply, add them again on the new bill:",
+          "void.reason": "Why void it?", "void.wrong_reading": "Wrong reading", "void.wrong_terms": "Wrong price or terms",
+          "void.issued_by_mistake": "Issued by mistake",
+          "void.note": "A voided bill stays visible. Then issue this month's bill again on Check and issue.",
+          "void.confirm": "Void the bill", "void.keep": "Don't void, go back"
+        }
+      };
+      // Vietnamese is what the page is written in.
+      messages.vi = {};
+      document.querySelectorAll("[data-i18n]").forEach(function (el) { messages.vi[el.dataset.i18n] = el.textContent; });
+      messages.vi["lang.switch_aria"] = "Chuyển sang tiếng Anh (English)";
+      messages.vi["lang.switch"] = "English";
+      const params = new URLSearchParams(window.location.search);
+      let state = params.get("state") || "check";
+      let lang = params.get("lang") === "en" ? "en" : "vi";
+      if (params.get("shot") === "1") {
+        document.body.classList.remove("mockup-shell");
+        document.body.classList.add("shot-mode");
+      }
+      if (params.get("text") === "200") document.documentElement.style.fontSize = "200%";
+      function render() {
+        const dict = messages[lang];
+        document.documentElement.lang = lang;
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.querySelectorAll("[data-show-in]").forEach(function (el) {
+          el.hidden = !el.getAttribute("data-show-in").split(" ").includes(state);
+        });
+        document.querySelectorAll("[data-error-value]").forEach(function (i) { i.value = state === "adjust-error" ? i.dataset.errorValue : ""; });
+        document.getElementById("adj-amt").setAttribute("aria-invalid", state === "adjust-error" ? "true" : "false");
+        const other = lang === "vi" ? "en" : "vi";
+        document.querySelectorAll("[data-lang-input]").forEach(function (i) { i.value = other; });
+        document.querySelectorAll("[data-lang-btn]").forEach(function (b) { b.setAttribute("aria-label", dict["lang.switch_aria"]); });
+        document.querySelectorAll("[data-lang-switch-label]").forEach(function (el) { el.setAttribute("lang", other); });
+        document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+          b.setAttribute("aria-pressed", b.dataset.pickState === state ? "true" : "false");
+        });
+      }
+      function go(next) { state = next; render(); window.scrollTo(0, 0); }
+      document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+        b.addEventListener("click", function () { go(b.dataset.pickState); });
+      });
+      document.querySelectorAll("a[href^='?state=']").forEach(function (a) {
+        a.addEventListener("click", function (e) { e.preventDefault(); go(new URLSearchParams(a.getAttribute("href")).get("state")); });
+      });
+      document.querySelectorAll("form").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+          e.preventDefault(); // the preview sends nothing
+          if (form.hasAttribute("data-lang-form")) { lang = lang === "vi" ? "en" : "vi"; render(); }
+          else if (form.dataset.go) go(form.dataset.go);
+          else if (form.action.endsWith("/evn-invoices")) go("check-ok");
+          else if (form.action.endsWith("/review")) go("check-ok");
+        });
+      });
+      render();
+      if (params.get("check") === "1") {
+        const de = document.documentElement;
+        const clipped = Array.from(document.querySelectorAll("main:not([hidden]) *")).filter(function (el) {
+          return el.offsetParent && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible";
+        }).length;
+        document.body.setAttribute("data-check", "sideways=" + (de.scrollWidth > de.clientWidth) + " clipped=" + clipped);
+      }
+    })();
+  </script>
+</body>
+</html>
