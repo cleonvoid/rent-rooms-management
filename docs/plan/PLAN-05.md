@@ -1,6 +1,6 @@
 # PLAN-05: Monthly readings
 
-Status: Approved (revision 2: two PLAN reviews of 2026-12-24)
+Status: Proof (C-05-001 to C-05-007 built; PROOF log §6 waits for the owner's OK and the human checks)
 Spec: docs/spec/SPEC-05.md (approved 2026-12-24, revision 3)
 Revision 2 of this plan: two reviews of 2026-12-24.
 Branch: `feat/05-monthly-readings`
@@ -140,9 +140,80 @@ Rough time for the whole build: 10–14 hours of agent time, plus the waits at s
 
 ## 6. PROOF log (step 5)
 
+Run on 2026-12-24 at commit `d7c2424` (after the owner's review of C-05-007 and its fixes). The per-card stops of C-05-005, 006
+and 007 were skipped at the owner's request ("the rest cards in one run"); each card's "What was done" holds its output.
+
+- Review fixes before this run (owner's review of the built cards, C-05-007 "What was done"): refused edits (`read_only`,
+  `locked`, 404) leave the device and are never retried, a refused typo stays marked without retrying; `stale` compares the
+  acceptance; "Sửa số cũ" labels the new reading and a saved start updates "Số cũ"; "Lấy …" syncs other tabs; the top count
+  updates live; the language switch keeps the month. Two findings were not changed, with reasons in the card (`GET /readings`
+  already sends `no-store`; a repeat with `start` omitted keeps the stored start, so it is the same edit).
+
+- Checks:
+  - `go vet ./...` → no output. `gofmt -l .` → no output.
+  - `go test -shuffle=on -count=1 ./...` → `ok` for acceptance, internal/auth and internal/web (210 acceptance tests, none fail
+    or skip).
+  - `go test -race -shuffle=on -count=1 ./...` → `ok` (acceptance in 155 s).
+  - The card 005 race tests (first save, save and cancel, settle, delete) 5 times each → `ok`.
+  - Migration 9 on the development database (`cmd/admin migrate`, as owner): version 8 → 9; all 4 existing start readings got
+    their period, none NULL; RLS on `readings` still forced. TestMigration9 covers Down and the refusal with monthly rows.
+- Page review: C-05-006 had one subagent round against the C-05-002 mock-up (the worst three differences fixed; what is left
+  is listed in its card). Captures at 390 px and 1024 px are in `docs/mockups/shots-readings/` and `/tmp` (not committed).
+- Browser walkthrough (AC-11, AC-12): the 10 steps of C-05-007 in Chrome against the app on a test database, `window.fetch`
+  wrapped to hold, drop or fail requests; all pass, log in the card. The review fixes were checked the same way.
+- Real calls (development server, two landlords made with `cmd/admin create-landlord`, invented names and numbers, each with a
+  building, two rooms, metered electricity and water from 12/2026, setup in 12/2026 notebook mode and two existing contracts):
+  - Home: `data-readings-month="2026-12"`, "Còn 2 phòng chưa ghi đủ số tháng 12/2026." `GET /readings` → 200,
+    `Cache-Control: no-store`, both rows.
+  - First save `value=1.250`, `start=1100` → 200 saved v1, usage 150. The same request again → 200 saved, still v1. Same edit
+    id with 1251 → 409 stale with 1250. A version-0 edit arriving late → 409 stale, 1250 kept. Start corrected to 1105 on v1 →
+    200 saved v2, usage 145. `12.5` → 422 `field=value`. A month after the current one → 404.
+  - Contract page: `data-start="electricity 2026-12"`, `data-start="water 2026-12"` only. Delete after a monthly reading → 409.
+  - `activity_log` for landlord A: 11 entries in the run = 4 meters + 4 starts from the contracts, then 3 from the saves (first
+    save, start update, monthly update); the repeat, stale and 422 wrote none.
+
+- Attack (access and personal data):
+  - A's session saves on B's contract → 404; B's 2 start readings unchanged, 0 monthly rows. A's `/readings` holds nothing of B's.
+  - No session: `GET /readings` → 303 `/login`; `POST /readings` → 401 `signed_out`. Cross-site POST → 403. Admin → 404
+    (TestReadingsNeedLandlord).
+  - Malformed or foreign input → 404: contract `x`, an unknown contract, month `2026-13` and `2026-1`, kind `gas`,
+    `/readings?month=x`, `/readings?month=2027-01` (after the range).
+  - `activity_log` rows for readings and meters holding a tenant's name or phone: 0. Server log: 0 lines with a name, phone or
+    landlord name. The device copy (`localStorage`, walkthrough step 9): ids, month, numbers, versions and edit ids only; empty
+    after logout.
+
 - Timing (AC-19, from C-05-002): paper [ ] · mock-up [ ] · rooms [ ] · mistakes and missed rooms [ ] · date [ ]
-- Checks: [blank until PROOF]
-- Human checks: her iPad's iOS version; the readings screen on her iPad and phone; the timing on the working screen before the pilot
-  (Q-34) · Result: [blank until the owner reports it]
-- Attack: [blank until PROOF]
-- Every AC: [blank until PROOF]
+- Human checks (only a person can do them) · Result: [blank until the owner reports it]
+  1. Her iPad's iOS version (`AbortSignal.timeout`; a timer fallback is written for older versions).
+  2. On her iPad and phone, signed in on the development server: open Home → the readings line shows the month and the rooms
+     left; tap "Ghi số điện nước".
+  3. Type electricity and water for a room and press "Tiếp": electricity → water → next room; each box shows "Đang lưu…" then
+     "Đã lưu · Dùng N".
+  4. Turn on airplane mode, type a number, close the tab, turn it off, reopen → "Chưa lưu", then "Đã lưu".
+  5. Type a number lower than last month → the warning and "Thay đồng hồ mới"; a number far higher → "Đúng, giữ số này" works.
+  6. Sign out from Home with a number typed offline → the warning first; the second press signs out.
+  7. Time her on the working screen before the pilot (Q-34) and fill in the Timing line above.
+
+- Every AC:
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-1 list | pass | TestReadingsList, TestReadingsPage; real calls (both rows, Home count) |
+| AC-2 month | pass | TestReadingsMonth, TestReadingsHome; real calls (`data-month`, out of range → 404) |
+| AC-3 save | pass | TestSaveReading, TestReadingsSaveRoute; real calls (1.250 saved, 12.5 → 422) |
+| AC-4 warnings | pass (automated) · human check 5 pending | TestReadingWarnings, TestSaveReading (accept 119 vs 120 → 422); Chrome check of "Đúng, giữ số này" |
+| AC-5 replacement | pass | TestMeterReplacementUsage, TestSaveMeterReplacement |
+| AC-6 restart | pass | TestMeterRestart, TestStartCorrection, TestStartReadingPages |
+| AC-7 missing month | pass | TestPreviousMissing, TestUsageProblems |
+| AC-8 start typo | pass | TestStartCorrection; real calls (1100 → 1105, usage follows) |
+| AC-9 retries | pass | TestSaveRetries, TestFirstSaveRace, TestReadingsSaveRetriesHTTP; real calls (repeat, same id other value, late edit) |
+| AC-10 races | pass | TestSaveCancelRace, TestSaveSettleRace, TestSaveDeleteRace (5 runs each), TestCheckOrder, TestReadingTriggers |
+| AC-11 browser | pass (Chrome, test database) · human checks 2–4 pending | C-05-007 walkthrough steps 1–7, 10 |
+| AC-12 locks | pass | TestReadingLocked, TestReadingsLockedHTTP, TestCheckOrder; walkthrough step 8 |
+| AC-13 row 6 function | pass | TestUsageProblems (12 cases), TestMeterReplacementUsage, TestMeterRestart |
+| AC-14 contract page | pass | TestContractPageStartsOnly, TestStartReadingPages; real calls (starts only, delete → 409) |
+| AC-15 migration | pass | TestMigration9, TestReadingTriggers; development database migrated 8 → 9 |
+| AC-16 privacy and log | pass | TestReadingsNoPersonalData; real calls (log and server log clean); walkthrough step 9 |
+| AC-17 isolation | pass | TestReadingsIsolation; attack above |
+| AC-18 signed out, Admin, cross-site, texts | pass | TestReadingsNeedLandlord, TestEveryKeyInBothLanguages, TestPagesHaveNoHardCodedText; attack above |
+| AC-19 faster than paper | open | the owner's timing (Timing line and human check 7) |
