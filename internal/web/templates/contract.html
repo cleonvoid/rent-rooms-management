@@ -27,7 +27,7 @@
         <div><dt>{{t "contract.move_in"}}</dt><dd>{{date .Start}}</dd></div>
         <div><dt>{{t "contract.rent_short"}}</dt><dd>{{money .Rent}}</dd></div>
         <div><dt>{{t "contract.vehicles_short"}}</dt><dd>{{.VehicleCount}}</dd></div>
-        {{if .Readings}}<div><dt>{{t "contract.readings"}}</dt><dd>{{range $i, $r := .Readings}}{{if $i}} {{"·"}} {{end}}<span>{{t (print "kind." $r.Kind)}}</span> {{groupDigits $r.Value}}{{end}}</dd></div>{{end}}
+        {{if .Readings}}<div><dt>{{t "contract.readings"}}</dt><dd>{{range $i, $r := .Readings}}{{if $i}} {{"·"}} {{end}}<span data-start="{{$r.Kind}} {{$r.Period.Format "2006-01"}}"><span>{{t (print "kind." $r.Kind)}}</span> {{groupDigits $r.Value}} {{tf "readings.of_month" (month $r.Period)}}</span>{{end}}</dd></div>{{end}}
         {{if .Existing}}<div><dt>{{t "contract.existing_short"}}</dt><dd>{{t "contract.existing_yes"}}</dd></div>{{end}}
       </dl>
 

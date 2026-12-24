@@ -40,7 +40,9 @@ func Save(ctx context.Context, tx pgx.Tx, e Edit) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if !ok || !validID(e.ContractID) || !isMonth(e.Month) || (e.Kind != "electricity" && e.Kind != "water") {
+	last := monthOf(e.Today.In(billing.VN)) // FR-2: no month after the later of the current month and the first period
+	if !ok || !validID(e.ContractID) || !isMonth(e.Month) || (e.Month.After(last) && e.Month.After(first)) ||
+		(e.Kind != "electricity" && e.Kind != "water") {
 		return Result{}, &Error{Reason: NotFound}
 	}
 	sp, err := tx.Begin(ctx)

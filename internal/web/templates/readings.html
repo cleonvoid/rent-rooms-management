@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{if .NeedsSetup}}{{template "settings-head" (t "readings.home_title")}}{{else}}{{template "settings-head" (tf "readings.title" (month .Month))}}{{end}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" "/readings")}}
+  <div class="page-body">
+    <main class="main"{{if not .NeedsSetup}} data-month="{{.Month.Format "2006-01"}}" data-landlord="{{.LandlordID}}"{{end}}>
+      <a class="back-link" href="/"><span aria-hidden="true">{{"‹"}}</span>{{t "home.nav_title"}}</a>
+      {{if .NeedsSetup}}<h1 class="page-title">{{t "readings.home_title"}}</h1>
+      <section class="home-card" aria-labelledby="setup-heading">
+        <h2 id="setup-heading" class="home-card-title">{{t "setup.home_title"}}</h2>
+        <p class="home-card-body">{{t "setup.home_body"}}</p>
+        <a class="btn btn-primary" href="/setup">{{t "setup.home_link"}}</a>
+      </section>{{else}}
+      <div class="page-header">
+        <p class="eyebrow">{{.Name}}</p>
+        <h1 class="page-title">{{tf "readings.title" (month .Month)}}</h1>
+      </div>
+      <nav class="month-nav" aria-label="{{t "readings.months"}}">
+        {{if .Prev.IsZero}}<span class="month-nav-edge"><span aria-hidden="true">{{"‹"}}</span> {{t "readings.first_month"}}</span>{{else}}<a class="month-nav-link" href="/readings?month={{.Prev.Format "2006-01"}}"><span aria-hidden="true">{{"‹"}}</span> {{month .Prev}}</a>{{end}}
+        {{if not .Next.IsZero}}<a class="month-nav-link" href="/readings?month={{.Next.Format "2006-01"}}">{{month .Next}} <span aria-hidden="true">{{"›"}}</span></a>{{end}}
+      </nav>
+      <noscript><div class="alert alert-warn" role="alert">{{template "error-icon"}}<p>{{t "readings.needs_js"}}</p></div></noscript>
+      <div class="alert alert-warn" role="alert" data-storage-alert hidden>
+        {{template "error-icon"}}
+        <p>{{t "readings.storage_blocked"}}</p>
+      </div>
+      {{if .Groups}}
+      <p class="readings-count" aria-live="polite" data-left="{{.Left}}">{{if .Left}}{{tn "readings.left" .Left ""}}{{else}}{{tf "readings.home_done" (month .Month)}}{{end}}</p>
+      <p class="readings-pending" data-pending hidden></p>
+      <p class="readings-pending" data-conflicts hidden><a href="#" data-conflict-link></a></p>
+      <p class="field-hint">{{t "readings.how"}}</p>
+      {{range .Groups}}{{if .Show}}<h2 class="reading-building" data-building="{{.BuildingID}}">{{.Name}}</h2>{{end}}
+      <ol class="reading-list">
+        {{range .Rows}}<li class="reading-row{{if .ReadOnly}} is-read-only{{end}}" data-row="{{.ContractID}}"{{if .ReadOnly}} data-read-only{{end}}>
+          <div class="reading-row-head">
+            <h2 class="reading-room">{{.RoomName}}</h2>
+            {{if .Representative}}<p class="reading-rep">{{tf "readings.rep" .Representative}}</p>{{end}}
+            <p class="status status-on reading-all-in" data-all-in{{if or .Missing .ReadOnly}} hidden{{end}}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>{{t "readings.all_in"}}</span></p>
+          </div>
+          {{if .ReadOnly}}<p class="status status-off reading-ro"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg><span>{{t "readings.reason_settled"}}</span></p>{{end}}
+          <div class="reading-cells">
+            {{range .Cells}}{{template "reading-cell" .}}{{end}}
+            {{if eq (len .Cells) 1}}<p class="reading-none">{{if eq (index .Cells 0).Kind "electricity"}}{{t "readings.none_water"}}{{else}}{{t "readings.none_electricity"}}{{end}}</p>{{end}}
+          </div>
+        </li>{{end}}
+      </ol>{{end}}
+      {{else}}<p class="home-card-body">{{tf "readings.home_none" (month .Month)}}</p>{{end}}
+      {{end}}
+    </main>
+  </div>
+</div>
+</body>
+</html>
+
+{{/* . is a readingCellView. data-* are what readings.js (C-05-007) reads; without it the fields stay as they are. */}}
+{{define "reading-cell"}}{{$id := print .Contract "-" .Kind}}<div class="reading-cell" data-cell="{{.Contract}} {{.Kind}}" data-version="{{.Version}}" data-edit-id="{{.EditID}}"{{if .Missing}} data-missing{{end}}>
+  <div class="reading-cell-head">
+    <label class="reading-label" for="in-{{$id}}">{{t (print "readings.kind_" .Kind)}}</label>
+    <p class="reading-prev" data-prev>{{if .NeedsStart}}{{if .Start}}{{tf "readings.previous" (num .Start)}}{{if ne .StartOn.Day 1}} {{tf "readings.on_day" (date .StartOn)}}{{end}}{{if not .ReadOnly}} <button type="button" class="reading-prev-fix" data-action="start-fix">{{t "readings.start_fix"}}</button>{{end}}{{else}}{{t "readings.start_prev"}}{{end}}{{else if .Previous}}{{tf "readings.previous" (num .Previous)}}{{if .PrevMissing}} {{tf "readings.of_month" (month .PreviousMonth)}}{{end}}{{else}}{{t "readings.previous_none"}}{{end}}</p>
+  </div>
+  {{if .NeedsStart}}<div class="field reading-start" data-start-field{{if .Start}} hidden{{end}}>
+    <label for="start-{{$id}}">{{tf "readings.start_label" (date .StartOn)}}</label>
+    <input type="text" inputmode="numeric" enterkeyhint="next" autocomplete="off" id="start-{{$id}}" name="start" value="{{num .Start}}" data-start-input{{if .ReadOnly}} disabled{{end}}>
+  </div>{{end}}
+  <div class="reading-swap" data-swap{{if not .Swap}} hidden{{end}}>
+    <div class="field"><label for="old-{{$id}}">{{t "readings.old_final"}}</label><input type="text" inputmode="numeric" enterkeyhint="next" autocomplete="off" id="old-{{$id}}" name="old_final" value="{{num .OldFinal}}" data-old{{if .ReadOnly}} disabled{{end}}></div>
+    <div class="field"><label for="new-{{$id}}">{{t "readings.new_start"}}</label><input type="text" inputmode="numeric" enterkeyhint="next" autocomplete="off" id="new-{{$id}}" name="new_start" value="{{num .NewStart}}" data-new{{if .ReadOnly}} disabled{{end}}></div>
+  </div>
+  <label class="reading-swap-now" for="in-{{$id}}" data-now-label{{if not (or .Swap (and .NeedsStart (not .Start)))}} hidden{{end}}>{{if .Swap}}{{t "readings.now_new"}}{{else}}{{t "readings.now_plain"}}{{end}}</label>
+  <input class="reading-input" type="text" inputmode="numeric" enterkeyhint="next" autocomplete="off" id="in-{{$id}}" name="value" value="{{num .Value}}" aria-label="{{.Room}} {{t (print "readings.kind_" .Kind)}}" data-input{{if .ReadOnly}} disabled{{end}}>
+  <p class="reading-state{{if and .Version (not .ReadOnly)}} state-saved{{end}}" data-state aria-live="polite">{{if and .Version (not .ReadOnly)}}<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>{{if .Value}}{{t "readings.saved"}}{{if .AcceptedUsage}}{{" · "}}{{t "readings.kept"}}{{end}}{{if .Usage}}{{" · "}}{{tf "readings.used" (num .Usage)}}{{end}}{{else}}{{t "readings.cleared"}}{{end}}</span>{{end}}</p>
+  {{if not .ReadOnly}}<div class="reading-warn" data-warn>
+    {{if .PrevMissing}}<div class="alert alert-warn" role="note">{{template "reading-warn-icon"}}<p>{{t "readings.previous_missing"}}</p></div>{{end}}
+    {{if .Incomplete}}<div class="alert alert-warn" role="note">{{template "reading-warn-icon"}}<p>{{t "readings.swap_incomplete"}}</p></div>{{end}}
+    {{if .Below}}<div class="alert alert-warn" role="note">{{template "reading-warn-icon"}}<p>{{tf "readings.below" (num .Previous)}}</p></div>{{end}}
+    {{if .High}}<div class="alert alert-warn" role="note">{{template "reading-warn-icon"}}<p>{{tf "readings.high" (num .Usage)}}</p></div>{{end}}
+    {{if or .Swap .Below .High}}<div class="reading-actions">
+      {{if .High}}<button type="button" class="btn btn-secondary btn-small" data-action="accept" data-usage="{{deref .Usage}}">{{t "readings.keep"}}</button>{{end}}
+      {{if .Swap}}<button type="button" class="btn btn-secondary btn-small" data-action="swap-cancel">{{t "readings.swap_cancel"}}</button>{{else}}<button type="button" class="btn btn-secondary btn-small" data-action="swap">{{t "readings.swap"}}</button>{{end}}
+    </div>{{else if .Value}}<button type="button" class="reading-swap-link" data-action="swap">{{t "readings.swap_link"}}</button>{{end}}
+  </div>{{end}}
+  <div class="reading-conflict" data-conflict hidden></div>
+</div>{{end}}
+
+{{define "reading-warn-icon"}}<svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>{{end}}

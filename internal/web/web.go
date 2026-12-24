@@ -80,6 +80,21 @@ func New(cfg Config) http.Handler {
 			},
 			"slotOf": slotOf, "evnOf": evnOf, "add1": func(i int) int { return i + 1 }, "list": func(s ...string) []string { return s },
 			"slot": func(prefix string, i int) string { return fmt.Sprintf("%s_%d", prefix, i) },
+			"tn": func(key string, n int, arg string) string { // a count: key_one for 1, then %d and an optional %s
+				if n == 1 {
+					key += "_one"
+				}
+				if arg == "" {
+					return fmt.Sprintf(t(key), n)
+				}
+				return fmt.Sprintf(t(key), n, arg)
+			},
+			"num": func(p *int64) string { // a stored reading as she typed it, "" when empty
+				if p == nil {
+					return ""
+				}
+				return groupDigits(*p)
+			},
 			"tf": func(key, arg string) string { // a message with one %s, such as a month
 				if arg == "" {
 					return t(key)
@@ -121,6 +136,8 @@ func New(cfg Config) http.Handler {
 	for pattern, h := range a.contractRoutes() { // SPEC-04 §3 Routes
 		mux.HandleFunc(pattern, a.landlord(h))
 	}
+	mux.HandleFunc("GET /readings", a.landlord(a.readingsPage)) // SPEC-05 §3 Routes
+	mux.HandleFunc("POST /readings", a.saveReading)             // its own session check: 401 JSON when signed out
 	for pattern, h := range a.tenantRoutes() {
 		mux.HandleFunc(pattern, a.landlord(h))
 	}

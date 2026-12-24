@@ -471,11 +471,15 @@ type entryRow struct {
 	ReversedOn time.Time // zero while not reversed
 }
 
+// readingRow is a start reading with its month (SPEC-05 FR-14): a restart is its own line.
 type readingRow struct {
-	Kind  string
-	Value int64
-	On    time.Time
+	Kind   string
+	Value  int64
+	Period time.Time
 }
+
+const startReadings = `SELECT m.kind, r.value, r.period FROM readings r JOIN meters m ON m.id = r.meter_id
+	WHERE r.contract_id = $1 AND r.type = 'start' ORDER BY m.kind, r.period`
 
 type contractView struct {
 	Back                 string
@@ -620,14 +624,8 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 		}); err != nil {
 			return nil, err
 		}
-		rows, _ = tx.Query(r.Context(), `SELECT m.kind, r.value, r.read_on FROM readings r JOIN meters m ON m.id = r.meter_id
-			WHERE r.contract_id = $1 ORDER BY m.kind`, id)
-		if v.Readings, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (readingRow, error) {
-			var x readingRow
-			err := row.Scan(&x.Kind, &x.Value, &x.On)
-			x.On = day(x.On)
-			return x, err
-		}); err != nil {
+		rows, _ = tx.Query(r.Context(), startReadings, id)
+		if v.Readings, err = pgx.CollectRows(rows, pgx.RowToStructByPos[readingRow]); err != nil {
 			return nil, err
 		}
 		if v.Deletable, err = rental.Deletable(r.Context(), tx, id); err != nil {
@@ -1074,8 +1072,7 @@ func (a *app) roomContracts(r *http.Request, tx pgx.Tx, roomID string) (current 
 			if x.Dep, err = rental.LoadDeposit(r.Context(), tx, x.ID); err != nil {
 				return nil, nil, err
 			}
-			rows, _ := tx.Query(r.Context(), `SELECT m.kind, r.value, r.read_on FROM readings r JOIN meters m ON m.id = r.meter_id
-				WHERE r.contract_id = $1 AND r.type = 'start' ORDER BY m.kind`, x.ID)
+			rows, _ := tx.Query(r.Context(), startReadings, x.ID)
 			if x.Readings, err = pgx.CollectRows(rows, pgx.RowToStructByPos[readingRow]); err != nil {
 				return nil, nil, err
 			}

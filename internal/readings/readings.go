@@ -70,9 +70,10 @@ type Cell struct {
 // Row is one contract in a month's list.
 type Row struct {
 	ContractID, BuildingID, BuildingName, RoomID, RoomName string
-	Representative                                         string  // on the last day the contract covers in the month
-	ReadOnly                                               Problem // "" or ReadOnly
-	Cells                                                  []Cell  // electricity first, then water
+	Representative                                         string    // on the last day the contract covers in the month
+	Start                                                  time.Time // the contract's move-in day
+	ReadOnly                                               Problem   // "" or ReadOnly
+	Cells                                                  []Cell    // electricity first, then water
 }
 
 // List gives the month's rows (FR-1), grouped by building, rows with a missing value first, then by room name. A month
@@ -105,7 +106,7 @@ func list(k *calc, month time.Time) ([]Row, error) {
 		if month.Before(k.firstApp(c)) {
 			continue
 		}
-		r := Row{ContractID: c.id, BuildingID: c.buildingID, BuildingName: c.buildingName, RoomID: c.roomID, RoomName: c.roomName}
+		r := Row{ContractID: c.id, BuildingID: c.buildingID, BuildingName: c.buildingName, RoomID: c.roomID, RoomName: c.roomName, Start: c.start}
 		if c.readOnly() {
 			r.ReadOnly = ReadOnly
 		}

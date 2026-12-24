@@ -83,7 +83,11 @@ func (a *app) inTx(ctx context.Context, landlordID, userID string, fn func(pgx.T
 
 type pageView struct {
 	Name       string
-	NeedsSetup bool // Home shows "Start here" until setup is done (SPEC-04 §3)
+	NeedsSetup bool   // Home shows "Start here" until setup is done (SPEC-04 §3)
+	LandlordID string // the device copy's key for logout.js (SPEC-05 FR-10): an id, no personal data
+	// SPEC-05 FR-12: the month /readings opens and the rooms still missing a number; -1 when none needs readings that month.
+	ReadingsMonth time.Time
+	ReadingsLeft  int
 }
 
 func (a *app) render(w http.ResponseWriter, status int, lang, page string, v any) {
@@ -108,10 +112,14 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin", http.StatusSeeOther)
 		return
 	}
-	var v pageView
-	if err := a.inTx(r.Context(), s.landlordID, s.userID, func(tx pgx.Tx) error {
-		return tx.QueryRow(r.Context(), `SELECT name, NOT EXISTS (SELECT 1 FROM rental_setup) FROM landlords WHERE id = $1`,
-			s.landlordID).Scan(&v.Name, &v.NeedsSetup)
+	v := pageView{LandlordID: s.landlordID}
+	if err := a.inTx(r.Context(), s.landlordID, s.userID, func(tx pgx.Tx) (err error) {
+		if err = tx.QueryRow(r.Context(), `SELECT name, NOT EXISTS (SELECT 1 FROM rental_setup) FROM landlords WHERE id = $1`,
+			s.landlordID).Scan(&v.Name, &v.NeedsSetup); err != nil || v.NeedsSetup {
+			return err
+		}
+		v.ReadingsMonth, v.ReadingsLeft, err = homeReadings(r, tx, a.today())
+		return err
 	}); err != nil {
 		a.unavailable(w, r, err)
 		return

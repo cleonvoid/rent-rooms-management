@@ -70,6 +70,10 @@ Repeat the comparison with the working screen before the pilot.
    - "Next" on the keyboard goes from electricity to water, then to the next room.
    - Leaving a field saves it. Each row shows: saving, saved, or not saved yet.
    - She can stop and continue days later.
+   - Built in row 5 (`/readings`, from the C-05-002 mock-up): month links at the top; one card per room with the person who
+     receives the bill; a start reading she typed before shows as "Số cũ" with "Sửa số cũ", a start she still owes is an open
+     field; "Đã thay đồng hồ?" appears once a cell has a number; a settled room is shown read only with the reason. Home shows
+     how many rooms still miss numbers for the month the screen opens on.
 3. **Warnings appear on the row.** Lower than last month: must be fixed, or recorded as a new meter. Unusually high: check it or accept it.
 4. **EVN invoice.** She enters the building's total kWh and amount when it arrives. Until then show "not checked".
    The owner will check her routine before deciding whether she can issue while waiting (Q-17).
