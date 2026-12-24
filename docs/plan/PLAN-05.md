@@ -14,6 +14,11 @@ month, usage, save) whose functions return "not implemented". Two helpers are wr
 don't exist (404), the new columns don't exist (`42703`), skeletons refuse: every test fails for one of those reasons and no other.
 **Each test function belongs to exactly one card** and turns green there.
 
+Seen failing on 2026-12-24 (C-05-001): all 30 new tests fail, each for one of the three reasons (column `period` missing
+42703, route 404, or "readings: not implemented"); the rest of the suite passes. `readings.Save` takes the caller's transaction
+and rolls back a savepoint of its own on any outcome but `saved`, so the database tests can roll back and the races can use
+the shared `race` helper.
+
 - HTTP tests use `newServer`, `signedIn`, `adminIn`, `wantStatus` and `testdb.AssertOtherLandlord404`; POSTs send
   `Sec-Fetch-Site: same-origin`. "Today" comes from `web.Config.Now`, and a save's `read_on` comes from that clock, never from the
   database's `now()`, so AC-2 can run on 2027-02-03.
@@ -39,24 +44,24 @@ don't exist (404), the new columns don't exist (`42703`), skeletons refuse: ever
 
 | AC | Test (card that turns it green) | Fails now? |
 |---|---|---|
-| AC-1 | `TestReadingsList` (004: which contracts and cells, order) · `TestReadingsPage` (006: grouping, order kept, representative's name) | [ ] |
-| AC-2 | `TestReadingsMonth` (004: range, default month, read-only cells don't count, future `first_period`) · `TestReadingsHome` (006) | [ ] |
-| AC-3 | `TestSaveReading` (005: insert, clear, late first save) · `TestReadingsSaveRoute` (006: `1.250`, `12.500.000`, `12.5`, `1.25`, `-3`, JSON shape) | [ ] |
-| AC-4 | `TestReadingWarnings` (004: warnings and whether a stored acceptance still matches, from fixtures) · `TestSaveReading` (005: accepting stores the usage; saving the new reading clears it) | [ ] |
-| AC-5 | `TestMeterReplacementUsage` (004, fixtures) · `TestSaveMeterReplacement` (005: save, half-entered, undo) | [ ] |
-| AC-6 | `TestMeterRestart` (004) · `TestStartReadingPages` (006: Room and Contract list both starts with months) | [ ] |
-| AC-7 | `TestPreviousMissing` (004) | [ ] |
-| AC-8 | `TestStartCorrection` (005) | [ ] |
-| AC-9 | `TestSaveRetries` (005: lost response, same edit id with other values, out of order) · `TestFirstSaveRace` (005, commit) · `TestReadingsSaveRetriesHTTP` (006: the same three over HTTP, and two concurrent first saves through the route) | [ ] |
-| AC-10 | `TestReadingTriggers` (003: direct insert or update on a cancelled or settled contract refused) · `TestSaveCancelRace`, `TestSaveSettleRace`, `TestSaveDeleteRace` (005, commit) · `TestCheckOrder` (005: a late retry on a read-only cell gets `read_only`, not `stale`; the locked case is in `TestReadingLocked`) | [ ] |
+| AC-1 | `TestReadingsList` (004: which contracts and cells, order) · `TestReadingsPage` (006: grouping, order kept, representative's name) | [x] 42703 (fixtures: `period`) · 404 |
+| AC-2 | `TestReadingsMonth` (004: range, default month, read-only cells don't count, future `first_period`) · `TestReadingsHome` (006) | [x] not implemented · Home lacks the line, 404 |
+| AC-3 | `TestSaveReading` (005: insert, clear, late first save) · `TestReadingsSaveRoute` (006: `1.250`, `12.500.000`, `12.5`, `1.25`, `-3`, JSON shape) | [x] 42703 · 404 |
+| AC-4 | `TestReadingWarnings` (004: warnings and whether a stored acceptance still matches, from fixtures) · `TestSaveReading` (005: accepting stores the usage; saving the new reading clears it) | [x] 42703 |
+| AC-5 | `TestMeterReplacementUsage` (004, fixtures) · `TestSaveMeterReplacement` (005: save, half-entered, undo) | [x] 42703 |
+| AC-6 | `TestMeterRestart` (004) · `TestStartReadingPages` (006: Room and Contract list both starts with months) | [x] 42703 · 42703 |
+| AC-7 | `TestPreviousMissing` (004) | [x] 42703 |
+| AC-8 | `TestStartCorrection` (005) | [x] 42703 |
+| AC-9 | `TestSaveRetries` (005: lost response, same edit id with other values, out of order) · `TestFirstSaveRace` (005, commit) · `TestReadingsSaveRetriesHTTP` (006: the same three over HTTP, and two concurrent first saves through the route) | [x] 42703 · 404 |
+| AC-10 | `TestReadingTriggers` (003: direct insert or update on a cancelled or settled contract refused) · `TestSaveCancelRace`, `TestSaveSettleRace`, `TestSaveDeleteRace` (005, commit) · `TestCheckOrder` (005: a late retry on a read-only cell gets `read_only`, not `stale`; the locked case is in `TestReadingLocked`) | [x] 42703 (both orders of each race) |
 | AC-11 | browser walkthrough (007), repeated at PROOF | n/a: by hand in Chrome |
-| AC-12 | `TestReadingLocked` (005, Solo: `locked`, also for a late retry with version 0, nothing written) · `TestReadingsLockedHTTP` (006, Solo: 409 `locked` through the route) · browser: the script stops retrying (007) | [ ] |
-| AC-13 | `TestUsageProblems` (004: table of every FR-13 problem and a clean usage) | [ ] |
-| AC-14 | `TestContractPageStartsOnly` (006) | [ ] |
-| AC-15 | `TestMigration9` (003, throwaway database) | [ ] |
-| AC-16 | `TestReadingsNoPersonalData` (006: server log and `activity_log` after the flows; one log entry per changed row) · browser: `localStorage` holds no name (007) | [ ] |
-| AC-17 | `TestReadingsIsolation` (006) · `TestReadingForeignMeter` (003) · `TestLoginTableGrants` and `TestNoContextNoRows` (existing, updated in 003: `TestNoContextNoRows` inserts a meter and a monthly reading before checking `app` sees none) | [ ] |
-| AC-18 | `TestReadingsNeedLandlord` (006) · `acceptance/i18n_test.go` (existing) · screenshots at PROOF | [ ] |
+| AC-12 | `TestReadingLocked` (005, Solo: `locked`, also for a late retry with version 0, nothing written) · `TestReadingsLockedHTTP` (006, Solo: 409 `locked` through the route) · browser: the script stops retrying (007) | [x] 42703 · 404 |
+| AC-13 | `TestUsageProblems` (004: table of every FR-13 problem and a clean usage) | [x] 42703 |
+| AC-14 | `TestContractPageStartsOnly` (006) | [x] 404 |
+| AC-15 | `TestMigration9` (003, throwaway database) | [x] 42703 after migrating to 9 (no migration 9 yet) |
+| AC-16 | `TestReadingsNoPersonalData` (006: server log and `activity_log` after the flows; one log entry per changed row) · browser: `localStorage` holds no name (007) | [x] 404 |
+| AC-17 | `TestReadingsIsolation` (006) · `TestReadingForeignMeter` (003) · `TestLoginTableGrants` and `TestNoContextNoRows` (existing, updated in 003: `TestNoContextNoRows` inserts a meter and a monthly reading before checking `app` sees none) | [x] 404 · 42703 (existing tests change in 003) |
+| AC-18 | `TestReadingsNeedLandlord` (006) · `acceptance/i18n_test.go` (existing) · screenshots at PROOF | [x] 404 |
 | AC-19 | human: the owner's timings on paper and on the mock-up, recorded in §6 at C-05-002 | n/a: human |
 
 ## 2. Files that change

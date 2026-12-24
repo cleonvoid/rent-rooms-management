@@ -17,6 +17,29 @@ var migrations embed.FS
 
 // Migrate applies the pending migrations. pool must be connected as the owner role.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	return withProvider(ctx, pool, func(p *goose.Provider) error {
+		_, err := p.Up(ctx)
+		return err
+	})
+}
+
+// MigrateTo migrates up or down to version, for migration tests on a throwaway database. pool must be connected as owner.
+func MigrateTo(ctx context.Context, pool *pgxpool.Pool, version int64) error {
+	return withProvider(ctx, pool, func(p *goose.Provider) error {
+		current, err := p.GetDBVersion(ctx)
+		if err != nil {
+			return err
+		}
+		if current < version {
+			_, err = p.UpTo(ctx, version)
+		} else if current > version {
+			_, err = p.DownTo(ctx, version)
+		}
+		return err
+	})
+}
+
+func withProvider(ctx context.Context, pool *pgxpool.Pool, fn func(*goose.Provider) error) error {
 	sub, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return err
@@ -28,8 +51,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		return err
 	}
 	defer p.Close()
-	_, err = p.Up(ctx)
-	return err
+	return fn(p)
 }
 
 // InTx runs fn in a transaction with app.landlord_id and app.user_id set for that transaction only (set_config(..., true)),

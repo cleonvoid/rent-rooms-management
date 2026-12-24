@@ -39,7 +39,7 @@ func dbURL(name, env, user, pass string) string {
 	return u.String()
 }
 
-func openEnv(name string) (*Env, error) {
+func openEnv(name string, migrate bool) (*Env, error) {
 	ctx := context.Background()
 	e := &Env{AppURL: dbURL(name, "RR_TEST_APP_URL", "app", "app_dev")}
 	var err error
@@ -61,12 +61,15 @@ func openEnv(name string) (*Env, error) {
 			return nil, fmt.Errorf("connected to database %q, want %q", got, name)
 		}
 	}
+	if !migrate {
+		return e, nil
+	}
 	return e, admin.Migrate(ctx, e.Owner)
 }
 
 var (
-	open     = sync.OnceValues(func() (*Env, error) { return openEnv("rentrooms_test") })
-	openSolo = sync.OnceValues(func() (*Env, error) { return openEnv("rentrooms_test_solo") })
+	open     = sync.OnceValues(func() (*Env, error) { return openEnv("rentrooms_test", true) })
+	openSolo = sync.OnceValues(func() (*Env, error) { return openEnv("rentrooms_test_solo", true) })
 	soloMu   sync.Mutex
 )
 
@@ -104,6 +107,36 @@ func Solo(t testing.TB) *Env {
 	})
 	if err != nil {
 		t.Fatalf("blocked: empty the solo database: %v", err)
+	}
+	return e
+}
+
+// Throwaway creates an empty database of its own for this test, owned by owner with CONNECT for owner and app as roles.sh
+// grants, and not migrated: migration tests move it up and down with db.MigrateTo. It is dropped when the test ends.
+func Throwaway(t testing.TB) *Env {
+	t.Helper()
+	shared := Open(t)
+	name := fmt.Sprintf("rentrooms_test_tmp_%08x", rand.Uint32())
+	ident := pgx.Identifier{name}.Sanitize()
+	for _, sql := range []string{`CREATE DATABASE ` + ident + ` OWNER owner`, `REVOKE ALL ON DATABASE ` + ident + ` FROM PUBLIC`,
+		`GRANT CONNECT ON DATABASE ` + ident + ` TO owner, app`} {
+		if _, err := shared.Super.Exec(t.Context(), sql); err != nil {
+			t.Fatalf("blocked: throwaway database: %s: %v", sql, err)
+		}
+	}
+	e, err := openEnv(name, false)
+	t.Cleanup(func() {
+		if e != nil {
+			e.Owner.Close()
+			e.App.Close()
+			e.Super.Close()
+		}
+		if _, err := shared.Super.Exec(context.Background(), `DROP DATABASE IF EXISTS `+ident+` WITH (FORCE)`); err != nil {
+			t.Errorf("drop throwaway database %s: %v", name, err)
+		}
+	})
+	if err != nil {
+		t.Fatalf("blocked: throwaway database: %v", err)
 	}
 	return e
 }
