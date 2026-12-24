@@ -49,9 +49,12 @@ func TestNoContextNoRows(t *testing.T) {
 			WITH b AS (INSERT INTO buildings (landlord_id, name) VALUES ($1, 'Nhà Ẩn') RETURNING id),
 			     r AS (INSERT INTO rooms (landlord_id, building_id, name) SELECT $1, id, 'P1' FROM b RETURNING id, building_id),
 			     s AS (INSERT INTO rental_setup (landlord_id, first_period, deposit_mode) VALUES ($1, '2027-01-01', 'app')),
-			     t AS (INSERT INTO tenants (landlord_id, full_name) VALUES ($1, 'Người Ẩn'))
-			INSERT INTO contracts (landlord_id, building_id, room_id, start_date, existing, request_id)
-			SELECT $1, building_id, id, '2027-02-01', false, gen_random_uuid() FROM r`, l.ID)
+			     t AS (INSERT INTO tenants (landlord_id, full_name) VALUES ($1, 'Người Ẩn')),
+			     c AS (INSERT INTO contracts (landlord_id, building_id, room_id, start_date, existing, request_id)
+			           SELECT $1, building_id, id, '2027-02-01', false, gen_random_uuid() FROM r RETURNING id, room_id),
+			     m AS (INSERT INTO meters (landlord_id, building_id, room_id, kind) SELECT $1, building_id, id, 'electricity' FROM r RETURNING id)
+			INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, period, value, version, edit_id, read_on)
+			SELECT $1, c.room_id, c.id, m.id, 'monthly', '2027-02-01', 1300, 1, gen_random_uuid(), '2027-03-03' FROM c, m`, l.ID)
 		return err
 	}); err != nil {
 		t.Fatalf("blocked setup: %v", err)
@@ -212,6 +215,8 @@ func TestLoginTableGrants(t *testing.T) {
 	want = []string{"admin_sessions.last_seen_at", "buildings.address", "buildings.name", "charge_rules.valid_to",
 		"contract_evn_facts.valid_to", "contract_occupants.valid_to", "contract_rents.valid_to", "contract_vehicles.valid_to",
 		"contracts.cancel_reason", "contracts.cancelled_at", "contracts.moved_out_on", "contracts.opening_confirmed",
+		"readings.accepted_usage", "readings.edit_id", "readings.new_start", "readings.old_final", "readings.read_on",
+		"readings.value", "readings.version",
 		"rental_setup.deposit_mode", "rental_setup.first_period",
 		"rooms.archived_at", "rooms.list_rent", "rooms.name", "rooms.under_repair",
 		"tenants.full_name", "tenants.id_number", "tenants.phone", "users.language"}

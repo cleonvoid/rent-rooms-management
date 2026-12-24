@@ -17,6 +17,7 @@ package acceptance
 //     warnings}, warnings in readings.Problem names; 200 saved, 409 stale|read_only|locked, 422 with field, 404, 401.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -373,6 +374,8 @@ func TestReadingTriggers(t *testing.T) {
 		VALUES ($1, $2, $3, $4, 'monthly', '2027-02-15', 1, 1, gen_random_uuid(), '2027-02-03')`, l.ID, p.room, p.contract, p.meter)
 	sqlRefused(t, tx, "23514", `INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, period, value, version, edit_id, read_on)
 		VALUES ($1, $2, $3, $4, 'monthly', '2027-02-01', 1, 0, gen_random_uuid(), '2027-02-03')`, l.ID, p.room, p.contract, p.meter)
+	sqlRefused(t, tx, "23514", `INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, period, value, version, edit_id, read_on)
+		VALUES ($1, $2, $3, $4, 'monthly', '2027-02-01', 1, NULL, gen_random_uuid(), '2027-02-03')`, l.ID, p.room, p.contract, p.meter)
 	sqlRefused(t, tx, "23514", `UPDATE readings SET old_final = 5 WHERE id = $1`, p.start)
 	sqlRefused(t, tx, "P0001", `UPDATE readings SET read_on = '2027-01-02' WHERE id = $1`, p.start)
 	sqlRefused(t, tx, "42501", `UPDATE readings SET period = '2027-02-01' WHERE id = $1`, id)
@@ -1520,7 +1523,7 @@ func TestReadingsLockedHTTP(t *testing.T) {
 		t.Fatalf("blocked: read reading_locked: %v", err)
 	}
 	t.Cleanup(func() {
-		if _, err := env.Owner.Exec(t.Context(), def); err != nil {
+		if _, err := env.Owner.Exec(context.Background(), def); err != nil { // t.Context() is cancelled before Cleanup
 			t.Errorf("put reading_locked back: %v", err)
 		}
 	})

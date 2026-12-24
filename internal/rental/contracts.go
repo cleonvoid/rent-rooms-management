@@ -396,8 +396,9 @@ func CreateContract(ctx context.Context, tx pgx.Tx, key Key, c NewContract) (str
 		if existing {
 			readOn = first // the last reading billed on paper, dated the first day of the first period (FR-3)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, value, read_on)
-			SELECT m.landlord_id, m.room_id, $2, m.id, 'start', $4, $5::date FROM meters m WHERE m.room_id = $1 AND m.kind = $3`,
+		if _, err := tx.Exec(ctx, `INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, value, read_on, period)
+			SELECT m.landlord_id, m.room_id, $2, m.id, 'start', $4, $5::date, date_trunc('month', $5::date)::date
+			FROM meters m WHERE m.room_id = $1 AND m.kind = $3`,
 			c.RoomID, id, k, c.Readings[k], readOn.Format(time.DateOnly)); err != nil {
 			return "", err
 		}

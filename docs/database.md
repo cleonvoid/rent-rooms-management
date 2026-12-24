@@ -133,10 +133,15 @@ Rates (migration 3): `app` has `SELECT` only. A trigger refuses every update, de
 
 | Table | Main columns | Keys and constraints |
 |---|---|---|
-| `meters` L | room_id, kind (electricity, water); row 5 adds replacement | one meter per room and kind, kept across contracts |
-| `readings` L | room_id, contract_id, meter_id, type (`start` in row 4; monthly, final in row 5), value, read_on; row 5 adds period, accepted_warning, version | one start reading per contract and meter, value ≥ 0; only start readings may be deleted, and only with their contract |
-| `evn_invoices` L | building_id, period, kwh, amount | one per building and period |
+| `meters` L | room_id, kind (electricity, water) | one meter per room and kind, kept across contracts; a replaced meter keeps its row (SPEC-05 DEC-1) |
+| `readings` L | room_id, contract_id, meter_id, type (`start`, `monthly`), period (day 1 of its month), value, read_on; monthly only: version, edit_id, old_final, new_start, accepted_usage | one row per contract, meter, month and type; value 0 to 100,000,000, empty only on a monthly row (cleared, DEC-2); version ≥ 1 with an edit id on monthly rows; only start readings may be deleted, and only with their contract |
 
+- Row 5 (SPEC-05): a monthly row is its cell's version holder; a start row of the same month changes only in the same save. A meter
+  replacement is the monthly row's `old_final` and `new_start`; a restarted meter is one more start row in that month (DEC-1).
+  `readings_rules` refuses inserts and updates on a cancelled, settled or locked contract's readings (`reading_locked(id)`, false
+  until row 6 defines bills) and any change of type, contract, meter, room, month or a start's `read_on`. `app` may update only
+  value, version, edit_id, read_on, old_final, new_start and accepted_usage, and never deletes a reading directly.
+- `evn_invoices` (building_id, period, kwh, amount; one per building and period) moves to row 6, which compares them with bills.
 - Row 4 records the last billed readings for existing rentals and move-in readings for new ones. Row 5 uses these for the first month.
 - Reference both `contracts` and `meters` through unique keys on `(landlord_id, room_id, id)`. Test that a meter in another room
   fails even when the landlord owns both rooms.

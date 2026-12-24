@@ -260,8 +260,8 @@ func TestContractCascadeProbe(t *testing.T) {
 		fixture(t, tx, `INSERT INTO contract_evn_facts (landlord_id, contract_id, valid_from) VALUES ($1, $2, '2027-02-01')`, l.ID, c)
 		fixture(t, tx, `INSERT INTO contract_occupants (landlord_id, contract_id, tenant_id, valid_from, representative)
 			VALUES ($1, $2, $3, '2027-02-01', true)`, l.ID, c, tenantRow(t, tx, l, "Người Thử Xóa"))
-		fixture(t, tx, `INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, value, read_on)
-			VALUES ($1, $2, $3, $4, 'start', 1250, '2027-02-01')`, l.ID, r1, c, m)
+		fixture(t, tx, `INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, value, read_on, period)
+			VALUES ($1, $2, $3, $4, 'start', 1250, '2027-02-01', '2027-02-01')`, l.ID, r1, c, m)
 		c2 = contractRow(t, tx, l, b, r2, "2027-02-01", "", false)
 		entryRow(t, tx, l, c2, "received", 1_000_000, "")
 	})
@@ -295,8 +295,8 @@ func TestContractTablesLogged(t *testing.T) {
 	fixture(t, tx, `INSERT INTO contract_evn_facts (landlord_id, contract_id, valid_from, category) VALUES ($1, $2, '2025-06-10', 'worker')`, l.ID, c)
 	fixture(t, tx, `INSERT INTO contract_occupants (landlord_id, contract_id, tenant_id, valid_from, representative)
 		VALUES ($1, $2, $3, '2025-06-10', true)`, l.ID, c, tn)
-	fixture(t, tx, `INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, value, read_on)
-		VALUES ($1, $2, $3, $4, 'start', 1250, '2027-01-01')`, l.ID, r1, c, m)
+	fixture(t, tx, `INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, value, read_on, period)
+		VALUES ($1, $2, $3, $4, 'start', 1250, '2027-01-01', '2027-01-01')`, l.ID, r1, c, m)
 	entryRow(t, tx, l, c, "opening", 2_000_000, "")
 	fixture(t, tx, `UPDATE contracts SET moved_out_on = '2027-02-01' WHERE id = $1`, c)
 	fixture(t, tx, `INSERT INTO paper_settlements (landlord_id, contract_id, moved_out_on, request_id)
@@ -858,16 +858,17 @@ func TestStartReadings(t *testing.T) {
 	st := must[rental.DepositState](t, "state")(rental.LoadDeposit(ctx, tx, c1))
 	must[string](t, "settle")(rental.Settle(ctx, tx, rental.Settlement{RequestID: newUUID(t, tx), ContractID: c1, MoveOut: day(2027, 5, 1),
 		SeenHeld: st.Held, SeenLastEntry: st.LastEntryID}))
-	must[string](t, "next contract")(rental.CreateContract(ctx, tx, key, rental.NewContract{RequestID: newUUID(t, tx), RoomID: r2,
+	c2 := must[string](t, "next contract")(rental.CreateContract(ctx, tx, key, rental.NewContract{RequestID: newUUID(t, tx), RoomID: r2,
 		MoveIn: day(2027, 5, 1), Rent: 1, Tenants: oneTenant("Người Thử Sau"), Readings: map[string]int64{"electricity": 400, "water": 390}}))
 	if got := rows(t, tx, `SELECT kind || ' ' || count(*) FROM meters WHERE room_id = $1 GROUP BY kind ORDER BY kind`, r2); !slices.Equal(got, []string{"electricity 1", "water 1"}) {
 		t.Errorf("P2 meters: %q, want one per kind kept across contracts", got)
 	}
 
-	// A reading of a P2 contract on a P1 meter is refused, even for one landlord.
+	// A reading of a P2 contract on a P1 meter is refused, even for one landlord. The open contract: since row 5 the trigger
+	// refuses any reading of the settled c1 before the foreign key is checked.
 	m1 := insertID(t, tx, `INSERT INTO meters (landlord_id, building_id, room_id, kind) VALUES ($1, $2, $3, 'electricity') RETURNING id`, l.ID, b, r1)
-	sqlRefused(t, tx, "23503", `INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, value, read_on)
-		VALUES ($1, $2, $3, $4, 'start', 1, '2027-02-01')`, l.ID, r2, c1, m1)
+	sqlRefused(t, tx, "23503", `INSERT INTO readings (landlord_id, room_id, contract_id, meter_id, type, value, read_on, period)
+		VALUES ($1, $2, $3, $4, 'start', 1, '2027-05-01', '2027-05-01')`, l.ID, r2, c2, m1)
 	sqlRefused(t, tx, "42501", `DELETE FROM readings WHERE contract_id = $1`, c1)
 }
 
