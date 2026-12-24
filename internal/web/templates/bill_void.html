@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" (t "void.title")}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" (print "/bills/" .ID "/void"))}}
+  <div class="page-body">
+    <main class="main" data-bill-id="{{.ID}}">
+      <a class="back-link" href="/bills/{{.ID}}"><span aria-hidden="true">{{"‹"}}</span>{{.RoomName}} {{"·"}} {{month .Month}}</a>
+      <div class="page-header">
+        <p class="eyebrow">{{t "bill.eyebrow"}}</p>
+        <h1 class="page-title"><span>{{t "void.title"}}</span> {{.RoomName}} {{"·"}} {{month .Month}}</h1>
+      </div>
+      {{if .Reason}}<div class="alert alert-error" role="alert" data-reason="{{.Reason}}">
+        {{template "error-icon"}}
+        <p>{{t .Form.Key}}</p>
+      </div>{{end}}
+      <section class="summary-card">
+        <dl>
+          <div><dt>{{t "bill.total"}}</dt><dd>{{money .Total}}</dd></div>
+          <div><dt>{{t "bill.to_pay"}}</dt><dd>{{money .ToPay}}</dd></div>
+        </dl>
+      </section>
+      {{if .Adjustments}}<div class="alert alert-warn" role="note">
+        {{template "error-icon"}}
+        <p>{{t "void.adjustments"}}</p>
+      </div>
+      <ul class="bill-lines">
+        {{range .Adjustments}}<li class="bill-line" data-adjustment="{{.ID}}"><span class="bill-line-what"><span>{{t (print "adj." .Reason)}}</span><span class="bill-line-calc">{{date .At}}</span></span><span class="bill-line-amount">{{signed .Amount}}</span></li>
+        {{end}}
+      </ul>{{end}}
+      {{if .Live}}<form class="stack-form" method="post" action="/bills/{{.ID}}/void">
+        <fieldset class="choice-group">
+          <legend>{{t "void.reason"}}</legend>
+          {{$r := .Form.V "reason"}}{{range list "wrong_reading" "wrong_terms" "issued_by_mistake"}}
+          <label class="check-row"><input type="radio" name="reason" value="{{.}}"{{if eq . $r}} checked{{end}}> <span>{{t (print "void." .)}}</span></label>{{end}}
+        </fieldset>
+        <p class="field-hint">{{t "void.note"}}</p>
+        <button class="btn btn-danger" type="submit">{{t "void.confirm"}}</button>
+      </form>{{end}}
+      <div class="link-row"><a href="/bills/{{.ID}}">{{t "void.keep"}}</a></div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

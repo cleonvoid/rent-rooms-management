@@ -41,6 +41,9 @@ func Preview(ctx context.Context, tx pgx.Tx, month time.Time) (Month, error) {
 	if err := applyCaps(ctx, tx, &out); err != nil { // before sorting: invoice problems make ready bills wait
 		return Month{}, err
 	}
+	if out.Issued, err = issuedWhere(ctx, tx, `b.period = $1::date ORDER BY b.issued_at, r.name`, month.Format(time.DateOnly)); err != nil {
+		return Month{}, err
+	}
 	names := map[string]string{}
 	for _, c := range cs {
 		names[c.buildingID] = c.buildingName
@@ -120,6 +123,7 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 		}
 		if override != nil {
 			line.NormalRent, line.BeforeVAT, line.Amount = line.Amount, *override, *override
+			line.Overridden, line.OverrideReason = true, b.overrideReason
 		}
 		b.Lines = append(b.Lines, line)
 	}

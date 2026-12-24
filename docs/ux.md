@@ -75,14 +75,21 @@ Repeat the comparison with the working screen before the pilot.
      field; "Đã thay đồng hồ?" appears once a cell has a number; a settled room is shown read only with the reason. Home shows
      how many rooms still miss numbers for the month the screen opens on.
 3. **Warnings appear on the row.** Lower than last month: must be fixed, or recorded as a new meter. Unusually high: check it or accept it.
-4. **EVN invoice.** She enters the building's total kWh and amount when it arrives. Until then show "not checked".
-   The owner will check her routine before deciding whether she can issue while waiting (Q-17).
+4. **EVN invoice.** She enters the building's total kWh and amount when it arrives. Until then show "not checked", and bills
+   with electricity wait (Q-17). Bills without electricity issue normally.
 5. **Check and issue.** List rooms with their totals, problems first. One button issues all ready bills.
    - Show what is missing when the electricity rule is unconfirmed. Hold that bill until the rule is known.
    - Show a flat charge above its confirmed comparison alongside the comparison amount. Record her acknowledgement.
    - For an invoice excess, show the total, invoice and difference. Block a confirmed excess. In a mixed building, hold
      affected bills until coverage is documented and the covered charges pass a fresh check. Acknowledging a warning
      cannot clear either condition. List the reason next to every bill skipped.
+   - Built in row 6 (`/bills`, from the C-06-002 mock-up): month links at the top; per building (a heading only with two or
+     more), the invoice panel, then "Đang chờ" with each problem and a link to where it is fixed, then "Sẵn sàng chốt", then
+     the month's issued and voided bills. Bills waiting only for the invoice share one card. Each bill shows its lines on
+     demand and can have its rent changed for the month. One button issues every ready bill; the result page lists what was
+     issued and why any was skipped. Home shows how many bills are ready and waiting for the earliest month still to bill.
+   - The bill page (`/bills/{id}`) shows the lines, total, adjustments and what is left to pay, with the adjustment form and a
+     link to void. The Room and Contract pages list the contract's bills; the move-out page lists its live bills.
 6. **Share.** Each bill has a share button for Zalo. The page also works as a screenshot.
 7. **Collect.** From "Who owes", one tap opens a payment with the full amount already filled in.
 

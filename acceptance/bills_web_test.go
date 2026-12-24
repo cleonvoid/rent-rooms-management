@@ -139,7 +139,10 @@ func TestBillRoutes(t *testing.T) {
 	bad := b.send("/evn-invoices", url.Values{"building": {h.b1}, "month": {"2027-01"}, "kwh": {"12,5"}, "amount": {"abc"}, "version": {"1"}})
 	wantStatus(t, bad, http.StatusUnprocessableEntity)
 	wantIn(t, bad, `value="abc"`)
-	r := b.send("/bills/reconciliation", url.Values{"contract": {h.a.id}, "month": {"2027-01"}, "date": {"2027-02-10"}})
+	inv := one(t, s.env, `SELECT id::text FROM evn_invoices WHERE building_id = $1`, h.b1)
+	r := b.send("/evn-invoices/"+inv+"/review", url.Values{"version": {"1"}, "basis": {bills.BasisOtherChecked}, "covered_" + h.a.id: {"maybe"}})
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	r = b.send("/bills/reconciliation", url.Values{"contract": {h.a.id}, "month": {"2027-01"}, "date": {"2027-02-10"}})
 	wantStatus(t, r, http.StatusUnprocessableEntity)
 	wantIn(t, r, `data-reason="outside_window"`)
 	wantRedirect(t, b.send("/bills/override", url.Values{"contract": {h.c.id}, "month": {"2027-01"}, "amount": {"1.500.000"},
@@ -182,6 +185,18 @@ func TestMoveOutPageBills(t *testing.T) {
 		"seen_held": {attr(t, before, `name="seen_held" value`)}, "seen_entry": {attr(t, before, `name="seen_entry" value`)},
 		"seen_bills": {attr(t, before, `name="seen_bills" value`)}})
 	wantStatus(t, r, http.StatusConflict)
+	// An adjustment since the page was shown is stale too (FR-22); a fresh page settles.
+	settle := func(page resp) resp {
+		return b.send(path, url.Values{"request_id": {attr(t, page, `name="request_id" value`)}, "moved_out_on": {"2027-02-15"},
+			"seen_held": {attr(t, page, `name="seen_held" value`)}, "seen_entry": {attr(t, page, `name="seen_entry" value`)},
+			"seen_bills": {attr(t, page, `name="seen_bills" value`)}})
+	}
+	shown := b.get(path)
+	bill := b.get("/bills/" + ids[0])
+	wantRedirect(t, b.send("/bills/"+ids[0]+"/adjustments", url.Values{"request_id": {attr(t, bill, `name="request_id" value`)},
+		"amount": {"-10.000"}, "reason": {bills.AdjustDiscount}}), "/bills/"+ids[0])
+	wantStatus(t, settle(shown), http.StatusConflict)
+	wantRedirect(t, settle(b.get(path)), "/contracts/"+h.c.id)
 }
 
 // plainHouse is a building with only a per-room fee, and one existing contract, for l from first.

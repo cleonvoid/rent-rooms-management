@@ -41,7 +41,15 @@
         <h2 id="readings-heading" class="home-card-title">{{t "readings.home_title"}}</h2>
         <p class="home-card-body">{{if lt .ReadingsLeft 0}}{{tf "readings.home_none" (month .ReadingsMonth)}}{{else if eq .ReadingsLeft 0}}{{tf "readings.home_done" (month .ReadingsMonth)}}{{else}}{{tn "readings.home_missing" .ReadingsLeft (month .ReadingsMonth)}}{{end}}</p>
         <a class="btn btn-primary" href="/readings">{{t "readings.home_link"}}</a>
-      </section>{{end}}
+      </section>
+      {{with .Bills}}<section class="home-card" aria-labelledby="bills-heading"{{if eq .Contracts 0}} data-bills="none"{{end}}{{if and .Contracts (eq .Ready 0) (eq .Waiting 0)}} data-bills="all_issued"{{else if .Contracts}} data-bills-month="{{.Month.Format "2006-01"}}" data-bills-ready="{{.Ready}}" data-bills-waiting="{{.Waiting}}"{{end}}>
+        <div class="home-icon-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v15H6z"></path><path d="M14 2v6h6"></path><path d="M9 13h8"></path><path d="M9 17h5"></path></svg>
+        </div>
+        <h2 id="bills-heading" class="home-card-title">{{t "home.bills_title"}}</h2>
+        <p class="home-card-body">{{if eq .Contracts 0}}{{tf "home.bills_none" (month .Month)}}{{else if and (eq .Ready 0) (eq .Waiting 0)}}{{tf "home.bills_all" (month .Month)}}{{else}}{{tn "home.bills_ready" .Ready (month .Month)}}{{if .Waiting}} {{"·"}} {{tn "home.bills_waiting" .Waiting ""}}{{end}}{{end}}</p>
+        <a class="btn btn-primary" href="/bills?month={{.Month.Format "2006-01"}}">{{t "home.bills_link"}}</a>
+      </section>{{end}}{{end}}
       <a class="btn btn-primary" href="/buildings">{{t "home.buildings_link"}}</a>
       <form class="action-footer" method="post" action="/logout" data-logout="{{.LandlordID}}">
         <div class="alert alert-warn" role="alert" data-logout-warn data-many="{{t "home.logout_unsaved"}}" data-one="{{t "home.logout_unsaved_one"}}" hidden>

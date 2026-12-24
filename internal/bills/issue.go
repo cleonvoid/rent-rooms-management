@@ -303,7 +303,7 @@ func insertBill(ctx context.Context, tx pgx.Tx, userID string, r IssueRequest, b
 	}
 	for i, l := range b.Lines {
 		var normal *int64
-		if l.Code == CodeRent && b.overrideID != "" {
+		if l.Overridden {
 			normal = &l.NormalRent
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO bill_lines (landlord_id, bill_id, position, code, fee_id, charge_rule_id, quantity, unit_price,
@@ -453,24 +453,29 @@ func Load(ctx context.Context, tx pgx.Tx, billID string) (Issued, error) {
 		b.ReplacesID = *replaces
 	}
 	rows, err := tx.Query(ctx, `SELECT l.code, coalesce(l.fee_id::text, ''), coalesce(l.charge_rule_id::text, ''), coalesce(f.name, ''),
-			coalesce(f.kind = 'electricity', false), l.quantity, l.unit_price, l.before_vat, l.vat_bp, l.amount, coalesce(l.normal_rent, 0)
+			coalesce(f.kind = 'electricity', false), l.quantity, l.unit_price, l.before_vat, l.vat_bp, l.amount, l.normal_rent
 		FROM bill_lines l LEFT JOIN fees f ON f.id = l.fee_id WHERE l.bill_id = $1 ORDER BY l.position`, billID)
 	if err != nil {
 		return Issued{}, err
 	}
 	if b.Lines, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Line, error) {
 		var l Line
-		return l, r.Scan(&l.Code, &l.FeeID, &l.RuleID, &l.FeeName, &l.Electricity, &l.Quantity, &l.UnitPrice, &l.BeforeVAT, &l.VATBP, &l.Amount, &l.NormalRent)
+		var normal *int64
+		err := r.Scan(&l.Code, &l.FeeID, &l.RuleID, &l.FeeName, &l.Electricity, &l.Quantity, &l.UnitPrice, &l.BeforeVAT, &l.VATBP, &l.Amount, &normal)
+		if normal != nil {
+			l.NormalRent, l.Overridden = *normal, true
+		}
+		return l, err
 	}); err != nil {
 		return Issued{}, err
 	}
-	rows, err = tx.Query(ctx, `SELECT id::text, bill_id::text, reason, amount FROM adjustments WHERE bill_id = $1 ORDER BY id`, billID)
+	rows, err = tx.Query(ctx, `SELECT id::text, bill_id::text, reason, amount, at FROM adjustments WHERE bill_id = $1 ORDER BY at, id`, billID)
 	if err != nil {
 		return Issued{}, err
 	}
 	b.Adjustments, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Adjustment, error) {
 		var a Adjustment
-		return a, r.Scan(&a.ID, &a.BillID, &a.Reason, &a.Amount)
+		return a, r.Scan(&a.ID, &a.BillID, &a.Reason, &a.Amount, &a.At)
 	})
 	return b, err
 }

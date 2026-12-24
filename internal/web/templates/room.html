@@ -30,6 +30,7 @@
         </dl>
         <a class="btn btn-secondary" href="/contracts/{{.ID}}">{{t "room.open_contract"}}</a>
       </section>{{end}}
+      {{template "contract-bills" .Bills}}
       {{if .CanLet}}<a class="btn btn-primary" href="/rooms/{{.Room.ID}}/contracts/new">{{t "contract.new_title"}}</a>{{end}}
 
       {{if .Room.Archived}}<div class="alert alert-warn" role="status">

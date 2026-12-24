@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" (tf "bills.title" (month .Month))}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" (print "/bills?month=" (.Month.Format "2006-01")))}}
+  <div class="page-body">
+    <main class="main" data-month="{{.Month.Format "2006-01"}}">
+      <a class="back-link" href="/"><span aria-hidden="true">{{"‹"}}</span>{{t "home.nav_title"}}</a>
+      <div class="page-header">
+        <p class="eyebrow">{{.Name}}</p>
+        <h1 class="page-title">{{tf "bills.title" (month .Month)}}</h1>
+      </div>
+      <nav class="month-nav" aria-label="{{t "month.nav"}}">
+        {{if .Prev.IsZero}}<span class="month-nav-edge"><span aria-hidden="true">{{"‹"}}</span> {{t "readings.first_month"}}</span>{{else}}<a class="month-nav-link" href="/bills?month={{.Prev.Format "2006-01"}}"><span aria-hidden="true">{{"‹"}}</span> {{month .Prev}}</a>{{end}}
+        {{if not .Next.IsZero}}<a class="month-nav-link" href="/bills?month={{.Next.Format "2006-01"}}">{{month .Next}} <span aria-hidden="true">{{"›"}}</span></a>{{end}}
+      </nav>
+      {{if .Reason}}<div class="alert alert-error" role="alert" data-reason="{{.Reason}}">
+        {{template "error-icon"}}
+        <p>{{t .Form.Key}}</p>
+      </div>{{end}}
+      {{if not (or .Groups .Issued)}}<p class="home-card-body">{{tf "bills.none" (month .Month)}}</p>{{end}}
+
+      {{range .Groups}}{{$g := .}}
+      {{if .Show}}<h2 class="bill-building">{{.Name}}</h2>{{end}}
+      {{with .Cap}}{{template "bill-invoice" .}}{{end}}
+
+      {{if or .Held .Waiting}}<section class="section" aria-labelledby="wait-{{.ID}}">
+        <h2 id="wait-{{.ID}}" class="section-title">{{t "bills.waiting"}} <span class="count">{{printf "(%d)" .WaitCount}}</span></h2>
+        <ul class="bill-list">
+          {{if .Held}}<li class="inline-card bill-card">
+            {{$p := index (index .Held 0).Problems 0}}
+            <p class="bill-problem" data-problem="{{$p.Code}}"><strong>{{t (print "problem." $p.Code "_group")}}</strong>
+              {{range $i, $b := .Held}}{{if $i}}{{", "}}{{end}}{{$b.RoomName}}{{end}}{{"."}} <span>{{t "problem.invoice_whole"}}</span> <a href="{{$p.Fix}}" data-fix="{{$p.Fix}}">{{t "problem.invoice_fix"}}</a></p>
+            <ul class="bill-mini">
+              {{range .Held}}<li data-bill="{{.ContractID}}" data-state="problem" data-total="{{.Total}}"><details class="bill-more"><summary><span>{{template "bill-name" .}}<span class="bill-line-calc"><span>{{t "kind.electricity"}}</span> {{money .ElecAmount}}</span></span><span>{{money .Total}}</span></summary>
+                {{template "bill-lines" .Lines}}
+                {{template "bill-override" .}}
+              </details></li>
+              {{end}}
+            </ul>
+          </li>{{end}}
+          {{range .Waiting}}{{template "bill-card" .}}{{end}}
+        </ul>
+      </section>{{end}}
+
+      {{if .Ready}}<section class="section" aria-labelledby="ready-{{.ID}}">
+        <h2 id="ready-{{.ID}}" class="section-title">{{t "bills.ready"}} <span class="count">{{printf "(%d)" (len .Ready)}}</span></h2>
+        <ul class="bill-list">
+          {{range .Ready}}{{template "bill-card" .}}{{end}}
+        </ul>
+      </section>{{end}}
+      {{end}}
+
+      {{if .Ready}}<form class="stack-form" method="post" action="/bills/issue">
+        <input type="hidden" name="request_id" value="{{rid}}">
+        <input type="hidden" name="month" value="{{.Month.Format "2006-01"}}">
+        {{range .Ready}}<input type="hidden" name="contract" value="{{.ContractID}}">
+        <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+        {{end}}
+        <p class="field-hint">{{t "bills.issue_note"}}</p>
+        <button class="btn btn-primary" type="submit">{{tn "bills.issue" (len .Ready) ""}}</button>
+      </form>{{end}}
+
+      {{if .Issued}}<section class="section" aria-labelledby="done-h">
+        <h2 id="done-h" class="section-title">{{t "bills.issued"}}</h2>
+        <ul class="admin-list">
+          {{range .Issued}}<li class="admin-row list-link" data-issued="{{.ID}}" data-status="{{if .VoidedAt.IsZero}}live{{else}}voided{{end}}"><a class="row-link" href="/bills/{{.ID}}"><span class="admin-row-name">{{template "bill-name" .}}</span><span class="row-detail">{{if .VoidedAt.IsZero}}<strong>{{money .Total}}</strong> {{"·"}} <span>{{t "bills.issued_on"}}</span> {{date .IssuedAt}}{{else}}<s>{{money .Total}}</s> {{"·"}} <span class="status-void">{{t "bill.voided_tag"}}</span> {{date .VoidedAt}}{{end}}</span></a></li>
+          {{end}}
+        </ul>
+      </section>{{end}}
+    </main>
+  </div>
+</div>
+</body>
+</html>
+
+{{/* . has RoomName and Rep: "P101 · Name". */}}
+{{define "bill-name"}}{{.RoomName}}{{if .Rep}} {{"·"}} {{.Rep}}{{end}}{{end}}
+
+{{/* . is []bills.Line. */}}
+{{define "bill-lines"}}<ul class="bill-lines">
+  {{range .}}<li class="bill-line" data-line="{{.Code}}"><span class="bill-line-what"><span>{{if eq .Code "rent"}}{{t "line.rent"}}{{else}}{{.FeeName}}{{end}}</span>{{template "line-calc" .}}</span><span class="bill-line-amount">{{money .Amount}}</span></li>
+  {{end}}
+</ul>{{end}}
+
+{{define "line-calc"}}{{if eq .Code "rent"}}{{if .Overridden}}<span class="bill-line-calc">{{t "ovr.normal"}} {{money .NormalRent}}</span>{{end}}
+{{- else if eq .Code "metered_flat"}}<span class="bill-line-calc">{{.Quantity}} {{if .Electricity}}{{t "line.kwh"}}{{else}}{{t "line.m3"}}{{end}} {{"×"}} {{money .UnitPrice}}</span>
+{{- else if eq .Code "metered_tiered"}}<span class="bill-line-calc">{{.Quantity}} {{t "line.kwh"}} {{"·"}} {{t "method.metered_tiered"}}</span>
+{{- else if eq .Code "per_room"}}<span class="bill-line-calc">{{t "line.per_room"}}</span>
+{{- else if eq .Code "per_person"}}<span class="bill-line-calc">{{.Quantity}} {{t "line.people"}} {{"×"}} {{money .UnitPrice}}</span>
+{{- else if eq .Code "per_vehicle"}}<span class="bill-line-calc">{{.Quantity}} {{t "line.vehicles"}} {{"×"}} {{money .UnitPrice}}</span>{{end}}{{end}}
+
+{{/* . is a pendingView: the rent change, set or not. */}}
+{{define "bill-override"}}{{with .Rent}}{{if .Overridden}}<p class="bill-override"><span>{{t "ovr.set"}}</span> <strong>{{money .Amount}}</strong> {{"("}}<span>{{t "ovr.normal"}}</span> {{money .NormalRent}}{{")"}} {{"·"}} <span>{{t (print "ovr." .OverrideReason)}}</span></p>{{end}}{{end}}
+{{if .Rent}}{{if .Rent.Overridden}}<form method="post" action="/bills/override/delete">
+  <input type="hidden" value="{{.ContractID}}" name="contract"><input type="hidden" value="{{.Month.Format "2006-01"}}" name="month">
+  <button class="btn btn-secondary btn-small" type="submit">{{t "ovr.remove"}}</button>
+</form>{{else}}<details class="bill-more"{{if .Override.Key}} open{{end}}><summary>{{t "ovr.open"}}</summary>
+  <form class="stack-form" method="post" action="/bills/override" novalidate>
+    <input type="hidden" value="{{.ContractID}}" name="contract"><input type="hidden" value="{{.Month.Format "2006-01"}}" name="month">
+    <div class="field"><label for="ovr-{{.ContractID}}">{{tf "ovr.amount" (month .Month)}}</label>
+      {{if .Override.Bad "amount"}}<p class="field-error" id="ovr-{{.ContractID}}-err">{{t .Override.Key}}</p>{{end}}
+      <div class="money-input"><input id="ovr-{{.ContractID}}" name="amount" type="text" inputmode="numeric" autocomplete="off" value="{{.Override.V "amount"}}"{{if .Override.Bad "amount"}} aria-invalid="true" aria-describedby="ovr-{{.ContractID}}-err"{{end}}><span aria-hidden="true">{{"đ"}}</span></div></div>
+    <div class="field"><label for="ovr-r-{{.ContractID}}">{{t "ovr.reason"}}</label>
+      <select id="ovr-r-{{.ContractID}}" name="reason">{{$r := .Override.V "reason"}}{{range list "agreed_discount" "partial_month" "other"}}<option value="{{.}}"{{if eq . $r}} selected{{end}}>{{t (print "ovr." .)}}</option>{{end}}</select></div>
+    <button class="btn btn-secondary btn-small" type="submit">{{t "ovr.save"}}</button>
+  </form>
+</details>{{end}}{{end}}{{end}}
+
+{{/* . is a pendingView. */}}
+{{define "bill-card"}}<li class="inline-card bill-card" data-bill="{{.ContractID}}" data-state="{{if .Ready}}ready{{else}}problem{{end}}"{{if .Priced}} data-total="{{.Total}}"{{end}}>
+  <div class="bill-head"><h3 class="bill-room">{{template "bill-name" .}}</h3>{{if .Priced}}<span class="bill-total">{{money .Total}}</span>{{else}}<span class="bill-total muted">{{t "bills.no_total"}}</span>{{end}}</div>
+  {{$b := .}}{{range .Problems}}<p class="bill-problem" data-problem="{{.Code}}"><strong>{{if .KindKey}}{{tf .Key (t .KindKey)}}{{else}}{{t .Key}}{{end}}</strong>
+    {{- if .DetailKey}} <span>{{t .DetailKey}}</span>{{end}}
+    {{- if and (eq .Code "room_check_unacknowledged") $b.RoomCheck}} <span>{{printf (t "problem.room_check_body") (money $b.RoomCheck.Flat) (money $b.RoomCheck.Comparison) (money $b.RoomCheck.Excess)}}</span>{{end}}
+    {{- if .VATDate}} <span>{{tf "problem.vat_window" (print (date $b.Window.From) " – " (date (lastDay $b.Window.To)))}}</span>
+    {{- if not $b.VATUncovered.IsZero}} <span>{{tf "problem.vat_uncovered" (date $b.VATUncovered)}}</span>{{end}}
+    {{- range $b.VATPreview}} <span>{{printf (t "problem.vat_amount") (vat .VATBP) (money .Amount)}}</span>{{end}}{{end}}
+    <a href="{{.Fix}}" data-fix="{{.Fix}}">{{t .FixKey}}</a></p>
+  {{end}}
+  {{if and .Ack .RoomCheck}}<form id="ack-{{.ContractID}}" method="post" action="/bills/ack">
+    <input type="hidden" value="{{.ContractID}}" name="contract"><input type="hidden" value="{{.Month.Format "2006-01"}}" name="month">
+    <input type="hidden" name="flat" value="{{.RoomCheck.Flat}}"><input type="hidden" name="comparison" value="{{.RoomCheck.Comparison}}">
+    <button class="btn btn-secondary btn-small" type="submit">{{tf "problem.room_check_ack" (money .RoomCheck.Flat)}}</button>
+  </form>{{end}}
+  {{if .Rec}}<form id="rec-{{.ContractID}}" class="stack-form" method="post" action="/bills/reconciliation" novalidate>
+    <input type="hidden" value="{{.ContractID}}" name="contract"><input type="hidden" value="{{.Month.Format "2006-01"}}" name="month">
+    <div class="field"><label for="rec-d-{{.ContractID}}">{{t "problem.vat_date_field"}}</label>
+      {{if .RecForm.Key}}<p class="field-error" id="rec-d-{{.ContractID}}-err">{{t .RecForm.Key}}</p>{{end}}
+      <input id="rec-d-{{.ContractID}}" name="date" type="date" min="{{iso .Window.From}}" max="{{iso (lastDay .Window.To)}}" value="{{.RecForm.V "date"}}"{{if .RecForm.Key}} aria-invalid="true" aria-describedby="rec-d-{{.ContractID}}-err"{{end}}></div>
+    <button class="btn btn-secondary btn-small" type="submit">{{t "problem.vat_date_save"}}</button>
+  </form>
+  {{if not .ReconciliationDate.IsZero}}<p class="field-hint"><span>{{tf "problem.vat_date_saved" (date .ReconciliationDate)}}</span> <span>{{t "problem.vat_date_still"}}</span></p>{{end}}{{end}}
+  {{if .Ready}}{{template "bill-override" .}}{{end}}
+  {{if .Lines}}<details class="bill-more"><summary>{{t "bills.lines"}}</summary>
+    {{template "bill-lines" .Lines}}
+  </details>{{end}}
+</li>{{end}}
+
+{{/* . is a capView: the building's EVN invoice panel (FR-10 to FR-12). */}}
+{{define "bill-invoice"}}<section class="inline-card bill-invoice" id="inv-{{.BuildingID}}" aria-labelledby="inv-h-{{.BuildingID}}" data-invoice="{{.BuildingID}}" data-invoice-status="{{.Status}}">
+  <h2 id="inv-h-{{.BuildingID}}" class="card-title">{{tf "inv.title" (month .Month)}}</h2>
+  {{if not .Invoice}}<p class="status status-warn"><strong>{{t "inv.missing"}}</strong> <span>{{t "inv.missing_body"}}</span></p>
+  {{template "invoice-form" .}}
+  {{else}}
+  <dl class="bill-facts summary-dl">
+    <div><dt>{{t "inv.on_invoice"}}</dt><dd>{{groupDigits .Invoice.KWh}} {{t "line.kwh"}} {{"·"}} {{money .Invoice.Amount}}</dd></div>
+    <div><dt>{{t "inv.charged"}}</dt><dd>{{money .Total}}</dd></div>
+  </dl>
+  {{if eq .Status "ok"}}<p class="status status-on"><strong>{{t "inv.ok"}}</strong> <span>{{t "inv.ok_body"}}</span></p>
+  {{else if eq .Status "excess"}}<div class="alert alert-error" role="alert">{{template "error-icon"}}
+    <p><strong>{{t "inv.excess"}}</strong> <span>{{printf (t "inv.excess_body") (money .Covered) (money .Excess)}}</span></p></div>
+  {{else if not .Open}}<div class="alert alert-warn" role="alert">{{template "error-icon"}}
+    <p><strong>{{if eq .Status "stale"}}{{t "inv.stale"}}{{else}}{{t "inv.review"}}{{end}}</strong> <span>{{printf (t "inv.review_body") (money .Over) (money .Covered)}}</span></p></div>
+  <form class="stack-form" method="post" action="/evn-invoices/{{.Invoice.ID}}/review" novalidate>
+    <input type="hidden" name="version" value="{{.Invoice.Version}}">
+    <input type="hidden" value="{{.Month.Format "2006-01"}}" name="month">
+    {{range .Charges}}<input type="hidden" name="seen_{{.ContractID}}" value="{{.Amount}}">
+    {{end}}
+    {{$f := .Review}}{{range .Unclear}}<fieldset class="choice-group">
+      <legend>{{.Room}}{{if .Rep}} {{"·"}} {{.Rep}}{{end}} {{"·"}} {{money .Amount}}</legend>
+      {{$v := $f.V (print "covered_" .ContractID)}}
+      <label class="check-row"><input type="radio" name="covered_{{.ContractID}}" value="yes"{{if eq $v "yes"}} checked{{end}}> <span>{{t "inv.covered_yes"}}</span></label>
+      <label class="check-row"><input type="radio" name="covered_{{.ContractID}}" value="no"{{if ne $v "yes"}} checked{{end}}> <span>{{t "inv.covered_no"}}</span></label>
+    </fieldset>
+    {{end}}
+    <div class="field"><label for="basis-{{.BuildingID}}">{{t "inv.basis"}}</label>
+      <select id="basis-{{.BuildingID}}" name="basis">{{$b := $f.V "basis"}}{{range list "family_point_b" "own_evn_contract" "checked_with_evn" "other_checked"}}<option value="{{.}}"{{if eq . $b}} selected{{end}}>{{t (print "basis." .)}}</option>{{end}}</select></div>
+    <p class="field-hint">{{t "inv.covered_fixed"}}</p>
+    <button class="btn btn-primary" type="submit">{{t "inv.review_save"}}</button>
+  </form>{{end}}
+  <details class="bill-more"{{if .Open}} open{{end}}><summary>{{t "inv.correct"}}</summary>
+    {{template "invoice-form" .}}
+  </details>
+  {{end}}
+</section>{{end}}
+
+{{/* . is a capView: enter or correct the invoice. */}}
+{{define "invoice-form"}}<form class="stack-form" method="post" action="/evn-invoices" novalidate>
+  <input type="hidden" name="building" value="{{.BuildingID}}">
+  <input type="hidden" value="{{.Month.Format "2006-01"}}" name="month">
+  <input type="hidden" name="version" value="{{if .Invoice}}{{.Invoice.Version}}{{else}}0{{end}}">
+  <div class="field"><label for="kwh-{{.BuildingID}}">{{t "inv.kwh"}}</label>
+    {{if .Fix.Bad "kwh"}}<p class="field-error" id="kwh-{{.BuildingID}}-err">{{t .Fix.Key}}</p>{{end}}
+    <input id="kwh-{{.BuildingID}}" name="kwh" type="text" inputmode="numeric" autocomplete="off" value="{{.Fix.V "kwh"}}"{{if .Fix.Bad "kwh"}} aria-invalid="true" aria-describedby="kwh-{{.BuildingID}}-err"{{end}}></div>
+  <div class="field"><label for="amt-{{.BuildingID}}">{{t "inv.amount"}}</label>
+    {{if .Fix.Bad "amount"}}<p class="field-error" id="amt-{{.BuildingID}}-err">{{t .Fix.Key}}</p>{{end}}
+    <div class="money-input"><input id="amt-{{.BuildingID}}" name="amount" type="text" inputmode="numeric" autocomplete="off" value="{{.Fix.V "amount"}}"{{if .Fix.Bad "amount"}} aria-invalid="true" aria-describedby="amt-{{.BuildingID}}-err"{{end}}><span aria-hidden="true">{{"đ"}}</span></div></div>
+  <button class="btn btn-primary" type="submit">{{t "inv.save"}}</button>
+</form>{{end}}
+
+{{/* . is []bills.Issued: a contract's bills on the Room and Contract pages (FR-23). */}}
+{{define "contract-bills"}}{{if .}}<section class="section" aria-labelledby="bills-h">
+  <h2 id="bills-h" class="section-title">{{t "bills.list"}}</h2>
+  <ul class="admin-list">
+    {{range .}}<li class="admin-row list-link"><a class="row-link" href="/bills/{{.ID}}" data-bill-link="{{.ID}}"><span class="admin-row-name">{{tf "bills.of_month" (month .Period.From)}}</span><span class="row-detail">{{if .VoidedAt.IsZero}}<strong>{{money .Total}}</strong> {{"·"}} <span>{{t "bills.issued_on"}}</span> {{date .IssuedAt}}{{else}}<s>{{money .Total}}</s> {{"·"}} <span class="status-void">{{t "bill.voided_tag"}}</span>{{end}}</span></a></li>
+    {{end}}
+  </ul>
+</section>{{end}}{{end}}

@@ -72,8 +72,8 @@ func New(cfg Config) http.Handler {
 			"ruleRowOf": func(r ruleRow, v feeView) ruleRowView { return ruleRowView{r, v.Fee.Kind, v.EndRule, v.EndForm} },
 			"rid":       newRequestID, // a fresh request_id for each form shown (SPEC-04 §3 Routes)
 			"date":      dateText, "field": field, "iso": func(t time.Time) string { return t.Format(time.DateOnly) },
-			"derefb": func(p *bool) bool { return *p },
-			"today":  func() string { return a.today().Format(time.DateOnly) }, "hasPrefix": strings.HasPrefix,
+			"derefb": func(p *bool) bool { return *p }, "vat": vatText, "signed": signedText, "trimSign": func(s string) string { return strings.TrimLeft(strings.TrimSpace(s), "-−") },
+			"today": func() string { return a.today().Format(time.DateOnly) }, "hasPrefix": strings.HasPrefix,
 			"lastDay": func(t time.Time) time.Time { return t.AddDate(0, 0, -1) }, // periods end exclusive
 			"withdrawOf": func(id, kind string, on time.Time, label string) withdrawView {
 				return withdrawView{id, kind, on, label}
@@ -138,6 +138,9 @@ func New(cfg Config) http.Handler {
 	}
 	mux.HandleFunc("GET /readings", a.landlord(a.readingsPage)) // SPEC-05 §3 Routes
 	mux.HandleFunc("POST /readings", a.saveReading)             // its own session check: 401 JSON when signed out
+	for pattern, h := range a.billRoutes() {                    // SPEC-06 §3 Routes
+		mux.HandleFunc(pattern, a.landlord(h))
+	}
 	for pattern, h := range a.tenantRoutes() {
 		mux.HandleFunc(pattern, a.landlord(h))
 	}

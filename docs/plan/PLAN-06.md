@@ -1,6 +1,6 @@
 # PLAN-06: Bills: check, issue, adjust, void
 
-Status: Building (C-06-008) — 007 committed; next: routes and pages (008)
+Status: Building done (C-06-008 committed); next: PROOF
 Spec: docs/spec/SPEC-06.md (approved 2026-12-24, revision 2)
 Branch: `feat/06-bills`
 

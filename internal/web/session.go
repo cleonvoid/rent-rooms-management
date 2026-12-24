@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/cleonvoid/rent-rooms-management/internal/bills"
 	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
@@ -88,6 +89,7 @@ type pageView struct {
 	// SPEC-05 FR-12: the month /readings opens and the rooms still missing a number; -1 when none needs readings that month.
 	ReadingsMonth time.Time
 	ReadingsLeft  int
+	Bills         bills.HomeCount // SPEC-06 FR-23
 }
 
 func (a *app) render(w http.ResponseWriter, status int, lang, page string, v any) {
@@ -118,7 +120,10 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 			s.landlordID).Scan(&v.Name, &v.NeedsSetup); err != nil || v.NeedsSetup {
 			return err
 		}
-		v.ReadingsMonth, v.ReadingsLeft, err = homeReadings(r, tx, a.today())
+		if v.ReadingsMonth, v.ReadingsLeft, err = homeReadings(r, tx, a.today()); err != nil {
+			return err
+		}
+		v.Bills, _, err = bills.Home(r.Context(), tx, a.today())
 		return err
 	}); err != nil {
 		a.unavailable(w, r, err)

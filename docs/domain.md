@@ -128,7 +128,7 @@ Keep the landlord's room charge rule separate from the comparison. Hold a bill i
 |---|---|
 | Cap clearly applies and covered charges exceed the invoice | Block issuance for the affected invoice. Show the charges, invoice amount and excess. Recheck after corrections |
 | Mixed building with an excess and unclear coverage | Hold affected bills for review. Document which charges the cap covers and the basis for that decision, then recheck the covered charges. Block any remaining covered excess |
-| Invoice has not arrived | Show "not checked". Whether issuance can proceed is open (Q-17) |
+| Invoice has not arrived | Show "not checked". Bills with electricity wait until the invoice is entered; bills without electricity issue normally (Q-17, decided 2026-12-24) |
 
 Test a total equal to the invoice, an excess of 1 đ, a mixed review with and without evidence, and two batches that
 would exceed the cap together. A warning acknowledgement alone never releases a blocked or held bill.
@@ -167,6 +167,15 @@ VAT rate, and a price change inside a period (Q-4).
 - Rent is prorated by days occupied / days in that month. The amount can be overridden on one bill, with a note.
 - The move-in day counts and the move-out day doesn't (Q-7).
 - Round half up to whole VND once per line, after VAT. The total is the sum of the rounded lines.
+- Built in row 6 (SPEC-06):
+  - A month's bills are every contract with a day in it, from the first app month, not cancelled, not settled on paper, and not
+    moving out in that month (the move-out month waits for row 10). The period starts on the move-in day in the first month.
+  - Fixed reasons only, no free text. Rent change: agreed discount, part of the month, other; the normal rent is kept beside it.
+    Void: wrong reading, wrong price or terms, issued by mistake. Adjustment: discount, fee waived, rent correction, water
+    correction, other fee. There is no electricity adjustment: a wrong electricity charge is voided and issued again.
+  - A voided bill's adjustments stop counting; the void page lists them so she can add them again to the new bill.
+  - A contract with a live bill can't be cancelled; one with any bill can't be deleted; a paper move-out can't fall in or before
+    a month that has a live bill. A contract settled on paper takes no new bill, void or adjustment until the move-out is undone.
 
 ## 7. Debt and payments
 

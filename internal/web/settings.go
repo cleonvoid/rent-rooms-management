@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/bills"
 )
 
 // maxSettingsBody bounds a settings form; a larger body reads as empty and is refused like a blank form.
@@ -39,7 +40,7 @@ type form struct {
 }
 
 func (f form) V(name string) string { return f.Values.Get(name) }
-func (f form) Bad(name string) bool { return f.Field == name }
+func (f form) Bad(name string) bool { return slices.Contains(strings.Fields(f.Field), name) } // Field may name several
 
 // landlord guards every landlord route: signed out → /login, an Admin → 404 (SPEC-03 §3 Routes).
 func (a *app) landlord(next func(http.ResponseWriter, *http.Request, session)) http.HandlerFunc {
@@ -193,7 +194,8 @@ type roomView struct {
 	Fees              []appliedRow
 	RuleForm          form // a refused room rule, for fee RuleFee
 	RuleFee           string
-	Contract          *roomContract // the contract covering today, or the coming one
+	Contract          *roomContract  // the contract covering today, or the coming one
+	Bills             []bills.Issued // the current contract's bills, newest first (SPEC-06 FR-23)
 	Earlier           []roomContract
 	Status            string
 	CanLet            bool // not archived and no contract without a move-out (a room settled for a later day can be booked, FR-10)
@@ -423,6 +425,11 @@ func (a *app) showRoom(w http.ResponseWriter, r *http.Request, s session, f form
 		}
 		if v.Contract, v.Earlier, err = a.roomContracts(r, tx, id); err != nil {
 			return nil, err
+		}
+		if v.Contract != nil {
+			if v.Bills, err = bills.ForContract(r.Context(), tx, v.Contract.ID); err != nil {
+				return nil, err
+			}
 		}
 		v.CanLet = !v.Room.Archived
 		for _, c := range append(v.Earlier, ptrSlice(v.Contract)...) {

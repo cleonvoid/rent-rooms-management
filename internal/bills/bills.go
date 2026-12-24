@@ -4,16 +4,13 @@ package bills
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
-
-// ErrNotImplemented is returned by the C-06-001 skeletons.
-var ErrNotImplemented = errors.New("bills: not implemented")
 
 // Reason is a problem that stops a bill (FR-4) or a refusal of a change. Problems are shown with their own text.
 type Reason string
@@ -99,17 +96,19 @@ type Problem struct {
 
 // Line is one charge of a bill. FeeID and RuleID are empty on the rent line.
 type Line struct {
-	Code        string
-	FeeID       string
-	RuleID      string
-	FeeName     string
-	Electricity bool   // from the building's electricity fee
-	Quantity    string // exact, as text
-	UnitPrice   int64
-	BeforeVAT   int64
-	VATBP       int
-	Amount      int64
-	NormalRent  int64 // on an overridden rent line: the amount without the override
+	Code           string
+	FeeID          string
+	RuleID         string
+	FeeName        string
+	Electricity    bool   // from the building's electricity fee
+	Quantity       string // exact, as text
+	UnitPrice      int64
+	BeforeVAT      int64
+	VATBP          int
+	Amount         int64
+	NormalRent     int64  // on an overridden rent line: the amount without the override
+	Overridden     bool   // the rent line carries a rent change, so a normal rent of 0 đ still shows as changed
+	OverrideReason string // the rent change's reason, in a preview only
 
 	src billing.Line // the priced line, for the snapshot's detail (FR-17)
 }
@@ -199,6 +198,7 @@ type Issued struct {
 type Adjustment struct {
 	ID, BillID, Reason string
 	Amount             int64
+	At                 time.Time
 }
 
 // Month is the Check and issue screen's data (FR-13).
@@ -249,9 +249,30 @@ type IssueResult struct {
 	Skipped []Skip
 }
 
-// ForContract gives a contract's bills, newest first.
+// ForContract gives a contract's bills, newest first, without lines or adjustments.
 func ForContract(ctx context.Context, tx pgx.Tx, contractID string) ([]Issued, error) {
-	return nil, ErrNotImplemented
+	return issuedWhere(ctx, tx, `b.contract_id = $1 ORDER BY b.period DESC, b.issued_at DESC`, contractID)
+}
+
+// issuedWhere lists stored bills, without lines or adjustments; Period is the month (Load gives the move-in period).
+func issuedWhere(ctx context.Context, tx pgx.Tx, where string, arg any) ([]Issued, error) {
+	rows, err := tx.Query(ctx, `SELECT b.id::text, b.contract_id::text, r.name, b.period, b.total, b.issued_at, b.voided_at, coalesce(b.void_reason, '')
+		FROM bills b JOIN contracts c ON c.id = b.contract_id JOIN rooms r ON r.id = c.room_id WHERE `+where, arg)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Issued, error) {
+		var b Issued
+		var period time.Time
+		var voided *time.Time
+		err := r.Scan(&b.ID, &b.ContractID, &b.RoomName, &period, &b.Total, &b.IssuedAt, &voided, &b.VoidReason)
+		m := billing.Date(period.Year(), period.Month(), 1)
+		b.Period = billing.Period{From: m, To: m.AddDate(0, 1, 0)}
+		if voided != nil {
+			b.VoidedAt = *voided
+		}
+		return b, err
+	})
 }
 
 // AdjustInput is one adjustment (FR-21).
@@ -267,7 +288,42 @@ type HomeCount struct {
 	Contracts      int // contracts of FR-1 in the month; 0 → "no bill to make"
 }
 
-// Home gives the month Home shows and its counts. ok is false before setup.
+// Home gives the month Home shows and its counts (FR-23): the earliest month from the first app month with a contract still
+// to bill, else today's month. ok is false before setup.
+// shortcut: one query per month from the first app month; keep the earliest open month when years of months make Home slow.
 func Home(ctx context.Context, tx pgx.Tx, today time.Time) (h HomeCount, ok bool, err error) {
-	return HomeCount{}, false, ErrNotImplemented
+	setup, ok, err := rental.LoadSetup(ctx, tx)
+	if err != nil || !ok {
+		return HomeCount{}, ok, err
+	}
+	t := today.In(billing.VN)
+	h.Month = later(billing.Date(t.Year(), t.Month(), 1), setup.FirstPeriod)
+	for m := setup.FirstPeriod; !m.After(h.Month); m = m.AddDate(0, 1, 0) {
+		cs, err := toBill(ctx, tx, m)
+		if err != nil {
+			return HomeCount{}, true, err
+		}
+		if len(cs) > 0 {
+			h.Month = m
+			break
+		}
+	}
+	p, err := Preview(ctx, tx, h.Month)
+	if err != nil {
+		return HomeCount{}, true, err
+	}
+	for _, b := range p.Bills {
+		if b.Ready() {
+			h.Ready++
+		} else {
+			h.Waiting++
+		}
+	}
+	h.Contracts = len(p.Bills)
+	for _, b := range p.Issued {
+		if b.VoidedAt.IsZero() {
+			h.Contracts++
+		}
+	}
+	return h, true, nil
 }

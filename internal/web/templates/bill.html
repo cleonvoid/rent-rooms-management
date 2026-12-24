@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" (print .RoomName " · " (month .Month))}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" (print "/bills/" .ID))}}
+  <div class="page-body">
+    <main class="main" data-bill-id="{{.ID}}" data-status="{{if .Live}}live{{else}}voided{{end}}" data-total="{{.Total}}">
+      <a class="back-link" href="/bills?month={{.Month.Format "2006-01"}}"><span aria-hidden="true">{{"‹"}}</span>{{tf "bills.title" (month .Month)}}</a>
+      <div class="page-header">
+        <p class="eyebrow">{{t "bill.eyebrow"}}</p>
+        <h1 class="page-title">{{.RoomName}} {{"·"}} {{month .Month}}</h1>
+        {{if .Rep}}<p class="row-detail"><span>{{t "bill.rep"}}</span> {{.Rep}}</p>{{end}}
+        {{if .Live}}<p class="status status-on"><span>{{t "bill.issued_on"}}</span> {{date .IssuedAt}}</p>{{end}}
+      </div>
+      {{if and .Reason (not .Live)}}<div class="alert alert-error" role="alert" data-reason="{{.Reason}}">
+        {{template "error-icon"}}
+        <p>{{t .Form.Key}}</p>
+      </div>{{end}}
+      {{if not .Live}}<div class="alert alert-error" role="status">
+        {{template "error-icon"}}
+        <p><strong>{{printf (t "bill.voided") (date .VoidedAt) (t (print "voided." .VoidReason))}}</strong> <span>{{t "bill.voided_body"}}</span> <a href="/bills?month={{.Month.Format "2006-01"}}">{{tf "bill.reissue" (month .Month)}}</a></p>
+      </div>{{end}}
+      <section class="inline-card bill-card">
+        {{template "bill-lines" .Lines}}
+        <p class="bill-sum"><span>{{t "bill.total"}}</span><span>{{if .Live}}{{money .Total}}{{else}}<s>{{money .Total}}</s>{{end}}</span></p>
+        {{if .Adjustments}}<ul class="bill-lines">
+          {{range .Adjustments}}<li class="bill-line" data-adjustment="{{.ID}}"><span class="bill-line-what"><span>{{t (print "adj." .Reason)}}</span><span class="bill-line-calc">{{date .At}}{{if not $.Live}} {{"·"}} <span>{{t "adj.not_counting"}}</span>{{end}}</span></span><span class="bill-line-amount">{{if $.Live}}{{signed .Amount}}{{else}}<s>{{signed .Amount}}</s>{{end}}</span></li>
+          {{end}}
+        </ul>
+        {{if .Live}}<p class="bill-sum"><span>{{t "bill.to_pay"}}</span><span>{{money .ToPay}}</span></p>{{end}}{{end}}
+      </section>
+      {{if .Live}}<section class="inline-card" aria-labelledby="adj-h">
+        <h2 id="adj-h" class="card-title">{{t "adj.title"}}</h2>
+        <form class="stack-form" method="post" action="/bills/{{.ID}}/adjustments" novalidate>
+          <input type="hidden" name="request_id" value="{{or (.Form.V "request_id") rid}}">
+          <fieldset class="choice-group">
+            <legend>{{t "adj.direction"}}</legend>
+            {{$d := .Form.V "dir"}}
+            <label class="check-row"><input type="radio" name="dir" value="minus"{{if ne $d "plus"}} checked{{end}}> <span>{{t "adj.minus"}}</span></label>
+            <label class="check-row"><input type="radio" name="dir" value="plus"{{if eq $d "plus"}} checked{{end}}> <span>{{t "adj.plus"}}</span></label>
+          </fieldset>
+          <div class="field"><label for="adj-amt">{{t "adj.amount"}}</label>
+            <div class="money-input"><input id="adj-amt" name="amount" type="text" inputmode="numeric" autocomplete="off" value="{{.Form.V "amount"}}"{{if .Reason}} aria-invalid="true" aria-describedby="adj-amt-err"{{end}}><span aria-hidden="true">{{"đ"}}</span></div>
+            {{if .Reason}}<p class="field-error" id="adj-amt-err" role="alert" data-reason="{{.Reason}}">{{if eq .Reason "below_zero"}}{{printf (t "adj.below_zero") (trimSign (.Form.V "amount")) (money .ToPay)}}{{else}}{{t .Form.Key}}{{end}}</p>{{end}}</div>
+          <div class="field"><label for="adj-r">{{t "adj.reason"}}</label>
+            <select id="adj-r" name="reason">{{$r := .Form.V "reason"}}{{range .Reasons}}<option value="{{.}}"{{if eq . $r}} selected{{end}}>{{t (print "adj." .)}}</option>{{end}}</select></div>
+          <p class="field-hint">{{t "adj.no_electricity"}}</p>
+          <button class="btn btn-primary" type="submit">{{t "adj.save"}}</button>
+        </form>
+      </section>
+      <div class="link-row"><a href="/bills/{{.ID}}/void">{{t "void.open"}}</a></div>{{end}}
+    </main>
+  </div>
+</div>
+</body>
+</html>

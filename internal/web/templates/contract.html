@@ -141,6 +141,8 @@
         </details>{{end}}
       </section>
 
+      {{template "contract-bills" .Bills}}
+
       <section class="section" aria-labelledby="dep-h">
         <h2 id="dep-h" class="section-title">{{t "contract.deposit"}}</h2>
         {{if .Dep.Notebook}}<p class="summary-card" data-deposit="notebook">{{t "contract.opening_notebook"}}</p>{{end}}

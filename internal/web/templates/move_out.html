@@ -18,12 +18,14 @@
       <ul class="admin-list">
         <li class="admin-row" data-line="deposit-app"><span class="admin-row-name">{{t "move_out.deposit_app"}}</span><span class="row-detail"><strong>{{money .Dep.Held}}</strong></span></li>
         <li class="admin-row" data-line="deposit-notebook"{{if eq .Dep.Opening "missing"}} data-opening="missing"{{end}}><span class="admin-row-name">{{t "move_out.deposit_notebook"}}</span><span class="row-detail">{{if .Dep.Notebook}}{{t "move_out.notebook_check"}}{{else if eq .Dep.Opening "missing"}}<strong>{{t "move_out.opening_missing"}}</strong>{{else}}{{t "move_out.notebook_none"}}{{end}}</span></li>
-        <li class="admin-row" data-line="balance"><span class="admin-row-name">{{t "move_out.balance"}}</span><span class="row-detail">{{t "move_out.no_bills"}}</span></li>
+        {{if .Bills}}{{range .Bills}}<li class="admin-row list-link" data-live-bill="{{.ID}}"><a class="row-link" href="/bills/{{.ID}}"><span class="admin-row-name">{{tf "bills.of_month" (month .Month)}}</span><span class="row-detail"><strong>{{money .ToPay}}</strong>{{if .Adjusted}} {{"·"}} <span>{{t "bill.total"}}</span> {{money .Total}}{{","}} <span>{{t "move_out.adjusted"}}</span> {{signed .Adjusted}}{{end}}</span></a></li>
+        {{end}}{{else}}<li class="admin-row" data-line="balance"><span class="admin-row-name">{{t "move_out.balance"}}</span><span class="row-detail">{{t "move_out.no_bills"}}</span></li>{{end}}
       </ul>
       {{if not .Closed}}<form class="stack-form" method="post" action="/contracts/{{.ID}}/move-out" novalidate>
         <input type="hidden" name="request_id" value="{{rid}}">
         <input type="hidden" name="seen_held" value="{{.Dep.Held}}">
         <input type="hidden" name="seen_entry" value="{{.Dep.LastEntryID}}">
+        <input type="hidden" name="seen_bills" value="{{.Seen}}">
         {{if .Form.Field}}{{template "form-alert" .Form}}{{end}}
         {{template "field" (field .Form "m-out" "moved_out_on" "move_out.date" "date" "hint=move_out.date_hint")}}
         <div class="action-footer">

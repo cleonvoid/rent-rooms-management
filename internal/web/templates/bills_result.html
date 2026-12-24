@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" (tf "result.title" (month .Month))}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" (print "/bills?month=" (.Month.Format "2006-01")))}}
+  <div class="page-body">
+    <main class="main">
+      <div class="page-header">
+        <p class="eyebrow">{{.Name}}</p>
+        <h1 class="page-title">{{tf "result.title" (month .Month)}}</h1>
+      </div>
+      <div class="alert alert-ok" role="status">
+        {{template "ok-icon"}}
+        <p>{{tn "result.issued" (len .Issued) ""}}</p>
+      </div>
+      {{if .Issued}}<ul class="admin-list">
+        {{range .Issued}}<li class="admin-row list-link" data-issued="{{.ID}}"><a class="row-link" href="/bills/{{.ID}}"><span class="admin-row-name">{{template "bill-name" .}}</span><span class="row-detail"><strong>{{money .Total}}</strong></span></a></li>
+        {{end}}
+      </ul>{{end}}
+      {{if .Skipped}}<section class="section" aria-labelledby="skip-h">
+        <h2 id="skip-h" class="section-title">{{t "result.skipped"}} <span class="count">{{printf "(%d)" (len .Skipped)}}</span></h2>
+        {{range .Skipped}}<div class="alert alert-warn" role="alert" data-skipped="{{.ContractID}} {{.Reason}}">
+          {{template "error-icon"}}
+          <p><strong>{{template "bill-name" .}}{{":"}}</strong> <span>{{t (print "skip." .Reason)}}</span></p>
+        </div>
+        {{end}}
+      </section>{{end}}
+      <a class="btn btn-primary" href="/bills?month={{.Month.Format "2006-01"}}">{{t "result.back"}}</a>
+    </main>
+  </div>
+</div>
+</body>
+</html>

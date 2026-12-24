@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/bills"
 	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
 
@@ -41,7 +42,7 @@ func parseDate(s string) (time.Time, bool) {
 }
 
 // dateText writes a date as 05/03/2027 in both languages (ux.md §1).
-func dateText(t time.Time) string { return t.Format("02/01/2006") }
+func dateText(t time.Time) string { return t.In(billing.VN).Format("02/01/2006") } // an issue time is a moment, not a date
 
 func bad(field, key string) error {
 	return &refusal{Status: http.StatusUnprocessableEntity, Field: field, Key: key}
@@ -492,6 +493,7 @@ type contractView struct {
 	Dep                  rental.DepositState
 	Closed               bool // settled on paper or cancelled
 	Deletable            bool
+	Bills                []bills.Issued // newest first (SPEC-06 FR-23)
 	Rents, Vehicles      []datedRow
 	Rent, VehicleCount   int64 // in force today, or on the first or last day when today is outside the contract
 	Facts                []factsRow
@@ -626,6 +628,9 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 		}
 		rows, _ = tx.Query(r.Context(), startReadings, id)
 		if v.Readings, err = pgx.CollectRows(rows, pgx.RowToStructByPos[readingRow]); err != nil {
+			return nil, err
+		}
+		if v.Bills, err = bills.ForContract(r.Context(), tx, id); err != nil {
 			return nil, err
 		}
 		if v.Deletable, err = rental.Deletable(r.Context(), tx, id); err != nil {
@@ -904,6 +909,8 @@ type moveOutView struct {
 	Alert    string
 	Closed   bool
 	Existing bool
+	Bills    []billView // live bills with their adjustments (SPEC-06 FR-22)
+	Seen     string     // their ids, for the stale-page guard
 }
 
 // moveOut is GET /contracts/{id}/move-out.
@@ -930,6 +937,10 @@ func (a *app) showMoveOut(w http.ResponseWriter, r *http.Request, s session, f f
 			return nil, err
 		}
 		v.Closed = v.Dep.Cancelled || v.Dep.Settlement != ""
+		if v.Bills, err = liveBills(r, tx, id); err != nil {
+			return nil, err
+		}
+		v.Seen = seenBills(v.Bills)
 		if v.Form.V("moved_out_on") == "" {
 			v.Form.Values = url.Values{"moved_out_on": {a.today().Format(time.DateOnly)}}
 		}
@@ -948,6 +959,17 @@ func (a *app) settle(w http.ResponseWriter, r *http.Request, s session) {
 		held, err := strconv.ParseInt(r.PostFormValue("seen_held"), 10, 64)
 		if err != nil {
 			return "", conflict("contract.error_amounts_changed")
+		}
+		// Under the contract lock, as Settle takes it: a bill issued since the page was shown makes it stale (SPEC-06 FR-22).
+		if err := tx.QueryRow(r.Context(), `SELECT 1 FROM contracts WHERE id = $1 FOR UPDATE`, id).Scan(new(int)); err != nil {
+			return "", noRows(err)
+		}
+		live, err := liveBills(r, tx, id)
+		if err != nil {
+			return "", err
+		}
+		if seenBills(live) != r.PostFormValue("seen_bills") {
+			return "", conflict("move_out.error_bills_changed")
 		}
 		_, err = rental.Settle(r.Context(), tx, rental.Settlement{RequestID: r.PostFormValue("request_id"), ContractID: id, MoveOut: out,
 			SeenHeld: held, SeenLastEntry: r.PostFormValue("seen_entry")})
