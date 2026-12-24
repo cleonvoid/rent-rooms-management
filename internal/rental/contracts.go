@@ -62,8 +62,8 @@ func LoadSetup(ctx context.Context, tx pgx.Tx) (Setup, bool, error) {
 	return s, true, nil
 }
 
-// firstMonth is the contract's first app month: the first period for a move-in before it, else the move-in month (FR-3, FR-6).
-func firstMonth(first, moveIn time.Time) time.Time {
+// FirstMonth is the contract's first app month: the first period for a move-in before it, else the move-in month (FR-3, FR-6).
+func FirstMonth(first, moveIn time.Time) time.Time {
 	if moveIn.Before(first) {
 		return first
 	}
@@ -83,7 +83,7 @@ func NeededReadings(ctx context.Context, tx pgx.Tx, roomID string, moveIn time.T
 	if !ok {
 		return nil, &Error{Reason: NoSetup}
 	}
-	return needed(ctx, tx, roomID, firstMonth(s.FirstPeriod, moveIn))
+	return needed(ctx, tx, roomID, FirstMonth(s.FirstPeriod, moveIn))
 }
 
 func needed(ctx context.Context, tx pgx.Tx, roomID string, month time.Time) ([]string, error) {
@@ -324,7 +324,7 @@ func CreateContract(ctx context.Context, tx pgx.Tx, key Key, c NewContract) (str
 	case c.Opening != nil && !(existing && app):
 		return "", &Error{Reason: OpeningNotAllowed}
 	}
-	start := firstMonth(first, c.MoveIn)
+	start := FirstMonth(first, c.MoveIn)
 	kinds, err := needed(ctx, tx, c.RoomID, start)
 	if err != nil {
 		return "", err

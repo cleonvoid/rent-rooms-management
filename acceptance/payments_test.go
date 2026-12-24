@@ -347,6 +347,8 @@ func TestBalanceSpread(t *testing.T) {
 		AND column_name IN ('bill_id', 'balance', 'paid', 'left_amount')`); n != 0 {
 		t.Errorf("payments has %d bill or balance columns, want 0", n)
 	}
+	_, err := payments.Load(t.Context(), tx, "00000000-0000-7000-8000-000000000000") // no such contract, or another landlord's
+	wantPay(t, "an unknown contract's account", err, payments.NotFound)
 }
 
 // AC-2: a void moves the money on; a reissue takes it back; credit pays a new bill first.
@@ -548,8 +550,11 @@ func TestPaymentOnce(t *testing.T) {
 	}
 	reused := p
 	reused.Amount = 600_000
-	_, err := record(reused)
+	id, err := record(reused)
 	wantPay(t, "the same id with another amount", err, payments.RequestReused)
+	if id != "" {
+		t.Errorf("a reused id returned payment %s, want none", id)
+	}
 	// A confirmed overpayment, then another payment: its retry returns the original, with no new confirmation.
 	over := cash(c, 1_500_000)
 	_, err = record(over)

@@ -41,6 +41,9 @@ const (
 	InForce           Reason = "in_force"           // a change already in force can't be withdrawn
 	NothingScheduled  Reason = "nothing_scheduled"  // no change of that kind starts on that day
 	LaterChangeFirst  Reason = "later_change_first" // a later change of that kind follows: withdraw it first
+	PaymentLive       Reason = "payment_live"       // cancel needs every payment reversed (SPEC-07 FR-14)
+	ApplicationEntry  Reason = "application_entry"  // a deposit used for a bill is reversed through payments (SPEC-07 FR-10)
+	BelowApplied      Reason = "below_applied"      // the reversal would leave less held than was used for bills (SPEC-07 FR-11)
 )
 
 // Error is a refusal.

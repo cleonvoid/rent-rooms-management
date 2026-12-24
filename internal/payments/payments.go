@@ -8,6 +8,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
 
 // Reason says why a change was refused.
@@ -78,9 +82,127 @@ func (a Account) Owed() int64 { return max(a.Balance, 0) }
 // Credit is the credit now, 0 when something is owed.
 func (a Account) Credit() int64 { return max(-a.Balance, 0) }
 
-// Load gives a contract's account.
+// liveBills is every live bill with its adjustments, oldest first (FR-2); Owes repeats this order in SQL.
+const liveBills = `SELECT b.id, b.period, b.total + coalesce((SELECT sum(a.amount) FROM adjustments a WHERE a.bill_id = b.id), 0)::bigint
+	FROM bills b WHERE b.contract_id = $1 AND b.voided_at IS NULL ORDER BY b.period, b.issued_at, b.id`
+
+// netPaid is payments less their reversals; Owes repeats it in SQL.
+const netPaid = `coalesce(sum(CASE WHEN p.reverses_id IS NULL THEN p.amount ELSE -p.amount END), 0)::bigint`
+
+// Load gives a contract's account. The balance and spread are worked out every time; nothing stores them (FR-1, FR-2).
 func Load(ctx context.Context, tx pgx.Tx, contractID string) (Account, error) {
-	return Account{}, ErrNotImplemented
+	var a Account
+	var paid int64
+	// From contracts, so a missing or other landlord's contract is NotFound rather than an empty account.
+	err := tx.QueryRow(ctx, `SELECT `+netPaid+`,
+			coalesce((SELECT id::text FROM payments WHERE contract_id = $1 ORDER BY id DESC LIMIT 1), '')
+		FROM contracts c LEFT JOIN payments p ON p.contract_id = c.id WHERE c.id = $1 GROUP BY c.id`, contractID).Scan(&paid, &a.LastPaymentID)
+	if err != nil {
+		return a, missing(err)
+	}
+	rows, err := tx.Query(ctx, liveBills, contractID)
+	if err != nil {
+		return a, err
+	}
+	for rows.Next() {
+		var b BillStatus
+		if err := rows.Scan(&b.BillID, &b.Period, &b.Due); err != nil {
+			rows.Close()
+			return a, err
+		}
+		b.Period = fromDB(b.Period)
+		a.Bills = append(a.Bills, b)
+	}
+	if err := rows.Err(); err != nil {
+		return a, err
+	}
+	a.Balance = -paid
+	left := paid // what the payments still cover, spread oldest first
+	for i := range a.Bills {
+		b := &a.Bills[i]
+		b.Paid = min(left, max(b.Due, 0))
+		b.Left = b.Due - b.Paid
+		left -= b.Paid
+		a.Balance += b.Due
+	}
+	return a, nil
+}
+
+// missing turns no row, or an id that isn't a uuid, into NotFound.
+func missing(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) || pgCode(err) == "22P02" {
+		return &Error{Reason: NotFound}
+	}
+	return err
+}
+
+func pgCode(err error) string {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		return pe.Code
+	}
+	return ""
+}
+
+// fromDB turns a scanned date (midnight UTC) into the same calendar day in Asia/Ho_Chi_Minh.
+func fromDB(t time.Time) time.Time { return billing.Date(t.Year(), t.Month(), t.Day()) }
+
+func isDate(t time.Time) bool { return !t.IsZero() && t.Equal(fromDB(t)) && t.Location() == billing.VN }
+
+// contract is the locked contract row as payments need it.
+type contract struct {
+	first  time.Time // the first app month (FR-4)
+	closed bool      // cancelled or settled on paper (FR-13)
+}
+
+// lockContract locks the contract row, the only lock payments take (PLAN-06 §4 order: invoice, contract, bill).
+func lockContract(ctx context.Context, tx pgx.Tx, id string) (contract, error) {
+	var c contract
+	var start, first time.Time
+	err := tx.QueryRow(ctx, `SELECT c.start_date, s.first_period, c.cancelled_at IS NOT NULL OR contract_settled(c.id)
+		FROM contracts c JOIN rental_setup s ON s.landlord_id = c.landlord_id WHERE c.id = $1 FOR UPDATE OF c`, id).
+		Scan(&start, &first, &c.closed)
+	if err != nil {
+		return c, missing(err)
+	}
+	c.first = rental.FirstMonth(fromDB(first), fromDB(start))
+	return c, nil
+}
+
+// stored is a payment row as the replay check needs it.
+type stored struct {
+	id, contractID, method, reverses string
+	amount                           int64
+	on                               time.Time
+}
+
+// replayed finds the payment already written with requestID; found is false when there is none.
+func replayed(ctx context.Context, tx pgx.Tx, requestID string) (p stored, found bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT id, contract_id, method, coalesce(reverses_id::text, ''), amount, received_on
+		FROM payments WHERE request_id = $1`, requestID).Scan(&p.id, &p.contractID, &p.method, &p.reverses, &p.amount, &p.on)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return p, false, nil
+	case pgCode(err) == "22P02":
+		return p, false, &Error{Reason: InvalidInput, Field: "request_id"}
+	case err != nil:
+		return p, false, err
+	}
+	p.on = fromDB(p.on)
+	return p, true, nil
+}
+
+// insert writes one payment row; a request_id taken meanwhile is RequestReused.
+func insert(ctx context.Context, tx pgx.Tx, requestID, contractID, method string, amount int64, on time.Time, reverses, entry any) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `INSERT INTO payments (landlord_id, contract_id, amount, method, received_on, reverses_id, deposit_entry_id, request_id, recorded_by)
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3, $4::date, $5, $6, $7,
+			nullif(current_setting('app.user_id', true), '')::uuid) RETURNING id`,
+		contractID, amount, method, on.Format(time.DateOnly), reverses, entry, requestID).Scan(&id)
+	if pgCode(err) == "23505" {
+		return "", &Error{Reason: RequestReused}
+	}
+	return id, err
 }
 
 // Payment is a stored payment or reversal.
@@ -96,7 +218,19 @@ type Payment struct {
 
 // List gives a contract's payments and reversals, newest first.
 func List(ctx context.Context, tx pgx.Tx, contractID string) ([]Payment, error) {
-	return nil, ErrNotImplemented
+	rows, err := tx.Query(ctx, `SELECT p.id, p.contract_id, p.method, p.amount, p.received_on, coalesce(p.reverses_id::text, ''),
+			coalesce((SELECT r.id::text FROM payments r WHERE r.reverses_id = p.id), ''), coalesce(p.deposit_entry_id::text, ''), p.at
+		FROM payments p WHERE p.contract_id = $1 ORDER BY p.id DESC`, contractID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Payment, error) {
+		var p Payment
+		err := r.Scan(&p.ID, &p.ContractID, &p.Method, &p.Amount, &p.ReceivedOn, &p.ReversesID, &p.ReversedBy, &p.DepositEntryID, &p.At)
+		p.ReceivedOn = fromDB(p.ReceivedOn)
+		return p, err
+	})
+	return out, missing(err)
 }
 
 // NewPayment is one cash or transfer payment (FR-3 to FR-5). Confirmed is the credit (X) she confirmed; 0 when none.
@@ -110,13 +244,97 @@ type NewPayment struct {
 
 // Record saves a payment and returns its id; a replayed RequestID returns the original (FR-7).
 func Record(ctx context.Context, tx pgx.Tx, p NewPayment) (string, error) {
-	return "", ErrNotImplemented
+	switch {
+	case p.Amount < 1 || p.Amount > MaxAmount:
+		return "", &Error{Reason: InvalidInput, Field: "amount"}
+	case p.Method != MethodCash && p.Method != MethodTransfer: // deposit only through ApplyDeposit
+		return "", &Error{Reason: InvalidInput, Field: "method"}
+	case !isDate(p.ReceivedOn) || !isDate(p.Today):
+		return "", &Error{Reason: InvalidInput, Field: "received_on"}
+	}
+	c, err := lockContract(ctx, tx, p.ContractID)
+	if err != nil {
+		return "", err
+	}
+	// The replay check comes first, before the credit confirmation, so a retry never asks again (FR-7).
+	if old, found, err := replayed(ctx, tx, p.RequestID); err != nil || found {
+		if err == nil && (old.contractID != p.ContractID || old.method != p.Method || old.amount != p.Amount ||
+			!old.on.Equal(p.ReceivedOn) || old.reverses != "") {
+			return "", &Error{Reason: RequestReused}
+		}
+		return old.id, err
+	}
+	if c.closed {
+		return "", &Error{Reason: ContractClosed}
+	}
+	// Not after today; not before the first app month, except that today is always allowed (FR-4).
+	if p.ReceivedOn.After(p.Today) || (p.ReceivedOn.Before(c.first) && !p.ReceivedOn.Equal(p.Today)) {
+		return "", &Error{Reason: InvalidInput, Field: "received_on"}
+	}
+	a, err := Load(ctx, tx, p.ContractID)
+	if err != nil {
+		return "", err
+	}
+	if p.Amount > a.Owed() {
+		if credit := p.Amount - a.Owed(); p.Confirmed != credit { // FR-5: X, and Y the credit after it
+			return "", &Error{Reason: ConfirmCredit, Credit: credit, CreditAfter: p.Amount - a.Balance}
+		}
+	}
+	return insert(ctx, tx, p.RequestID, p.ContractID, p.Method, p.Amount, p.ReceivedOn, nil, nil)
 }
 
 // Reverse records the one reversal of a payment, dated today, and returns its id. A deposit payment is reversed with its
 // deposit entry (FR-8, FR-10).
 func Reverse(ctx context.Context, tx pgx.Tx, requestID, paymentID string, today time.Time) (string, error) {
-	return "", ErrNotImplemented
+	if !isDate(today) {
+		return "", &Error{Reason: InvalidInput, Field: "today"}
+	}
+	var contractID, entry string
+	var reversal bool
+	if err := tx.QueryRow(ctx, `SELECT contract_id, coalesce(deposit_entry_id::text, ''), reverses_id IS NOT NULL FROM payments WHERE id = $1`,
+		paymentID).Scan(&contractID, &entry, &reversal); err != nil {
+		return "", missing(err)
+	}
+	// A deposit payment goes back with its deposit entry (FR-10); a reversal of one falls through to NotReversible below.
+	if entry != "" && !reversal {
+		return ReverseApplication(ctx, tx, requestID, contractID, entry, today)
+	}
+	c, err := lockContract(ctx, tx, contractID)
+	if err != nil {
+		return "", err
+	}
+	if old, found, err := replayed(ctx, tx, requestID); err != nil || found {
+		if err == nil && (old.contractID != contractID || old.reverses != paymentID) {
+			return "", &Error{Reason: RequestReused}
+		}
+		return old.id, err
+	}
+	if c.closed {
+		return "", &Error{Reason: ContractClosed}
+	}
+	t, err := target(ctx, tx, paymentID)
+	if err != nil {
+		return "", err
+	}
+	return insert(ctx, tx, requestID, contractID, t.method, t.amount, today, paymentID, nil)
+}
+
+// target is a payment that can still be reversed: not a reversal, not reversed yet.
+func target(ctx context.Context, tx pgx.Tx, paymentID string) (stored, error) {
+	var p stored
+	var reversed bool
+	err := tx.QueryRow(ctx, `SELECT p.method, p.amount, coalesce(p.reverses_id::text, ''), coalesce(p.deposit_entry_id::text, ''),
+			EXISTS (SELECT 1 FROM payments r WHERE r.reverses_id = p.id)
+		FROM payments p WHERE p.id = $1`, paymentID).Scan(&p.method, &p.amount, &p.reverses, &p.id, &reversed)
+	switch {
+	case err != nil:
+		return p, missing(err)
+	case p.reverses != "":
+		return p, &Error{Reason: NotReversible}
+	case reversed:
+		return p, &Error{Reason: AlreadyReversed}
+	}
+	return p, nil // p.id holds the deposit entry, "" for cash and transfer
 }
 
 // Application applies deposit money to the debt (FR-9). SeenHeld and SeenBalance are what the form showed.
@@ -153,7 +371,32 @@ type Owing struct {
 
 // Owes lists every open contract with a balance above 0: buildings by name, oldest unpaid month first, then room (FR-16).
 func Owes(ctx context.Context, tx pgx.Tx, today time.Time) ([]Owing, error) {
-	return nil, ErrNotImplemented
+	// The same balance and oldest-first spread as Load, for every open contract in one query.
+	rows, err := tx.Query(ctx, `WITH due AS (
+			SELECT b.contract_id, b.period, sum(b.total + coalesce((SELECT sum(a.amount) FROM adjustments a WHERE a.bill_id = b.id), 0))
+				OVER (PARTITION BY b.contract_id ORDER BY b.period, b.issued_at, b.id) AS upto, -- due up to and including this bill
+				b.total + coalesce((SELECT sum(a.amount) FROM adjustments a WHERE a.bill_id = b.id), 0) AS due
+			FROM bills b WHERE b.voided_at IS NULL),
+		paid AS (SELECT p.contract_id, `+netPaid+` AS paid FROM payments p GROUP BY p.contract_id),
+		acct AS (SELECT d.contract_id, sum(d.due) - coalesce(min(p.paid), 0) AS balance,
+				min(d.period) FILTER (WHERE d.upto > coalesce(p.paid, 0)) AS oldest
+			FROM due d LEFT JOIN paid p USING (contract_id) GROUP BY d.contract_id)
+		SELECT c.id, r.id, r.name, bl.id, bl.name, coalesce(t.full_name, ''), a.balance::bigint, a.oldest
+		FROM acct a JOIN contracts c ON c.id = a.contract_id JOIN rooms r ON r.id = c.room_id JOIN buildings bl ON bl.id = r.building_id
+		LEFT JOIN contract_occupants o ON o.contract_id = c.id AND o.representative AND o.valid_from <= $1::date
+			AND (o.valid_to IS NULL OR o.valid_to > $1::date)
+		LEFT JOIN tenants t ON t.id = o.tenant_id
+		WHERE a.balance > 0 AND c.cancelled_at IS NULL AND NOT contract_settled(c.id)
+		ORDER BY bl.name, a.oldest, r.name, c.id`, today.Format(time.DateOnly))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Owing, error) {
+		var o Owing
+		err := r.Scan(&o.ContractID, &o.RoomID, &o.RoomName, &o.BuildingID, &o.BuildingName, &o.Representative, &o.Balance, &o.Oldest)
+		o.Oldest = fromDB(o.Oldest)
+		return o, err
+	})
 }
 
 // HomeLine is Home's owes line (FR-17).
@@ -164,5 +407,11 @@ type HomeLine struct {
 
 // Home gives how many contracts owe and the total.
 func Home(ctx context.Context, tx pgx.Tx, today time.Time) (HomeLine, error) {
-	return HomeLine{}, ErrNotImplemented
+	owes, err := Owes(ctx, tx, today)
+	var h HomeLine
+	for _, o := range owes {
+		h.Rooms++
+		h.Total += o.Balance
+	}
+	return h, err
 }

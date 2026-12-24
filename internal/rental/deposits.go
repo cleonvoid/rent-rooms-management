@@ -481,18 +481,27 @@ func CancelContract(ctx context.Context, tx pgx.Tx, contractID, reason string) e
 	if billed {
 		return &Error{Reason: BillLive} // SPEC-06 FR-22
 	}
+	var paid bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM payments p WHERE p.contract_id = $1 AND p.reverses_id IS NULL
+		AND NOT EXISTS (SELECT 1 FROM payments r WHERE r.reverses_id = p.id))`, contractID).Scan(&paid); err != nil {
+		return err
+	}
+	if paid {
+		return &Error{Reason: PaymentLive} // SPEC-07 FR-14
+	}
 	_, err = tx.Exec(ctx, `UPDATE contracts SET cancelled_at = now(), cancel_reason = $2 WHERE id = $1`, contractID, reason)
 	return err
 }
 
-// Deletable reports whether a contract has no deposit entry, no settlement (undone ones count), no bill and no reading but its
-// start readings.
+// Deletable reports whether a contract has no deposit entry, no settlement (undone ones count), no bill, no payment (reversed
+// ones count) and no reading but its start readings.
 func Deletable(ctx context.Context, tx pgx.Tx, contractID string) (bool, error) {
 	var history bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deposit_entries WHERE contract_id = $1)
 		OR EXISTS (SELECT 1 FROM paper_settlements WHERE contract_id = $1)
 		OR EXISTS (SELECT 1 FROM readings WHERE contract_id = $1 AND type <> 'start')
 		OR EXISTS (SELECT 1 FROM bills WHERE contract_id = $1)
+		OR EXISTS (SELECT 1 FROM payments WHERE contract_id = $1)
 		OR EXISTS (SELECT 1 FROM invoice_review_items WHERE contract_id = $1)`, contractID).Scan(&history) // a bill, voided too (SPEC-06 FR-22); a review item restricts the delete
 	return !history, err
 }
