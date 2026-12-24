@@ -197,7 +197,8 @@ A 4xx keeps what she typed and shows the reason beside the field.
 - [AC-1] A contract with bills of 1.000.000 (Nov) and 1.200.000 (Dec), one adjustment −100.000 on Dec: a payment of 1.500.000 →
   balance 600.000; Nov paid, Dec "600.000 đ left"; the database holds no balance or bill link on the payment. A third bill: a
   payment spread over all three, partial on the newest. A bill with total 0 shows paid — FR-1, FR-2, §4 Money
-- [AC-2] Void Nov after that payment → Dec paid, credit 400.000; reissue Nov at 900.000 → Nov "500.000 đ left" and no credit.
+- [AC-2] Void Nov after that payment → Dec paid, credit 400.000; reissue Nov at 900.000 → Nov paid, Dec "500.000 đ left" and no
+  credit (corrected in PLAN-07 review: oldest first pays Nov's 900.000, then 600.000 of Dec's 1.100.000).
   Credit of 300.000, then a new bill of 1.000.000 issued → that bill "700.000 đ left" — FR-2, §4 Lifecycle, §4 Money
 - [AC-3] Pay exactly the balance → saved at once; 1 đ more → confirmation "1 đ will be kept as credit", nothing saved until
   confirmed; a payment with nothing billed → confirmation for the whole amount; 200.000 credit and a payment of 500.000 → "500.000
