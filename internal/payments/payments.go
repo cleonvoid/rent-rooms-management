@@ -54,9 +54,6 @@ func (e *Error) Error() string {
 	return "payments: " + string(e.Reason)
 }
 
-// ErrNotImplemented is returned by the skeleton (C-07-001).
-var ErrNotImplemented = errors.New("payments: not implemented")
-
 // BillStatus is one live bill with what the payments cover of it, oldest first (FR-2).
 type BillStatus struct {
 	BillID string
@@ -347,18 +344,114 @@ type Application struct {
 
 // Offer is the amount the apply form fills in: the smaller of held and owed, 0 when nothing can be applied (FR-9).
 func Offer(ctx context.Context, tx pgx.Tx, contractID string) (int64, error) {
-	return 0, ErrNotImplemented
+	a, err := Load(ctx, tx, contractID)
+	if err != nil {
+		return 0, err
+	}
+	held, err := depositHeld(ctx, tx, contractID)
+	return max(min(held, a.Owed()), 0), err
+}
+
+func depositHeld(ctx context.Context, tx pgx.Tx, contractID string) (n int64, err error) {
+	err = tx.QueryRow(ctx, `SELECT deposit_held($1)`, contractID).Scan(&n)
+	return n, err
+}
+
+// insertEntry writes one deposit entry with the form's request id; an id taken meanwhile is RequestReused.
+func insertEntry(ctx context.Context, tx pgx.Tx, requestID, contractID, typ string, amount int64, on time.Time, reverses any) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, reverses_id, request_id)
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3, $4::date, $5, $6) RETURNING id`,
+		contractID, typ, amount, on.Format(time.DateOnly), reverses, requestID).Scan(&id)
+	if pgCode(err) == "23505" {
+		return "", &Error{Reason: RequestReused}
+	}
+	return id, err
 }
 
 // ApplyDeposit writes the applied deposit entry and its deposit payment and returns the payment's id.
 func ApplyDeposit(ctx context.Context, tx pgx.Tx, a Application) (string, error) {
-	return "", ErrNotImplemented
+	switch {
+	case a.Amount < 1 || a.Amount > MaxAmount:
+		return "", &Error{Reason: InvalidInput, Field: "amount"}
+	case !isDate(a.Today):
+		return "", &Error{Reason: InvalidInput, Field: "today"}
+	}
+	c, err := lockContract(ctx, tx, a.ContractID)
+	if err != nil {
+		return "", err
+	}
+	// Replay first, before the seen figures, which the first attempt changed (FR-7).
+	if old, found, err := replayed(ctx, tx, a.RequestID); err != nil || found {
+		if err == nil && (old.contractID != a.ContractID || old.method != MethodDeposit || old.amount != a.Amount || old.reverses != "") {
+			return "", &Error{Reason: RequestReused}
+		}
+		return old.id, err
+	}
+	if c.closed {
+		return "", &Error{Reason: ContractClosed}
+	}
+	held, err := depositHeld(ctx, tx, a.ContractID)
+	if err != nil {
+		return "", err
+	}
+	acct, err := Load(ctx, tx, a.ContractID)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case held != a.SeenHeld || acct.Balance != a.SeenBalance:
+		return "", &Error{Reason: Changed}
+	case a.Amount > held:
+		return "", &Error{Reason: AboveHeld}
+	case a.Amount > acct.Owed():
+		return "", &Error{Reason: AboveBalance}
+	}
+	entry, err := insertEntry(ctx, tx, a.RequestID, a.ContractID, "applied", a.Amount, a.Today, nil)
+	if err != nil {
+		return "", err
+	}
+	return insert(ctx, tx, a.RequestID, a.ContractID, MethodDeposit, a.Amount, a.Today, nil, entry)
 }
 
 // ReverseApplication reverses an applied deposit entry, named by its id, with its payment (FR-10), and returns the
 // payment reversal's id.
 func ReverseApplication(ctx context.Context, tx pgx.Tx, requestID, contractID, entryID string, today time.Time) (string, error) {
-	return "", ErrNotImplemented
+	if !isDate(today) {
+		return "", &Error{Reason: InvalidInput, Field: "today"}
+	}
+	c, err := lockContract(ctx, tx, contractID)
+	if err != nil {
+		return "", err
+	}
+	var typ, paymentID string
+	err = tx.QueryRow(ctx, `SELECT e.type, coalesce((SELECT p.id::text FROM payments p WHERE p.deposit_entry_id = e.id), '')
+		FROM deposit_entries e WHERE e.id = $1 AND e.contract_id = $2`, entryID, contractID).Scan(&typ, &paymentID)
+	if err != nil {
+		return "", missing(err)
+	}
+	if old, found, err := replayed(ctx, tx, requestID); err != nil || found {
+		if err == nil && (old.contractID != contractID || paymentID == "" || old.reverses != paymentID) {
+			return "", &Error{Reason: RequestReused}
+		}
+		return old.id, err
+	}
+	if c.closed {
+		return "", &Error{Reason: ContractClosed}
+	}
+	if typ != "applied" {
+		return "", &Error{Reason: NotReversible}
+	}
+	t, err := target(ctx, tx, paymentID)
+	if err != nil {
+		return "", err
+	}
+	// Both reversals, linked, with the form's one request id; the pairing trigger checks them at commit.
+	rev, err := insertEntry(ctx, tx, requestID, contractID, "reversal", t.amount, today, entryID)
+	if err != nil {
+		return "", err
+	}
+	return insert(ctx, tx, requestID, contractID, MethodDeposit, t.amount, today, paymentID, rev)
 }
 
 // Owing is one row of Who owes (FR-16).

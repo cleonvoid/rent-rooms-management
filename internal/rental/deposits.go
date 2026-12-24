@@ -20,7 +20,7 @@ const (
 
 // DepositState is what a contract's deposit and settlement look like now.
 type DepositState struct {
-	Held        int64  // opening + received − reversed
+	Held        int64  // opening + received − applied, each net of its reversals
 	Notebook    bool   // an old deposit is kept in the notebook
 	Opening     string // OpeningEntered, OpeningZero, OpeningMissing or ""
 	LastEntryID string // the newest deposit entry, for the settlement confirmation
@@ -89,9 +89,8 @@ func current(ctx context.Context, tx pgx.Tx, contractID string) (id string, on t
 }
 
 func held(ctx context.Context, tx pgx.Tx, contractID string) (n int64, last string, err error) {
-	err = tx.QueryRow(ctx, `SELECT coalesce(sum(CASE WHEN type = 'reversal' THEN -amount ELSE amount END), 0)::bigint,
-			coalesce((SELECT id::text FROM deposit_entries WHERE contract_id = $1 ORDER BY id DESC LIMIT 1), '')
-		FROM deposit_entries WHERE contract_id = $1`, contractID).Scan(&n, &last)
+	err = tx.QueryRow(ctx, `SELECT deposit_held($1), -- the one formula (SPEC-07 FR-11)
+			coalesce((SELECT id::text FROM deposit_entries WHERE contract_id = $1 ORDER BY id DESC LIMIT 1), '')`, contractID).Scan(&n, &last)
 	return n, last, err
 }
 
@@ -234,7 +233,8 @@ func AddDeposit(ctx context.Context, tx pgx.Tx, d NewDeposit) (string, error) {
 	return insertEntry(ctx, tx, d.RequestID, d.ContractID, d.Type, d.Amount, d.On, nil)
 }
 
-// ReverseDeposit records the one reversal of an opening or received entry and returns its id.
+// ReverseDeposit records the one reversal of an opening or received entry and returns its id; an applied entry goes through
+// payments.ReverseApplication.
 func ReverseDeposit(ctx context.Context, tx pgx.Tx, requestID, contractID, entryID string, on time.Time) (string, error) {
 	if !isDate(on) {
 		return "", &Error{Reason: InvalidInput, Field: "on"}
@@ -262,8 +262,17 @@ func ReverseDeposit(ctx context.Context, tx pgx.Tx, requestID, contractID, entry
 		return "", missing(err)
 	case typ == "reversal":
 		return "", &Error{Reason: NotReversible}
+	case typ == "applied":
+		return "", &Error{Reason: ApplicationEntry} // goes back with its payment (SPEC-07 FR-10)
 	case reversed:
 		return "", &Error{Reason: AlreadyReversed}
+	}
+	n, _, err := held(ctx, tx, contractID)
+	if err != nil {
+		return "", err
+	}
+	if n < amount {
+		return "", &Error{Reason: BelowApplied} // reverse the deposit used for the bill first (SPEC-07 FR-11)
 	}
 	return insertEntry(ctx, tx, requestID, contractID, "reversal", amount, on, entryID)
 }

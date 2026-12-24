@@ -481,9 +481,9 @@ func inSuperTx(t *testing.T, env *testdb.Env, l testdb.Landlord, fn func(tx pgx.
 func TestMigration10(t *testing.T) {
 	env := testdb.Throwaway(t)
 	ctx := t.Context()
-	// The house is built on 10: its fixture settles through rental.Settle, which reads bills.
-	if err := db.MigrateTo(ctx, env.Owner, 10); err != nil {
-		t.Fatalf("migrate to 10: %v", err)
+	// The house is built on the latest migration, because today's rental code needs it (bills, deposit_held), then goes down.
+	if err := db.Migrate(ctx, env.Owner); err != nil {
+		t.Fatalf("migrate: %v", err)
 	}
 	l := env.NewLandlord(t)
 	h := committedHouse(t, env, l)

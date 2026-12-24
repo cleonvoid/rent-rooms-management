@@ -1,6 +1,6 @@
 # PLAN-07: Payments and who owes
 
-Status: Building (C-07-006) — 004 and 005 approved; next: deposit applications (stops for review)
+Status: Building (C-07-007) — 006 approved; next: routes, pages and texts (stops for review)
 Spec: docs/spec/SPEC-07.md (approved 2026-12-25, revision 2)
 Branch: `feat/07-payments`
 
