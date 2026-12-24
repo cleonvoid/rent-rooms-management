@@ -1,6 +1,6 @@
 # PLAN-04: Tenants, contracts and deposits
 
-Status: Building (C-04-007) — cards 001 to 006 done; the pages are built and wait for the owner's OK
+Status: Building (C-04-008) — cards 001 to 007 done; the tenant page is built and waits for the owner's OK, then PROOF
 Approved by the owner on 2026-12-24.
 Spec: docs/spec/SPEC-04.md (approved 2026-12-24, revision 3)
 Branch: `feat/04-tenants-contracts-deposits`

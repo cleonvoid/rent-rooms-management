@@ -373,5 +373,15 @@
   "room.deposit_missing": "Chưa ghi",
   "room.contract_next": "Hợp đồng sắp tới",
   "contract.error_changes_after": "Hợp đồng có thay đổi bắt đầu từ ngày này trở về sau. Chọn ngày trả phòng sau các thay đổi đó, hoặc xem lại hợp đồng.",
-  "contract.error_move_in_changed": "Ngày vào ở đã đổi nên các ô bên dưới đã đổi theo. Kiểm tra lại rồi lưu."
+  "contract.error_move_in_changed": "Ngày vào ở đã đổi nên các ô bên dưới đã đổi theo. Kiểm tra lại rồi lưu.",
+  "tenant.eyebrow": "Người thuê",
+  "tenant.show_id": "Xem số đầy đủ",
+  "tenant.shown_note": "Chỉ hiện lần này. Tải lại trang thì số lại được che.",
+  "tenant.contracts": "Các hợp đồng",
+  "tenant.edit": "Sửa thông tin",
+  "tenant.edit_hint": "Để trống thì giữ số cũ.",
+  "tenant.id_clear": "Xóa số CCCD đã lưu",
+  "tenant.delete": "Xóa người thuê này",
+  "tenant.delete_hint": "Chỉ xóa được người không có trong hợp đồng nào.",
+  "tenant.none": "Chưa có"
 }

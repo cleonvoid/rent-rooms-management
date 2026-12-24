@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" (t "tenant.eyebrow")}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" .Back)}}
+  <div class="page-body">
+    <main class="main">
+      {{with .Contracts}}{{with index . 0}}<a class="back-link" href="/contracts/{{.ID}}"><span aria-hidden="true">{{"‹"}}</span><span>{{t "contract.eyebrow"}}</span></a>{{end}}{{else}}<a class="back-link" href="/"><span aria-hidden="true">{{"‹"}}</span>{{t "home.nav_title"}}</a>{{end}}
+      <div class="page-header">
+        <p class="eyebrow">{{t "tenant.eyebrow"}}</p>
+        <h1 class="page-title">{{.Name}}</h1>
+      </div>
+      {{template "page-alert" .Alert}}
+
+      <section class="summary-card">
+        <dl>
+          <div><dt>{{t "tenant.phone"}}</dt><dd>{{if .Phone}}{{.Phone}}{{else}}{{t "tenant.none"}}{{end}}</dd></div>
+          <div><dt>{{t "tenant.id_number"}}</dt>
+            {{if .Full}}<dd data-id-number="{{.Full}}">{{if eq .Full "unreadable"}}{{t "tenant.id_unreadable"}}{{else}}<strong>{{.Full}}</strong>{{end}}</dd>
+            {{else if .Masked}}<dd data-id-masked="{{.Masked}}">{{if eq .Masked "unreadable"}}{{t "tenant.id_unreadable"}}{{else}}{{.Masked}}{{end}}</dd>
+            {{else}}<dd>{{t "tenant.none"}}</dd>{{end}}</div>
+        </dl>
+        {{if .Full}}<p class="field-hint">{{t "tenant.shown_note"}}</p>
+        {{else if and .Masked (ne .Masked "unreadable")}}<form method="post" action="/tenants/{{.ID}}/id-number"><button class="btn btn-secondary btn-small" type="submit">{{t "tenant.show_id"}}</button></form>{{end}}
+      </section>
+
+      {{if .Contracts}}<section class="section" aria-labelledby="tc-h">
+        <h2 id="tc-h" class="section-title">{{t "tenant.contracts"}}</h2>
+        <ul class="admin-list">
+          {{range .Contracts}}<li class="admin-row list-link"><a class="row-link" href="/contracts/{{.ID}}">
+            <span class="admin-row-name">{{.Room}}</span>
+            <span class="row-detail">{{if .MovedOut.IsZero}}<span>{{t "rule.since"}}</span> {{date .From}}{{else}}{{date .From}} {{"–"}} {{date .MovedOut}}{{end}}{{if .Cancelled}} {{"·"}} <span>{{t "contract.cancelled_tag"}}</span>{{end}}</span>
+          </a></li>{{end}}
+        </ul>
+      </section>{{end}}
+
+      <details class="inline-card" id="edit"{{if .Form.Key}} open{{end}}>
+        <summary>{{t "tenant.edit"}}</summary>
+        {{$f := .Form}}<form class="stack-form" method="post" action="/tenants/{{.ID}}#edit" novalidate>
+          {{if $f.Field}}{{template "form-alert" $f}}{{end}}
+          {{template "field" (field $f "t-name" "full_name" "tenant.full_name" "text")}}
+          {{template "field" (field $f "t-phone" "phone" "tenant.phone" "tel" "optional")}}
+          {{template "field" (field $f "t-id" "id_number" "tenant.id_number" "text" "optional" "noecho" "hint=tenant.edit_hint")}}
+          {{if .Masked}}<label class="check-row"><input type="checkbox" name="id_number_clear" value="on"{{if eq ($f.V "id_number_clear") "on"}} checked{{end}}> <span>{{t "tenant.id_clear"}}</span></label>{{end}}
+          <button class="btn btn-secondary" type="submit">{{t "form.save"}}</button>
+        </form>
+      </details>
+
+      {{if .Contracts}}<p class="muted">{{t "tenant.delete_hint"}}</p>
+      {{else}}<form method="post" action="/tenants/{{.ID}}/delete"><button class="btn btn-secondary" type="submit">{{t "tenant.delete"}}</button></form>{{end}}
+    </main>
+  </div>
+</div>
+</body>
+</html>

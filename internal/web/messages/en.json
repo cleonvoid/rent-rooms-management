@@ -373,5 +373,15 @@
   "room.deposit_missing": "Not entered",
   "room.contract_next": "Next contract",
   "contract.error_changes_after": "The contract has changes starting on or after this date. Pick a move-out after them, or check the contract.",
-  "contract.error_move_in_changed": "The move-in date changed, so the boxes below changed with it. Check them and save again."
+  "contract.error_move_in_changed": "The move-in date changed, so the boxes below changed with it. Check them and save again.",
+  "tenant.eyebrow": "Tenant",
+  "tenant.show_id": "Show the full number",
+  "tenant.shown_note": "Shown this once. Reload the page and it is hidden again.",
+  "tenant.contracts": "Contracts",
+  "tenant.edit": "Edit details",
+  "tenant.edit_hint": "Leave it empty to keep the stored number.",
+  "tenant.id_clear": "Remove the stored ID number",
+  "tenant.delete": "Delete this tenant",
+  "tenant.delete_hint": "Only someone in no contract can be deleted.",
+  "tenant.none": "None"
 }

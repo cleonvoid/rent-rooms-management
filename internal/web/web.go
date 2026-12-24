@@ -118,6 +118,9 @@ func New(cfg Config) http.Handler {
 	for pattern, h := range a.contractRoutes() { // SPEC-04 §3 Routes
 		mux.HandleFunc(pattern, a.landlord(h))
 	}
+	for pattern, h := range a.tenantRoutes() {
+		mux.HandleFunc(pattern, a.landlord(h))
+	}
 	mux.HandleFunc("GET /admin", a.admin("list", true, a.adminList))
 	mux.HandleFunc("GET /admin/landlords/new", a.admin("create_landlord", true, a.createForm))
 	mux.HandleFunc("POST /admin/landlords", a.admin("create_landlord", true, a.createLandlord))

@@ -151,10 +151,18 @@ func TestTenantPage(t *testing.T) {
 	refusedForm(t, bad, "Lê Thị Trang Mới")
 	wantNotIn(t, bad, `value="12"`)
 	refusedForm(t, h.b.send("/tenants/"+tid, url.Values{"full_name": {"  "}}))
-	wantStatus(t, h.b.send("/tenants/"+tid+"/delete", nil), http.StatusConflict)
+	inUse := h.b.send("/tenants/"+tid+"/delete", nil)
+	wantStatus(t, inUse, http.StatusConflict)
+	wantNotIn(t, inUse, `id="edit" open`) // a refused delete leaves the edit form closed
+
+	// A roommate who left while the contract goes on shows when their stay ended.
+	h.b.sent("/contracts/"+c+"/occupants", url.Values{"from": {"2027-04-01"}, "tenant_name": {"Lê Văn Ở"}})
+	oid := one(t, s.env, `SELECT o.id::text FROM contract_occupants o JOIN tenants t ON t.id = o.tenant_id WHERE t.full_name = 'Lê Văn Ở'`)
+	h.b.sent("/contracts/"+c+"/occupants/"+oid+"/end", url.Values{"on": {"2027-06-01"}})
+	wantIn(t, h.b.get("/tenants/"+tenantOf(t, s.env, h.l, "Lê Văn Ở")), "01/04/2027 – 01/06/2027")
 
 	// Wrong key: same database and session, another ID_KEY.
-	other := newServer(t, opts{idKey: strings.Repeat("cd", 32)})
+	other := newServer(t, opts{env: s.env, clock: s.clock, idKey: strings.Repeat("cd", 32)}) // same clock: the session stays valid
 	ob := other.withCookie(t, h.b.session())
 	wrong := ob.get("/tenants/" + tid)
 	wantStatus(t, wrong, http.StatusOK)
