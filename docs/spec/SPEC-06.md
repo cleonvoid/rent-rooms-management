@@ -1,6 +1,6 @@
 # SPEC-06: Bills: check, issue, adjust, void
 
-Status: Approved 2026-12-24 (revision 2, after two reviews; PLAN-06 review added the contract lock to void and adjust, `created_xid` and the readings key)
+Status: Done 2026-12-24 (revision 2, after two reviews; PLAN-06 review added the contract lock to void and adjust, `created_xid` and the readings key)
 Approved by the owner on 2026-12-24: DEC-1 (a), DEC-2 (a), DEC-3 (a), DEC-4 (a), DEC-5 (a), DEC-6 (a), DEC-7 (a); §4 as proposed.
 Intent: docs/intent/INTENT-06.md (approved 2026-12-24; Q-6 rent half, Q-17, Q-40 to Q-43, Q-5 and Q-14 as the defaults)
 

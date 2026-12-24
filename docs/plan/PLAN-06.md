@@ -1,6 +1,6 @@
 # PLAN-06: Bills: check, issue, adjust, void
 
-Status: PROOF — waiting for the owner's OK; human checks 1–4 open
+Status: Done 2026-12-24 — PROOF approved; human checks 1–4 on her iPad and phone still to do
 Spec: docs/spec/SPEC-06.md (approved 2026-12-24, revision 2)
 Branch: `feat/06-bills`
 

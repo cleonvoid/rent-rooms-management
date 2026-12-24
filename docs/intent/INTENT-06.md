@@ -1,6 +1,6 @@
 # INTENT-06: Bills: check, issue, adjust, void
 
-Status: Approved 2026-12-24
+Status: Done 2026-12-24
 Roadmap: ROADMAP-01 row 6
 Asked by: the owner · Written: 2026-12-24 · Approved: 2026-12-24 (revision 2, after two reviews; §5 answered by the owner, all as the defaults)
 
