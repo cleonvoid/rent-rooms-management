@@ -75,6 +75,12 @@ func TestNoContextNoRows(t *testing.T) {
 			     v AS (INSERT INTO invoice_reviews (landlord_id, invoice_id, invoice_version, basis, reviewed_by) SELECT $1, id, 1, 'other_checked', $2 FROM i RETURNING id),
 			     vi AS (INSERT INTO invoice_review_items (landlord_id, review_id, contract_id, amount, covered) SELECT $1, v.id, c.id, 0, false FROM v, c)
 			INSERT INTO reconciliation_dates (landlord_id, contract_id, period, agreed_on, entered_by) SELECT $1, id, '2027-02-01', '2027-03-03', $2 FROM c`, l.ID, l.UserID)
+		if err != nil {
+			return err
+		}
+		// SPEC-07 AC-19: a real row in payments.
+		_, err = tx.Exec(t.Context(), `INSERT INTO payments (landlord_id, contract_id, amount, method, received_on, request_id, recorded_by)
+			SELECT $1, id, 1000, 'cash', '2027-03-03', gen_random_uuid(), $2 FROM contracts LIMIT 1`, l.ID, l.UserID)
 		return err
 	}); err != nil {
 		t.Fatalf("blocked setup: %v", err)
@@ -82,7 +88,7 @@ func TestNoContextNoRows(t *testing.T) {
 	for _, table := range []string{"buildings", "rooms", "fees", "charge_rules", "activity_log", "rental_setup", "tenants",
 		"contracts", "paper_settlements", "contract_rents", "contract_vehicles", "contract_occupants", "contract_evn_facts",
 		"meters", "readings", "deposit_entries", "evn_invoices", "bills", "bill_lines", "bill_readings", "adjustments", "rent_overrides",
-		"room_check_acks", "invoice_reviews", "invoice_review_items", "reconciliation_dates"} {
+		"room_check_acks", "invoice_reviews", "invoice_review_items", "reconciliation_dates", "payments"} {
 		if err := env.App.QueryRow(t.Context(), `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 0 {
 			t.Errorf("app role without a landlord sees %d rows of %s (err %v), want 0", n, table, err)
 		}
@@ -217,6 +223,7 @@ func TestLoginTableGrants(t *testing.T) {
 		"memberships SELECT",
 		"meters INSERT,SELECT",
 		"paper_settlements INSERT,SELECT",
+		"payments INSERT,SELECT",
 		"readings INSERT,SELECT",
 		"reconciliation_dates INSERT,SELECT",
 		"rent_overrides DELETE,INSERT,SELECT",

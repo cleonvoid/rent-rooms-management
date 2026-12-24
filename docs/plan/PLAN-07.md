@@ -1,6 +1,6 @@
 # PLAN-07: Payments and who owes
 
-Status: Building (C-07-002, C-07-003) — next: mock-up and migration 11, both stop for review
+Status: Building (C-07-004) — 002 and 003 approved; next: balance, spread, Who owes and Home (stops for review)
 Spec: docs/spec/SPEC-07.md (approved 2026-12-25, revision 2)
 Branch: `feat/07-payments`
 

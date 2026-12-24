@@ -183,14 +183,26 @@ Row 6 (SPEC-06, migration 10). All L, forced RLS, composite keys; insert-only fo
 
 ### Payments (row 7)
 
+Row 7 (SPEC-07, migration 11). L, forced RLS, composite keys; insert-only for every role.
+
 | Table | Main columns | Keys and constraints |
 |---|---|---|
-| `payments` L | contract_id, amount, method (cash, transfer, deposit), received_on, reverses_id, deposit_entry_id, request_id | insert only, unique (landlord_id, request_id), unique deposit_entry_id, a payment is reversed at most once; no free-text note (Q-47) |
+| `payments` L | contract_id, amount, method (cash, transfer, deposit), received_on, reverses_id, deposit_entry_id, request_id, recorded_by, at | amount 1–1,000,000,000; unique (landlord_id, request_id); `reverses_id` unique, by (landlord, contract, id) so it names a payment of the same contract, not a reversal, same amount and method (trigger); `deposit_entry_id` unique, by (landlord, contract, id) to `deposit_entries`, present exactly when method is `deposit`; `RESTRICT` to contracts; none on a cancelled or settled contract (trigger); no free-text note (Q-47) |
+| `deposit_entries` (changed) | type gains `applied` | unique (landlord_id, contract_id, id); a reversal may name an `applied` entry; no entry may leave held below 0 |
 
-- Payments, adjustments and deposit entries each keep one required `request_id` per action across retries.
-  An identical retry returns the original result, even if the deposit has since been exhausted. Reject a reused key with different
-  details. Test simultaneous submissions and a retry after a lost response. Neither may duplicate a money change or its log entry.
+- `deposit_held(c)` is the one formula for the deposit held: opening + received − applied − reversals of opening or received +
+  reversals of applied. `deposit_entries_rules()`, `contracts_rules()` and `rental.held()` call it.
+- At commit a constraint trigger checks the pairs: a `deposit` payment links an `applied` entry of the same amount and every
+  `applied` entry has that payment; a reversal of a `deposit` payment links the reversal of its entry, and every reversal of an
+  `applied` entry has that payment reversal. Neither side can be written alone.
+- A contract can't be cancelled while a payment isn't reversed; one with any payment can't be deleted (foreign key).
+- Payments, adjustments and deposit entries each keep one required `request_id` per action across retries; a deposit application
+  and its reversal put the same request id on both rows. An identical retry returns the original result, even if the deposit
+  has since been exhausted. Reject a reused key with different details. Test simultaneous submissions and a retry after a lost
+  response. Neither may duplicate a money change or its log entry.
 - Which bill a payment settles is calculated, oldest first. Nothing is stored that could disagree with the balance.
+- Payment dates (not after today, not before the contract's first app month unless today) are checked in Go against the
+  server's clock, never by the database's `now()`, so tests on a simulated date agree.
 
 ## 4. Checks at a glance
 
@@ -203,6 +215,7 @@ Row 6 (SPEC-06, migration 10). All L, forced RLS, composite keys; insert-only fo
 | At most one default and one room override per fee on a given day | Separate building and room exclusion constraints |
 | A reading uses its contract's room | Composite foreign keys to contract and meter including room_id |
 | A late save can't replace a newer reading | Conditional insert or version-checked update |
-| Deposits can't be overdrawn | Contract row lock and balance check in one transaction |
+| Deposits can't be overdrawn | Contract row lock, and a trigger refusing any entry that leaves `deposit_held` below 0 |
 | Retrying a payment, adjustment or deposit entry can't duplicate it | Unique landlord and request pair on each table |
-| Log, payments, adjustments and deposits only grow | `app` has no UPDATE or DELETE permission on them |
+| Log, payments, adjustments and deposits only grow | `app` has no UPDATE or DELETE permission on them; an insert-only trigger for every role |
+| A deposit application and its payment can't be split | Deferred constraint trigger on both tables |
