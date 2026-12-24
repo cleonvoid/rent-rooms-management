@@ -1034,7 +1034,11 @@ func TestCheckOrder(t *testing.T) {
 	q := existingRoom(t, tx, l, b, "P2", 1100)
 	mon(t, tx, l, q, "2027-01-01", 1200)
 	wantStatusOf(t, save(t, tx, edit(q, "electricity", feb, 0, i64(1250))), readings.Saved)
+	if n := logCount(t, tx, l, "readings"); n != logs+3 { // P2's start, its 01/2027 and its 02/2027 save
+		t.Errorf("the refused retry wrote %d log entries", n-logs-3)
+	}
 	settleOn(t, tx, q.contract, day(2027, 2, 20))
+	logs = logCount(t, tx, l, "readings")
 	wantStatusOf(t, save(t, tx, edit(q, "electricity", feb, 0, i64(1260))), readings.ReadOnlyCell)
 	if n := logCount(t, tx, l, "readings"); n != logs {
 		t.Errorf("refused saves wrote %d log entries", n-logs)

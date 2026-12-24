@@ -6,7 +6,6 @@ package readings
 import (
 	"cmp"
 	"context"
-	"errors"
 	"regexp"
 	"slices"
 	"time"
@@ -16,9 +15,6 @@ import (
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
-
-// ErrNotImplemented is returned by the skeleton (C-05-001) until C-05-004 and C-05-005 build the functions.
-var ErrNotImplemented = errors.New("readings: not implemented")
 
 // Problem is why a cell can't be billed yet (FR-13). Cell.Warnings uses the same names.
 type Problem string
@@ -216,7 +212,8 @@ type Bill struct {
 	Problem                           Problem // "" when the usage can be billed
 }
 
-// Edit is one save of a cell (FR-9): the version she last saw, a new edit id and all the cell's values. Accept is the usage
+// Edit is one save of a cell (FR-9): the version she last saw (0 = never saved), a new edit id and all the cell's values. Start counts
+// only when the cell needs one; nil keeps the stored start. Accept is the usage
 // she accepts as high, or nil. Today is the day of the save in Asia/Ho_Chi_Minh, for the monthly row's read_on.
 type Edit struct {
 	ContractID, Kind string
@@ -245,10 +242,4 @@ type Result struct {
 	Status Status
 	Reason string
 	Cell   Cell
-}
-
-// Save applies an edit in tx (SPEC-05 §3 A save). Any outcome but Saved, and any error, rolls back a savepoint taken at its
-// start, so a refused save leaves no meter, row or log entry. NotFound and InvalidInput come back as *Error.
-func Save(ctx context.Context, tx pgx.Tx, e Edit) (Result, error) {
-	return Result{}, ErrNotImplemented
 }
