@@ -266,6 +266,50 @@ func TestPaperThenMoveOutRules(t *testing.T) {
 }
 
 // one2 reads one text value in tx.
+// FR-16 in the database: an undo waits for the settlement's void and for every refund and credit return to be reversed; a
+// second reversal of a payment hits its unique key; a settlement never replaces a bill; a move-out applies the deposit once.
+func TestUndoMoveOutRules(t *testing.T) {
+	tx, l, _, m := moHouse(t)
+	c := m.id
+	entryRow(t, tx, l, c, "received", 1_000_000, "")
+	mo := movedOutRow(t, tx, l, c, "2027-02-16")
+	undo := `WITH u AS (INSERT INTO move_outs (landlord_id, contract_id, undoes_id, request_id, recorded_by)
+		VALUES ($1, $2, $3, gen_random_uuid(), $4) RETURNING contract_id)
+		UPDATE contracts SET moved_out_on = NULL FROM u WHERE id = u.contract_id`
+	settle := `WITH b AS (INSERT INTO bills (landlord_id, contract_id, period, type, total, snapshot, issued_by, request_id, replaces_id)
+		VALUES ($1, $2, '2027-02-01', 'settlement', 300000, '{}', $3, gen_random_uuid(), nullif($4, '')::uuid) RETURNING id)
+		INSERT INTO bill_lines (landlord_id, bill_id, position, code, quantity, unit_price, before_vat, vat_bp, amount)
+		SELECT $1, b.id, 1, 'deduction_cleaning', '1', 300000, 300000, 0, 300000 FROM b`
+
+	fixture(t, tx, settle, l.ID, c, l.UserID, "")
+	bill := one2(t, tx, `SELECT id::text FROM bills WHERE contract_id = $1 AND type = 'settlement'`, c)
+	sqlRefused(t, tx, "P0001", undo, l.ID, c, mo, l.UserID) // live settlement
+	fixture(t, tx, `UPDATE bills SET voided_at = now(), voided_by = $2, void_reason = 'wrong_terms' WHERE id = $1`, bill, l.UserID)
+	sqlRefused(t, tx, "23514", settle, l.ID, c, l.UserID, bill) // a settlement replaces nothing
+
+	refund := insertID(t, tx, `INSERT INTO deposit_entries (landlord_id, contract_id, type, method, amount, entry_date, request_id)
+		VALUES ($1, $2, 'refunded', 'transfer', 100000, '2027-02-18', gen_random_uuid()) RETURNING id`, l.ID, c)
+	sqlRefused(t, tx, "P0001", undo, l.ID, c, mo, l.UserID) // live refund
+	entryRow(t, tx, l, c, "reversal", 100000, refund)
+
+	fixture(t, tx, `INSERT INTO payments (landlord_id, contract_id, amount, method, received_on, request_id, recorded_by)
+		VALUES ($1, $2, 121000, 'cash', '2027-02-18', gen_random_uuid(), $3)`, l.ID, c, l.UserID)
+	ret := insertID(t, tx, `INSERT INTO payments (landlord_id, contract_id, kind, amount, method, received_on, request_id, recorded_by)
+		VALUES ($1, $2, 'credit_return', 1000, 'cash', '2027-02-18', gen_random_uuid(), $3) RETURNING id`, l.ID, c, l.UserID)
+	sqlRefused(t, tx, "P0001", undo, l.ID, c, mo, l.UserID) // live credit return
+	reverse := `INSERT INTO payments (landlord_id, contract_id, kind, amount, method, received_on, reverses_id, request_id, recorded_by)
+		VALUES ($1, $2, 'credit_return', 1000, 'cash', '2027-02-20', $3, gen_random_uuid(), $4)`
+	fixture(t, tx, reverse, l.ID, c, ret, l.UserID)
+	sqlRefused(t, tx, "23505", reverse, l.ID, c, ret, l.UserID) // reversed once
+
+	allowed(t, tx, "undo once everything is reversed", undo, l.ID, c, mo, l.UserID)
+
+	applied := `INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, move_out_id, request_id)
+		VALUES ($1, $2, 'applied', 1000, '2027-02-20', $3, gen_random_uuid())`
+	fixture(t, tx, applied, l.ID, c, mo)
+	sqlRefused(t, tx, "23505", applied, l.ID, c, mo)
+}
+
 func one2(t *testing.T, tx pgx.Tx, sql string, args ...any) string {
 	t.Helper()
 	var v string

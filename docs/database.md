@@ -213,6 +213,25 @@ Row 7 (SPEC-07, migration 11). L, forced RLS, composite keys; insert-only for ev
 - Payment dates (not after today, not before the contract's first app month unless today) are checked in Go against the
   server's clock, never by the database's `now()`, so tests on a simulated date agree.
 
+### Move-out (row 10)
+
+Row 10 (SPEC-10, migration 13). L, forced RLS, composite keys; insert-only for every role.
+
+| Table | Main columns | Keys and constraints |
+|---|---|---|
+| `move_outs` L | contract_id, moved_out_on, undoes_id, notebook_checked, electricity_unchecked, deductions (JSON: damage, cleaning, other_fee only), request_id, recorded_by, recorded_at | unique (landlord_id, request_id); an undo names a move-out (not an undo) of the same contract, once; a move-out only on a contract neither cancelled, settled on paper nor moved out, and not while a live monthly bill exists for its month or later; `RESTRICT` to contracts |
+| `bills` (changed) | type gains `settlement` | one live settlement per contract (partial unique index), whatever its period; a settlement only while moved out; `replaces_id` stays empty on settlements |
+| `deposit_entries` (changed) | type gains `refunded`; method (cash, transfer); move_out_id | method present exactly on `refunded`; `move_out_id` only on `applied`, by (landlord, contract, id) to `move_outs`; a refund only while moved out; a reversal may name a `refunded` entry |
+| `payments` (changed) | kind (`payment`, `credit_return`) | a credit return uses cash or transfer, only while moved out, never above the credit; a reversal has its payment's kind; net paid never goes below 0 |
+
+- `contract_moved_out(c)`: a live move-out with no undo. It is not `contract_settled(c)`: a moved-out contract still takes
+  payments, refunds, credit returns, and the void of its settlement.
+- `contracts.moved_out_on` equals the live paper settlement's date, else the live move-out's date, else empty (deferred check).
+- `deposit_held(c)` now also subtracts `refunded` and adds back a reversal of one.
+- One trigger function, `moved_out_rules()`, refuses on a moved-out contract: any write to rents, vehicles, occupants, EVN facts
+  and readings; cancel; a paper settlement; an opening or received deposit; a new monthly bill, a void of one, or an adjustment
+  to one. Undo or void the settlement first.
+
 ## 4. Checks at a glance
 
 | Rule | Enforced by |
@@ -228,3 +247,4 @@ Row 7 (SPEC-07, migration 11). L, forced RLS, composite keys; insert-only for ev
 | Retrying a payment, adjustment or deposit entry can't duplicate it | Unique landlord and request pair on each table |
 | Log, payments, adjustments and deposits only grow | `app` has no UPDATE or DELETE permission on them; an insert-only trigger for every role |
 | A deposit application and its payment can't be split | Deferred constraint trigger on both tables |
+| A moved-out contract's terms, readings and monthly bills don't change | `moved_out_rules()` trigger on each table |

@@ -87,6 +87,13 @@ func TestNoContextNoRows(t *testing.T) {
 		// SPEC-09 AC-13: a real row in bill_links.
 		_, err = tx.Exec(t.Context(), `INSERT INTO bill_links (landlord_id, bill_id, token, request_id)
 			SELECT $1, id, left(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 43), gen_random_uuid() FROM bills LIMIT 1`, l.ID)
+		if err != nil {
+			return err
+		}
+		// SPEC-10 AC-13: a real row in move_outs, after the February bill.
+		_, err = tx.Exec(t.Context(), `WITH m AS (INSERT INTO move_outs (landlord_id, contract_id, moved_out_on, request_id, recorded_by)
+			SELECT $1, id, '2027-03-01', gen_random_uuid(), $2 FROM contracts LIMIT 1 RETURNING contract_id)
+			UPDATE contracts SET moved_out_on = '2027-03-01' FROM m WHERE id = m.contract_id`, l.ID, l.UserID)
 		return err
 	}); err != nil {
 		t.Fatalf("blocked setup: %v", err)
@@ -94,7 +101,7 @@ func TestNoContextNoRows(t *testing.T) {
 	for _, table := range []string{"buildings", "rooms", "fees", "charge_rules", "activity_log", "rental_setup", "tenants",
 		"contracts", "paper_settlements", "contract_rents", "contract_vehicles", "contract_occupants", "contract_evn_facts",
 		"meters", "readings", "deposit_entries", "evn_invoices", "bills", "bill_lines", "bill_readings", "adjustments", "rent_overrides",
-		"room_check_acks", "invoice_reviews", "invoice_review_items", "reconciliation_dates", "payments", "bill_links"} {
+		"room_check_acks", "invoice_reviews", "invoice_review_items", "reconciliation_dates", "payments", "bill_links", "move_outs"} {
 		if err := env.App.QueryRow(t.Context(), `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 0 {
 			t.Errorf("app role without a landlord sees %d rows of %s (err %v), want 0", n, table, err)
 		}
@@ -230,6 +237,7 @@ func TestLoginTableGrants(t *testing.T) {
 		"login_waits DELETE,INSERT,SELECT,UPDATE",
 		"memberships SELECT",
 		"meters INSERT,SELECT",
+		"move_outs INSERT,SELECT",
 		"paper_settlements INSERT,SELECT",
 		"payments INSERT,SELECT",
 		"readings INSERT,SELECT",
