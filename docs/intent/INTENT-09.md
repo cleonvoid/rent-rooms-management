@@ -1,6 +1,6 @@
 # INTENT-09: Bill page, VietQR, sharing
 
-Status: Approved
+Status: Done 2026-12-25
 Roadmap: ROADMAP-01 row 9
 Asked by: the owner · Written: 2026-12-25 · Approved: 2026-12-25 (§5 answered by the owner, all as the defaults)
 

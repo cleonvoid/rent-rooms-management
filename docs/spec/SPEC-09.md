@@ -1,6 +1,6 @@
 # SPEC-09: Bill page, VietQR, sharing
 
-Status: Approved 2026-12-25 (revision 2: corrections C1–C6 approved with PLAN-09)
+Status: Done 2026-12-25 (revision 2: corrections C1–C6 approved with PLAN-09)
 Approved by the owner on 2026-12-25: DEC-1 (b), DEC-2 (a), DEC-3 (a) with the api.vietqr.io list, DEC-4 (a); §4 as proposed.
 Intent: docs/intent/INTENT-09.md (approved 2026-12-25; Q-11, Q-59 to Q-62 as the defaults)
 

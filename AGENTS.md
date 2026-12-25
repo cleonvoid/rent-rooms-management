@@ -8,7 +8,7 @@ A mobile-first web app for Vietnamese landlords who rent out rooms (quản lý n
 water readings, bills, and who still owes money. First user: the owner's aunt in Ho Chi Minh City, then other landlords nearby.
 **Design the data for many landlords, each with their own charging policy. Build the screens for her.**
 
-Status: rows 1 to 7 done; next is row 9 (row 8, deploy, moved last on 2026-12-25). The current state is the Status line of the latest PLAN.
+Status: rows 1 to 7 and 9 done; next is row 10 (row 8, deploy, moved last on 2026-12-25). The current state is the Status line of the latest PLAN.
 
 ## Read first
 
@@ -27,7 +27,7 @@ Where any of these differ from the docs above, the docs win.
 - PostgreSQL 19.0 (`postgres:19.0-alpine3.25`) through pgx/v5 (native interface, `pgxpool`), raw SQL, no ORM.
   Use the same image for development, tests and deployment. Migrations use goose and SQL files.
 - Docker Compose, Caddy, a VPS in Singapore, nightly `pg_dump` to Cloudflare R2.
-- Approved dependencies: pgx/v5, goose/v3, `golang.org/x/crypto`, one QR code library (chosen in its SPEC).
+- Approved dependencies: pgx/v5, goose/v3, `golang.org/x/crypto`, `rsc.io/qr`.
   Any other needs a one-line reason and the owner's OK.
 
 HTMX 4 is not HTMX 2, so don't write it from memory (docs: https://four.htmx.org):

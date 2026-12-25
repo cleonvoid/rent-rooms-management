@@ -1,6 +1,6 @@
 # PLAN-09: Bill page, VietQR, sharing
 
-Status: PROOF — next: full checks, real calls, attack checks
+Status: Done 2026-12-25 — PROOF approved; AC-2 (real VietQR sample) and human checks 1–3 still to do
 Spec: docs/spec/SPEC-09.md (approved 2026-12-25, revision 2)
 Approved by the owner on 2026-12-25 (revision 2, after two reviews): §0 the owner policy for the token lookup.
 Branch: `feat/09-bill-page`
@@ -140,8 +140,43 @@ Rough time: 6–9 hours of agent time, plus waits at five stops.
 
 ## 6. PROOF log (step 5)
 
+Run on 2026-12-25 on `1a305d9` (no code changed since).
+
+- Page review: done in C-09-006, two subagent rounds at 360 px against the C-09-003 mock-up, 12 states × 2 languages; fixes and what
+  is left are in its card. Captures in `/tmp/shots09` (not committed).
+- Checks:
+  - `go vet ./...` and `gofmt -l .` → no output.
+  - `go test -shuffle=on -count=1 ./...` → `ok` for acceptance (43.6 s), cmd/server, internal/auth, internal/vietqr and
+    internal/web.
+  - `go test -race -shuffle=on -count=1 ./...` → `ok` (acceptance 200.6 s), the same packages; exit 0.
+  - Development database already on migration 12 (done in C-09-002).
+- Real calls (development server with `PUBLIC_URL=http://localhost:8093`, real clock 25/12/2026; two new landlords made with
+  `cmd/admin create-landlord`, invented names and numbers; landlord A's house seeded as owner with row 7's PROOF script; Q1's
+  December bill, 2.030.000 đ, issued through `POST /bills/issue`):
+  - Bill page `data-share="none"` → Create link 303 to `#share`; the same request again 303; a new tap 303; one live row; the
+    link is `http://localhost:8093/b/` + 43 characters.
+  - Signed out, no bank details: 200 with the three headers, `unpaid`, `data-left="2030000"`, `data-no-bank`, no `<svg`.
+  - Bank form: 20 digits → 422 `invalid_input`; `0123 456-789` → 303; the page then shows `data-bank-account="0123456789"`,
+    `data-transfer-message="Q1 T12 2026"` and one `<svg`.
+  - A 530.000 cash payment through the payment page → 303; the public page shows `partly`, `data-left="1500000"`, a QR. (Two
+    earlier scripted attempts got 409 `request_reused`, the web's text for a request id it can't use; the same call with the
+    page's own id then passed, and a resend replayed as 303. Not explained; it was my script, not reproduced since.)
+  - The same bytes for landlord B's session as signed out.
+  - Revoke → 303, again → 303; the old link 404 with the same body as a made-up token; Create again → a new token.
+  - Void → 303; the link 404 with the same body; the bill page has no share card; Create on it → 409.
+- Attack (access and personal data):
+  - Landlord B's session on A's `POST /bills/{id}/link`, `/link/revoke` and `POST /buildings/{id}/bank` → 404 each.
+  - Signed out `POST /bills/{id}/link` → 303 `/login`; cross-site revoke with A's session → 403. Admin → 404
+    (`TestLinksNeedLandlord`).
+  - `/b/abc`, a 42-character token, `/b/`, a 44-character token, a made-up one → 404, one body. `POST /b/{token}` → 404.
+  - The public HTML holds none of the representative's name, the landlord's name or phone, and nothing from another host.
+  - `activity_log` for A: 3 `bill_links` rows and 1 bank change, `private_changed` set; no token, account number or holder in
+    any row. Server log: no token, account, holder, name or phone.
+- ACs: AC-1, AC-3 … AC-18 pass (the tests in §1 plus the calls above). **AC-2 is open:** `TestPayloadGolden` skips until DEC-4's
+  real bank-app sample, so the payload layout is checked only against third-party sources until then.
+
 - Human checks (only a person can do them) · Result: [blank until the owner reports it]
   1. Two different Vietnamese bank apps scan the code on screen and show the right account, holder, amount and message.
   2. On a 360 px phone and her iPad, both languages: room, month, what is left, the QR and the bank details on the first screen; a
-     screenshot of it scans too.
+     screenshot of it scans too. The renter page's icons show as icons, not squares (older iPads use the `-webkit-mask` fallback).
   3. On an iPhone and an Android phone, Share on the bill page offers Zalo, and the link opens the page.
