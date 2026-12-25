@@ -30,7 +30,9 @@ Three deliberate exceptions, each with its own test:
 1. **Login tables** (`users`, `memberships`, `sessions`, `login_attempts`, `login_waits`, `admin_sessions`) are read before the landlord is known.
    `account_audit` is not landlord-owned and `app` can't touch it. `landlords` has one extra policy, for `accounts` only.
 2. **Reference tables** (`tariffs`, `tariff_tiers`, `vat_rates`) are shared. `app` can only read them.
-3. **The public bill page** has no login. One database function takes the link's token and returns only that page's fields.
+3. **The public bill page** has no login. One database function turns a live link's token into its landlord and bill, and nothing
+   else; the request then reads that one bill under the normal landlord policies, and the page shows only its public fields
+   (SPEC-09 DEC-1, checked by a test on the page's HTML).
 
 Test for every route: log in as landlord A, use landlord B's ids, expect 404 and no change in B's data. A second test lists all tables with a
 `landlord_id` and checks for a forced policy outside the named login exceptions. Test those exceptions separately.
