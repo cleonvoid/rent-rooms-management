@@ -1,6 +1,6 @@
 # PLAN-10: Move-out settlement
 
-Status: Building (C-10-001) — next: acceptance tests on skeletons, seen failing
+Status: Building (C-10-002) — next: migration 13 and its rule tests, then stop with the C-10-003 mock-up
 Approved by the owner on 2026-12-25 (revision 2): §0 as recommended, SPEC-10 revision 3, DEC-6 (a).
 Spec: docs/spec/SPEC-10.md (approved 2026-12-25, revision 2; revision 3 asked here)
 Branch: `feat/10-move-out`
@@ -44,6 +44,16 @@ Expected reasons to fail: `42P01` (`move_outs`), `42703` (`kind`, `method` on de
   in the test (`today` passed in, as rows 6 and 7 do). Races commit on a fresh `env.NewLandlord(t)`.
 - **Hand arithmetic** for AC-1 is written in the test as constants with the sum beside them (3,100,000 × 15 / 31 = 1,500,000).
 
+Seen failing on 2026-12-25 (C-10-001): all 32 new test functions fail, each for an expected reason, and none for another:
+- 3 on the missing table (`42P01` for `move_outs`: `TestMigration13`, `TestMovedOutRules`, `TestPaperThenMoveOutRules`);
+- 24 on `moveouts: not implemented` (38 occurrences, subtests included);
+- 5 HTTP tests on missing page text or the old paper page (`page lacks "data-settlement-total=…"`, `no name="date" value`,
+  `status 200, want 303`).
+
+`go test -count=1 -skip '<the 32>' ./...` → acceptance ok (40.2 s), cmd/server, internal/auth, internal/vietqr, internal/web ok.
+Two tests were added while writing them, both on C-10-005: `TestMoveOutOnceConcurrent` (AC-8's two sessions, split from
+`TestMoveOutOnce` so it commits) and `TestBillsAfterMoveOut` (FR-12: `bills.Void` and `bills.Adjust` refusals).
+
 | AC | Test (card that turns it green) |
 |---|---|
 | AC-1 | `TestSettlementLines` (004: 16 January, rent, usage, full fees, override, meter replacement) · `TestMoveOutFreesRoom` (005) |
@@ -53,10 +63,10 @@ Expected reasons to fail: `42P01` (`move_outs`), `42703` (`kind`, `method` on de
 | AC-5 | `TestNotebookMoveOutPreview` (004) · `TestNotebookMoveOutStored` (005) |
 | AC-6 | `TestSettlementElectricityUnchecked` (004: reasons and box) · `TestLaterInvoiceCountsSettlement` (005) |
 | AC-7 | `TestSettlementInvoiceEnteredPreview` (004: covered excess blocks, mixed → "Not checked") · `TestSettlementInvoiceEnteredReview` (005: the review lists it) |
-| AC-8 | `TestMoveOutOnce` (005: retry, concurrent, other input incl. a deduction → 409, a reading saved after the page → 409, a late retry after an undo → the old result and no new move-out, void retried) · `TestMoveOutRollback` (005: a temporary failing trigger on `deposit_entries` in a throwaway database → no `move_outs`, bill or `moved_out_on`) · `TestMoveOutRaces` (005: against a payment, a monthly issue, a reading save and the first invoice save; no deadlock) |
+| AC-8 | `TestMoveOutOnceConcurrent` (005) · `TestMoveOutOnce` (005: retry, concurrent, other input incl. a deduction → 409, a reading saved after the page → 409, a late retry after an undo → the old result and no new move-out, void retried) · `TestMoveOutRollback` (005: a temporary failing trigger on `deposit_entries` in a throwaway database → no `move_outs`, bill or `moved_out_on`) · `TestMoveOutRaces` (005: against a payment, a monthly issue, a reading save and the first invoice save; no deadlock) |
 | AC-9 | `TestMoveOutDate` (005) |
 | AC-10 | `TestUndoMoveOut` (005) · `TestReissueMonthlyAfterUndo` (005: a settlement voided, then the month issued as a monthly bill; replacement lookup by type) |
-| AC-11 | `TestMovedOutRules` (002: direct SQL as `app`) · `TestMovedOutGo` (006: `rental` and `readings` calls on a moved-out contract → their refusal reasons, never a raw database error) · `TestMovedOutAllowed` (006: payment, Who owes with representative, payment reversal guard, no negative paid) · `TestMovedOutRoutes` (007: 409 not 503, monthly bill shows no void or adjustment form) |
+| AC-11 | `TestMovedOutRules` (002: direct SQL as `app`) · `TestBillsAfterMoveOut` (005) · `TestMovedOutGo` (006: `rental` and `readings` calls on a moved-out contract → their refusal reasons, never a raw database error) · `TestMovedOutAllowed` (006: payment, Who owes with representative, payment reversal guard, no negative paid) · `TestMovedOutRoutes` (007: 409 not 503, monthly bill shows no void or adjustment form) |
 | AC-12 | `TestPaperThenMoveOutRules` (002: direct inserts) · `TestPaperThenMoveOutPage` (007: no paper settle offered; an existing paper settlement shows and undoes as before) |
 | AC-13 | `TestMigration13` (002) · `TestMoveOutLog` (005) · `TestRefundLog` (006) · `TestMoveOutNoPersonalData` (007: server log) |
 | AC-14 | `acceptance/i18n_test.go` (existing; deduction labels on the landlord and public bill) |
