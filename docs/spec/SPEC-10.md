@@ -71,9 +71,11 @@ Intent: docs/intent/INTENT-10.md (approved 2026-12-25, revision 2; Q-63 (c), Q-6
 
   In either case, or both, the line shows "Not checked" with the reason, and she ticks "Issue with electricity not checked" to
   release it. The snapshot records that it was not checked and why. A priced comparison below the flat amount still needs her
-  acknowledgement (SPEC-06 FR-8): that is a known excess, not an unchecked one. When the building's invoice for that month is
+  acknowledgement (SPEC-06 FR-8): that is a known excess, not an unchecked one. She gives it on
+  the move-out page itself, for the settlement's own amounts, since the full month's comparison may be held (FIX-06). When the building's invoice for that month is
   already entered, the cap check runs with this charge counted: a covered excess blocks it (`invoice_excess`); a mixed excess (some
-  charge unclear) doesn't hold it but shows "Not checked" with that reason, released by the same box (DEC-5). A `metered_tiered` line that can't be priced stays held, and the
+  charge unclear) doesn't hold it but shows "Not checked" with that reason, released by the same box (DEC-5), for a
+  `metered_tiered` line too (FIX-10, owner's OK 2026-12-25). A `metered_tiered` line that can't be priced stays held, and the
   settlement waits. → OUT-1
 - [FR-7] **Later invoice**: a settlement bill's electricity line counts as an issued charge under the building's invoice for its
   month, as a monthly bill's does. An invoice entered or corrected later that puts issued covered charges above it blocks further
@@ -139,7 +141,8 @@ Intent: docs/intent/INTENT-10.md (approved 2026-12-25, revision 2; Q-63 (c), Q-6
 - [FR-16] **Undo** (Q-69): voiding the settlement bill (row 6 void, with its reason) undoes the move-out in the same transaction. A
   move-out with no bill (FR-9) is undone with "Undo move-out". Both:
   - are refused (409, with the reason) while a refund or credit return isn't reversed, while a later contract that isn't cancelled
-    exists in the room (started or still to come), or once the room is archived (SPEC-04 FR-11);
+    exists in the room (started or still to come), once the room is archived (SPEC-04 FR-11), or while someone of the contract is
+    in another contract (FIX-25);
   - reverse the deposit application the move-out made, if it isn't reversed already, with its payment (SPEC-07 FR-10);
   - write an undo `move_outs` entry naming the move-out, clear `moved_out_on`, and unlock the final readings when no other live bill
     links them.
@@ -185,6 +188,7 @@ approved mock-up (DEC-4).
 |---|---|---|
 | `GET /contracts/{id}/move-out?date=&damage=&cleaning=&other_fee=` | Date, deductions as typed (C6), final reading cells, deductions, the settlement preview (lines, problems, "Not checked"), balance, deposit held, refund or debt remaining, boxes. No date → today | 404; a settled, cancelled or moved-out contract → the contract page |
 | `POST /contracts/{id}/move-out` | `date`, `request_id`, deductions, `notebook_checked`, `electricity_unchecked`, fingerprint (FR-8) | 409 changed, problem, request reused; 422 date or amount |
+| `POST /contracts/{id}/move-out/ack` | `date`, deductions, `flat`, `comparison` (FR-6, FIX-06) | 409 changed amounts |
 | `POST /contracts/{id}/move-out/undo` | `move_out` id, `request_id` (FR-16, no bill) | 409 refund or return live, later contract, archived room, not current |
 | `POST /bills/{id}/void` | unchanged route; a settlement bill's form adds `request_id` and the void also undoes the move-out (FR-16) | as above, plus row 6's |
 | `POST /contracts/{id}/refund` · `/refund/{eid}/reverse` | `amount`, `method`, `date`, `request_id` (FR-13) | 409 not moved out, above held, already reversed; 422 |
@@ -316,7 +320,8 @@ The paper move-out route (`POST /contracts/{id}/move-out` today) is replaced (FR
   application: `move_outs` is insert-only and is written before the application.
 - C3: DEC-6 on amounts above the 1,000,000,000 cap.
 - C4: a credit return's method is cash or transfer, by a CHECK.
-- C5: Move out is disabled while a final reading is unsaved, saving or in conflict, and the preview reloads after a save.
+- C5: Move out is disabled while a final reading is unsaved, saving or in conflict, and the preview reloads after a save, once she
+  has left the fields (FIX-19).
 - C6 (owner, 2026-12-25, from the C-10-003 review): the move-out page takes the deductions in its query too, so "Recalculate"
   shows them in the preview before Move out; a changed date or deduction disables Move out until recalculated.
 

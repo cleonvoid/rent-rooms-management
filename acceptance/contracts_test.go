@@ -344,6 +344,12 @@ func TestOddNames(t *testing.T) {
 	c := h.let(t, h.p1, h.letForm(t, h.p1, "2027-03-05", nil))
 	tenant := one(t, s.env, `SELECT tenant_id::text FROM contract_occupants WHERE contract_id = $1`, c)
 	wantStatus(t, h.b.send("/tenants/"+tenant, url.Values{"full_name": {"A\x00B"}}), http.StatusUnprocessableEntity)
+	// FIX-27: what she typed in the other fields stays.
+	r := h.b.send("/tenants/"+tenant, url.Values{"full_name": {"A\x00B"}, "phone": {"0912 000 111"}})
+	wantIn(t, r, `value="0912 000 111"`, `id="edit" open`, messages(t, "vi")["form.error_text"])
+	r = h.b.send("/rooms/"+h.p1, url.Values{"name": {"A\x00B"}, "list_rent": {"3.210.000"}})
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	wantIn(t, r, `value="3.210.000"`, messages(t, "vi")["form.error_text"])
 }
 
 // AC-5: deposit routes: received, replay, mismatch, reversal and its refusals, input errors.

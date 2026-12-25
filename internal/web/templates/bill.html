@@ -16,7 +16,7 @@
         {{if .Rep}}<p class="row-detail"><span>{{t "bill.rep"}}</span> {{.Rep}}</p>{{end}}
         {{if .Live}}<p class="status status-on"><span>{{t "bill.issued_on"}}</span> {{date .IssuedAt}}</p>{{end}}
       </div>
-      {{if and .Reason (not .Live)}}<div class="alert alert-error" role="alert" data-reason="{{.Reason}}">
+      {{if and .Reason (or .Frozen (not .Live))}}<div class="alert alert-error" role="alert" data-reason="{{.Reason}}">
         {{template "error-icon"}}
         <p>{{t .Form.Key}}</p>
       </div>{{end}}
@@ -68,7 +68,7 @@
       {{if and .Live (not .Frozen)}}<section class="inline-card" aria-labelledby="adj-h">
         <h2 id="adj-h" class="card-title">{{t "adj.title"}}</h2>
         <form class="stack-form" method="post" action="/bills/{{.ID}}/adjustments" novalidate>
-          <input type="hidden" name="request_id" value="{{or (.Form.V "request_id") rid}}">
+          <input type="hidden" name="request_id" value="{{rid}}">
           <fieldset class="choice-group">
             <legend>{{t "adj.direction"}}</legend>
             {{$d := .Form.V "dir"}}

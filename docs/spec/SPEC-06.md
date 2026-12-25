@@ -98,8 +98,8 @@ Intent: docs/intent/INTENT-06.md (approved 2026-12-24; Q-6 rent half, Q-17, Q-40
   charges are covered by their facts and can't be marked otherwise in a review; wrong facts are fixed on the Contract page. The
   review stores the invoice and its version, every counted charge (contract, amount, covered), the basis, who and when. It is current
   only while the invoice version and the set of (contract, amount) of the counted charges are exactly the same; anything else (a
-  changed amount, a new, removed or voided charge, a corrected invoice) makes it stale (`invoice_review_stale`). With a current review, the covered charges are checked against the invoice: above
-  → blocked `invoice_excess`; at or below → passes. → OUT-4
+  changed amount, a new, removed or voided charge, a corrected invoice) makes it stale (`invoice_review_stale`). With a current review, the covered charges (by the review, or by their facts now: FIX-08) are checked against the invoice: above
+  → blocked `invoice_excess`, and she can review again when the facts alone aren't above it (FIX-08); at or below → passes. → OUT-4
 
 ### Issue
 
@@ -112,7 +112,7 @@ Intent: docs/intent/INTENT-06.md (approved 2026-12-24; Q-6 rent half, Q-17, Q-40
   override on a month that already has a live bill is refused. → OUT-7
 - [FR-15] **Issue all ready** (one tap): the form carries a new request id and, per ready bill, its contract and a fingerprint of
   what she saw: a hash of every line (code, quantity, unit price, amount) and every reading value used. Lock order, always: the
-  invoice row (`FOR UPDATE`) first when the group has electricity, then its contracts (`FOR UPDATE`) in ascending id. The bill is
+  building (FIX-09), the invoice row (`FOR UPDATE`) first when the group has electricity, then its contracts (`FOR UPDATE`) in ascending id. The bill is
   then recalculated: a different fingerprint or a new problem skips it with the reason ("changed, check again"); otherwise it is
   inserted with its lines, snapshot and reading links. Each invoice group is checked as a whole inside its transaction (FR-11), counting the bills
   already issued. Bills without electricity each commit alone. The result page lists issued and skipped bills with reasons. → OUT-5

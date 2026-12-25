@@ -127,8 +127,8 @@ Rough time: 12–16 hours of agent time, plus the waits at six stops.
   stay open after a move-out (FR-12), so the answer is the same; C-10-004 tests it, and uses D − 1 if not.
 - **No invoice row to lock.** A settlement issued "not checked" can race the building's first invoice save. Either order leaves a
   valid state: if the invoice commits first, the move-out sees it and runs the cap check (DEC-5). If the settlement commits first, the
-  invoice counts it as an issued charge, and further issuing under it is blocked when there is an excess (FR-7). No extra lock;
-  `TestMoveOutRaces` runs both orders.
+  invoice counts it as an issued charge, and further issuing under it is blocked when there is an excess (FR-7). `TestMoveOutRaces`
+  runs both orders. A third step, an issue under that invoice before the settlement commits, needs the building lock (FIX-09).
 - **Old migration tests.** `TestMigration10` to `12` insert payments with raw SQL (`insertPayment`) on older schema versions. `kind`
   has a default and no helper reads it there; 002 reruns them.
 - **The balance formula changes** (payments `kind`). `Load` and `Owes` share `netPaid`. Row 7's payment tests run again in 006.

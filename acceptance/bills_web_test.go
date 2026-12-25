@@ -38,6 +38,7 @@ import (
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 	"github.com/cleonvoid/rent-rooms-management/internal/bills"
+	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 	"github.com/cleonvoid/rent-rooms-management/internal/testdb"
 )
 
@@ -331,4 +332,53 @@ func TestBillsNeedLandlord(t *testing.T) {
 	}
 	routes := append([]route{{"GET", "/bills?month=2027-01", nil}}, billRoutes(t, s, h, ids[0], "00000000-0000-0000-0000-000000000000")...)
 	needLandlord(t, s, owner, h.l.ID, routes)
+}
+
+// FIX-08: when her review is what puts the covered charges above the invoice, she can review again on the page; when the facts
+// alone do, no review is offered (SPEC-06 AC-7).
+func TestReviewAgainOnExcess(t *testing.T) {
+	s := newServer(t, opts{env: vatEnv(t), clock: at(2027, 2, 3)})
+	fam := lease{room: "F1", start: "2025-01-01", rent: 1_000_000, people: 3, category: "family", declared: 3, representName: "Gia Đình Thử"}
+	fam2 := fam
+	fam2.room, fam2.representName = "F2", "Gia Đình Thử Hai"
+	h, b := webHouse(t, s, fam, fam2)
+	f, g := h.extra["F1"].id, h.extra["F2"].id
+	var inv bills.Invoice
+	committedSuper(t, s.env, h.l, func(tx pgx.Tx) {
+		seedBill(t, tx, h.l, h.bb.id, "2027-01-01", rentLine(1000))
+		seedBill(t, tx, h.l, f, "2027-01-01", rentLine(1000), h.elecLine(50_000))
+		seedBill(t, tx, h.l, g, "2027-01-01", rentLine(1000), h.elecLine(100_000))
+		inv = invoice(t, tx, h.b1, jan, 350_000)
+	})
+	review := func(answers url.Values) {
+		t.Helper()
+		v := url.Values{"version": {"1"}, "month": {"2027-01"}, "basis": {bills.BasisCheckedWithEVN},
+			"seen_" + h.a.id: {"240000"}, "seen_" + f: {"50000"}, "seen_" + g: {"100000"}}
+		for k, x := range answers {
+			v[k] = x
+		}
+		wantStatus(t, b.send("/evn-invoices/"+inv.ID+"/review", v), http.StatusSeeOther)
+	}
+	review(url.Values{"covered_" + f: {"no"}, "covered_" + g: {"yes"}})
+	wantIn(t, b.get("/bills?month=2027-01"), `data-invoice-status="ok"`)
+	yes, no, three := true, false, int64(3)
+	committed(t, s.env, h.l, func(tx pgx.Tx) {
+		ok(t, "F1 is a student", rental.ChangeFacts(t.Context(), tx, f, day(2027, 1, 20),
+			rental.Facts{Category: billing.Student, FullyDeclared: &yes, DeclaredPeople: &three, DirectSupplier: &no}))
+	})
+	page := b.get("/bills?month=2027-01")
+	wantIn(t, page, `data-invoice-status="excess"`, `action="/evn-invoices/`+inv.ID+`/review"`, `name="covered_`+g+`"`)
+	if strings.Contains(page.body, `name="covered_`+f+`"`) {
+		t.Error("asks about F1, whose facts decide")
+	}
+	review(url.Values{"covered_" + g: {"no"}})
+	wantIn(t, b.get("/bills?month=2027-01"), `data-invoice-status="ok"`)
+	committed(t, s.env, h.l, func(tx pgx.Tx) {
+		must[bills.Invoice](t, "lower invoice")(bills.SaveInvoice(t.Context(), tx, bills.InvoiceEdit{BuildingID: h.b1, Month: jan, KWh: 500, Amount: 200_000, Version: 1}))
+	})
+	page = b.get("/bills?month=2027-01")
+	wantIn(t, page, `data-invoice-status="excess"`)
+	if strings.Contains(page.body, "/review\"") {
+		t.Error("a review is offered when the facts alone are above the invoice")
+	}
 }

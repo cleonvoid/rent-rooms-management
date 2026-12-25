@@ -72,7 +72,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		number = phone // a malformed number is an ordinary failure, throttled under what was typed
 	}
 	var res attempt
-	err = a.inTx(r.Context(), "", "", func(tx pgx.Tx) error {
+	err = a.passwordTx(r.Context(), func(tx pgx.Tx) error {
 		var err error
 		res, err = a.signIn(r.Context(), tx, auth.Key(a.LoginKey, auth.ClientAddr(r, a.TrustedProxy)),
 			auth.Key(a.LoginKey, number), number, valid, password, cookieLang(r, pendingLangCookie))
@@ -125,10 +125,7 @@ func (a *app) signIn(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte, n
 			return attempt{}, err
 		}
 	}
-	ok, err := a.verify(ctx, hash, password)
-	if err != nil {
-		return attempt{}, err
-	}
+	ok := auth.Verify(hash, password)
 	if a.PasswordChecked != nil {
 		a.PasswordChecked()
 	}
@@ -194,8 +191,9 @@ func (a *app) removeOldSignIns(ctx context.Context) {
 // waitFor takes the locks for the address and the number, address first, so concurrent attempts can't pass a limit, and
 // returns how long either must still wait (DEC-4); 0 lets the attempt go on. Used by sign-in and Admin confirmations.
 func (a *app) waitFor(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte) (time.Duration, error) {
-	for _, k := range [][]byte{addrKey, phoneKey} {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(binary.BigEndian.Uint64(k))); err != nil {
+	// Two lock classes, 1 and 2: a typed "number" that is another client's address must not take that client's lock.
+	for i, k := range [][]byte{addrKey, phoneKey} {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1::int, $2::int)`, int32(i+1), int32(binary.BigEndian.Uint32(k))); err != nil {
 			return 0, err
 		}
 	}
@@ -222,16 +220,16 @@ func (a *app) waitFor(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte) 
 	return wait, nil
 }
 
-// verify checks a password with at most 4 hashes at once (PLAN-01 §4). A client that left doesn't keep its connection and
-// locks while waiting for a slot.
-func (a *app) verify(ctx context.Context, hash, password string) (bool, error) {
+// passwordTx runs a password check's transaction, at most 4 at once (PLAN-01 §4). The slot comes before the connection, so
+// waiting checks don't hold the connections pages need; a client that left stops waiting.
+func (a *app) passwordTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	select {
 	case a.hashSlots <- struct{}{}:
 	case <-ctx.Done():
-		return false, ctx.Err()
+		return ctx.Err()
 	}
 	defer func() { <-a.hashSlots }()
-	return auth.Verify(hash, password), nil
+	return a.inTx(ctx, "", "", fn)
 }
 
 // recordFailure counts a failure for the address and the number; every 5th consecutive one for the number starts a wait (DEC-4).

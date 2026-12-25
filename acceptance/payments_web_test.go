@@ -265,3 +265,21 @@ func TestPaymentsNeedLandlord(t *testing.T) {
 	routes := append([]route{{"GET", "/owes", nil}}, paymentRoutes(t, h, paid, "00000000-0000-0000-0000-000000000000")...)
 	needLandlord(t, s, owner, h.l.ID, routes)
 }
+
+// FIX-21: after "already sent" the form has a new request id, so sending it again works.
+func TestReusedRequestIDNotRepeated(t *testing.T) {
+	_, h, b, bill := payWebHouse(t)
+	again := func(path string, f url.Values, change, value string) {
+		t.Helper()
+		b.sent(path, f)
+		used := f.Get("request_id")
+		f.Set(change, value)
+		r := b.send(path, f)
+		wantStatus(t, r, http.StatusConflict)
+		wantNotIn(t, r, used)
+		f.Set("request_id", attr(t, r, `name="request_id" value`))
+		b.sent(path, f)
+	}
+	again("/contracts/"+h.c.id+"/payments", payForm(t, b, h.c.id, "contract", "1.000"), "amount", "2.000")
+	again("/bills/"+bill+"/adjustments", url.Values{"request_id": {newUUID(t, nil)}, "dir": {"minus"}, "reason": {"discount"}, "amount": {"1.000"}}, "amount", "2.000")
+}

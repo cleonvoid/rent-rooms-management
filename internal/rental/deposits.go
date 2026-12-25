@@ -440,6 +440,11 @@ func UndoSettlement(ctx context.Context, tx pgx.Tx, requestID, contractID, settl
 	if archived {
 		return &Error{Reason: RoomArchived}
 	}
+	if away, err := Elsewhere(ctx, tx, contractID, on); err != nil {
+		return err
+	} else if away {
+		return &Error{Reason: TenantElsewhere}
+	}
 	if _, err := tx.Exec(ctx, `UPDATE contracts SET moved_out_on = NULL WHERE id = $1`, contractID); err != nil {
 		if db.ErrCode(err) == "23P01" { // a contract created meanwhile starts after the move-out; room FOR SHARE doesn't stop it
 			return &Error{Reason: LaterContract}

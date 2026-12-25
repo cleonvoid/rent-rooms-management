@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/cleonvoid/rent-rooms-management/internal/admin"
 	"github.com/cleonvoid/rent-rooms-management/internal/testdb"
 )
@@ -249,5 +251,54 @@ func TestWaitStartsAfterTheCheck(t *testing.T) {
 	wantStatus(t, r, http.StatusTooManyRequests)
 	if got := r.Header.Get("Retry-After"); got != "900" {
 		t.Errorf("Retry-After %s right after the 5th failure, want 900", got)
+	}
+}
+
+// FIX-14: sign-ins waiting for their password check leave database connections for the pages.
+func TestSignInsLeaveConnections(t *testing.T) {
+	cfg := must[*pgxpool.Config](t, "config")(pgxpool.ParseConfig(testdb.Open(t).AppURL))
+	cfg.MaxConns = 6
+	pool := must[*pgxpool.Pool](t, "pool")(pgxpool.NewWithConfig(t.Context(), cfg))
+	t.Cleanup(pool.Close)
+	var slow atomic.Bool
+	release := make(chan struct{})
+	s := newServer(t, opts{pool: pool, hook: func() {
+		if slow.Load() {
+			<-release
+		}
+	}})
+	_, b := signedIn(t, s)
+	slow.Store(true)
+	var wg sync.WaitGroup
+	for range 12 {
+		x := s.browser(t)
+		wg.Go(func() { x.login(testdb.Phone(), "wrong-password-123") })
+	}
+	time.Sleep(700 * time.Millisecond) // time for all of them to take what they can
+	done := make(chan struct{})
+	go func() { defer close(done); b.get("/buildings") }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Error("a page waits for the sign-ins")
+	}
+	close(release)
+	<-done
+	wg.Wait()
+}
+
+// FIX-24: a phone number that reads like another client's address takes no lock of that client, so two can't block each other.
+func TestSignInLocksDontCross(t *testing.T) {
+	s := newServer(t, opts{})
+	x, y := s.browser(t), s.browser(t)
+	for range 40 {
+		var wg sync.WaitGroup
+		var rx, ry resp
+		wg.Go(func() { rx = x.login(y.addr, "wrong-password-123") })
+		wg.Go(func() { ry = y.login(x.addr, "wrong-password-123") })
+		wg.Wait()
+		if rx.StatusCode == http.StatusServiceUnavailable || ry.StatusCode == http.StatusServiceUnavailable {
+			t.Fatalf("status %d and %d: the two sign-ins blocked each other", rx.StatusCode, ry.StatusCode)
+		}
 	}
 }

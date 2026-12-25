@@ -286,15 +286,15 @@ func checkCap(ctx context.Context, tx pgx.Tx, buildingID string, month time.Time
 		c.Status = InvoiceReviewNeeded
 		return c, nil
 	}
-	want := map[string]int64{}
+	want, byFacts := map[string]int64{}, map[string]bool{}
 	for _, ch := range charges {
-		want[ch.ContractID] = ch.Amount
+		want[ch.ContractID], byFacts[ch.ContractID] = ch.Amount, ch.Covered
 	}
 	// Only the latest review counts, so a superseded one can't apply again when amounts return to what it saw.
 	saw, cov := map[string]int64{}, int64(0)
 	for _, it := range items {
 		saw[it.contract] = it.amount
-		if it.covered {
+		if it.covered || byFacts[it.contract] { // facts confirmed after the review count too (FR-11)
 			cov += it.amount
 		}
 	}

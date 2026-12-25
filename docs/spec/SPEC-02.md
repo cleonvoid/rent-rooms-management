@@ -106,7 +106,8 @@ Primary means the government's own published text. Where only a secondary copy c
   16(2)(b). For a calendar month it ends on the 7th of the next month. The rate is chosen as DEC-9 (d) describes:
   - a reconciliation date, whenever one is given, is checked first: outside the window → `invalid_vat_date`; no confirmed rate on it →
     `no_vat_rate`; otherwise its rate is used, even when the window has only one rate;
-  - no date given, and one confirmed rate covers every day of the window → that rate;
+  - no date given, and one confirmed rate covers every day of the window → that rate (two rows with the same rate count as one:
+    FIX-17);
   - no date given, and some days of the window have a confirmed rate but not one single rate for all → hold (`vat_date_unconfirmed`);
   - no date given, and no day of the window has a confirmed rate → `no_vat_rate` with the window's first day.
 

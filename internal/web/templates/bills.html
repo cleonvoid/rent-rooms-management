@@ -152,10 +152,11 @@
   </dl>
   {{if eq .Status "ok"}}<p class="status status-on"><strong>{{t "inv.ok"}}</strong> <span>{{t "inv.ok_body"}}</span></p>
   {{else if eq .Status "excess"}}<div class="alert alert-error" role="alert">{{template "error-icon"}}
-    <p><strong>{{t "inv.excess"}}</strong> <span>{{printf (t "inv.excess_body") (money .Covered) (money .Excess)}}</span></p></div>
+    <p><strong>{{t "inv.excess"}}</strong> <span>{{printf (t "inv.excess_body") (money .Covered) (money .Excess)}}</span>{{if .ReviewID}} <span>{{t "inv.review_again"}}</span>{{end}}</p></div>
   {{else if not .Open}}<div class="alert alert-warn" role="alert">{{template "error-icon"}}
-    <p><strong>{{if eq .Status "stale"}}{{t "inv.stale"}}{{else}}{{t "inv.review"}}{{end}}</strong> <span>{{printf (t "inv.review_body") (money .Over) (money .Covered)}}</span></p></div>
-  <form class="stack-form" method="post" action="/evn-invoices/{{.Invoice.ID}}/review" novalidate>
+    <p><strong>{{if eq .Status "stale"}}{{t "inv.stale"}}{{else}}{{t "inv.review"}}{{end}}</strong> <span>{{printf (t "inv.review_body") (money .Over) (money .Covered)}}</span></p></div>{{end}}
+  {{/* An excess with a review came from its answers, not from the facts alone: she may answer again (FIX-08). */}}
+  {{if and (not .Open) (or (eq .Status "review") (eq .Status "stale") (and (eq .Status "excess") .ReviewID))}}<form class="stack-form" method="post" action="/evn-invoices/{{.Invoice.ID}}/review" novalidate>
     <input type="hidden" name="version" value="{{.Invoice.Version}}">
     <input type="hidden" value="{{.Month.Format "2006-01"}}" name="month">
     {{range .Charges}}<input type="hidden" name="seen_{{.ContractID}}" value="{{.Amount}}">

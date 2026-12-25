@@ -29,12 +29,13 @@
   }
   function store(key, entry) {
     memory[key] = entry;
-    if (!storageOK) return;
-    try { localStorage.setItem(key, JSON.stringify(entry)); } catch (e) { storageOK = false; showStorage(); }
+    if (storageOK) try { return localStorage.setItem(key, JSON.stringify(entry)); } catch (e) { storageOK = false; showStorage(); }
+    forget(key); // never an older number than the one on screen: it would come back, and be sent, after a reload
   }
+  function forget(key) { try { localStorage.removeItem(key); } catch (e) { /* nothing kept */ } }
   function drop(key) {
     delete memory[key];
-    if (storageOK) try { localStorage.removeItem(key); } catch (e) { /* nothing kept */ }
+    forget(key);
   }
   function showStorage() { document.querySelector("[data-storage-alert]").hidden = storageOK; }
 
@@ -271,9 +272,10 @@
   // ---- the page lines ----
   let signedOut = false;
   function counts() {
-    let pending = 0;
+    let pending = 0, refused = 0;
     const torn = [];
     cells.forEach(function (c) {
+      if (c.refused) refused++;
       const e = load(c.key);
       if (e && !e.done && !e.refused) (e.conflict ? torn.push(c) : pending++);
     });
@@ -296,7 +298,7 @@
     });
     const count = document.querySelector("[data-left]");
     if (count) count.textContent = left ? plural("left", left) : T.done;
-    main.dispatchEvent(new CustomEvent("readings:state", { bubbles: true, detail: { busy: pending + torn.length } }));
+    main.dispatchEvent(new CustomEvent("readings:state", { bubbles: true, detail: { busy: pending + torn.length + refused } }));
   }
 
   // ---- retries: load, a timer, online, the page shown again ----
@@ -320,7 +322,7 @@
 
   // "Next" on the keyboard: electricity → water → next room (ux.md §3).
   main.addEventListener("keydown", function (ev) {
-    if (ev.key !== "Enter" || !ev.target.matches("input")) return;
+    if (ev.key !== "Enter" || !ev.target.matches("[data-cell] input")) return; // on the move-out page, Enter in a deduction recalculates
     ev.preventDefault();
     const seq = Array.from(main.querySelectorAll("input:not([disabled])")).filter(function (el) { return el.offsetParent !== null; });
     const next = seq[seq.indexOf(ev.target) + 1];

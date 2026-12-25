@@ -172,7 +172,7 @@ func (a *app) confirmPage(action string) func(http.ResponseWriter, *http.Request
 // client address it returns the wait without checking; a wrong one counts against both, never against the landlord (FR-11),
 // and is audited as failed; the right one clears the Admin's wait. It runs before, and apart from, the change (PLAN-01 §1).
 func (a *app) checkAdminPassword(r *http.Request, s session, action, landlordID, password string) (wait time.Duration, ok bool, err error) {
-	err = a.inTx(r.Context(), "", "", func(tx pgx.Tx) error {
+	err = a.passwordTx(r.Context(), func(tx pgx.Tx) error {
 		var phone, hash string
 		if err := tx.QueryRow(r.Context(), `SELECT phone, password_hash FROM users WHERE id = $1`, s.userID).Scan(&phone, &hash); err != nil {
 			return err
@@ -182,9 +182,7 @@ func (a *app) checkAdminPassword(r *http.Request, s session, action, landlordID,
 		if wait, err = a.waitFor(r.Context(), tx, addrKey, phoneKey); err != nil || wait > 0 {
 			return err
 		}
-		if ok, err = a.verify(r.Context(), hash, password); err != nil {
-			return err
-		}
+		ok = auth.Verify(hash, password)
 		if a.PasswordChecked != nil {
 			a.PasswordChecked()
 		}

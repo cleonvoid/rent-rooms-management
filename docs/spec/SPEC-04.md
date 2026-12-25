@@ -29,7 +29,7 @@ Intent: docs/intent/INTENT-04.md (approved 2026-12-24, Q-7, Q-12 and Q-26 to Q-3
   Only deleting every contract (FR-12) frees the setup again, since nothing then depends on it. → OUT-2, OUT-3
 - [FR-2] **New contract** on a room: move-in date, agreed rent, vehicle count, at least one tenant (new, or picked from her existing
   tenants) with one marked as representative, the EVN facts with the planned end (FR-9), starting readings (FR-6), and a deposit
-  received (optional). Only a room that is
+  received (optional). A tenant is in one contract at a time, stays still to come included (FIX-18). Only a room that is
   neither archived nor under repair, in a building she owns (Q-33). → OUT-1
 - [FR-3] A contract whose move-in date is before the first period is **existing**: it keeps its real move-in date, gets no bill,
   adjustment or payment for earlier months, and its starting readings are the last ones billed on paper, dated the first day of the
@@ -76,7 +76,7 @@ Intent: docs/intent/INTENT-04.md (approved 2026-12-24, Q-7, Q-12 and Q-26 to Q-3
   its amounts are shown as "settled on paper on <date>". Each settlement is an append-only entry (DEC-5). **Undo** is an entry that
   names the settlement it undoes, at most once; an undo naming a settlement that is no longer the current one gets 409. Undo is
   refused (409, with the reason) when any contract that isn't cancelled starts on or after the move-out date, started or still to
-  come, or when the room has been archived since. A deposit change and a settlement on the same contract are serialized by
+  come, when the room has been archived since, or while a tenant of it is in another contract (FIX-25). A deposit change and a settlement on the same contract are serialized by
   the contract row lock. → OUT-1, OUT-3
 - [FR-12] **A contract entered by mistake** (Q-32): **delete** while nothing refers to it except its own starting readings, terms and
   occupants (no deposit entry, even reversed, and no other reading type); they go with it by `ON DELETE CASCADE`. Otherwise **cancel** with a reason code, allowed when the deposit held

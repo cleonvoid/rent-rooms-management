@@ -99,7 +99,7 @@ Rough time for the whole build: 14–20 hours of agent time, plus the waits at s
 
 ## 4. Risks
 
-- **Lock order, one hierarchy for every path:** invoice row → contract rows in ascending id → bill rows, all `FOR UPDATE`; the
+- **Lock order, one hierarchy for every path:** building row (`FOR NO KEY UPDATE`, issue and move-out, FIX-09) → invoice row → contract rows in ascending id → bill rows, all `FOR UPDATE`; the
   readings save takes the contract `FOR SHARE` before any reading. Issue takes all three levels; void, adjust, override and ack
   take the contract, then (void, adjust) the bill; cancel, settle and delete take the contract. So void and adjust are serialized
   with a settle (DEC-6). The race tests run each pair in both orders; a deadlock fails the test.

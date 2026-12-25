@@ -27,7 +27,7 @@
         <p>{{t "form.not_saved"}}</p>
       </div>{{end}}
       <form class="stack-form" method="post" action="/contracts/{{.ContractID}}/payments" novalidate>
-        <input type="hidden" name="request_id" value="{{or (.Form.V "request_id") rid}}">
+        <input type="hidden" name="request_id" value="{{if .Credit}}{{.Form.V "request_id"}}{{else}}{{rid}}{{end}}">
         <input type="hidden" name="from" value="{{.From}}">
         <input type="hidden" name="bill" value="{{.Bill}}">
         {{if .Credit}}<input type="hidden" name="confirm_credit" value="{{.Credit}}">{{end}}

@@ -35,7 +35,11 @@ func run() error {
 		return errors.New("OWNER_DATABASE_URL is not set")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return errors.New("OWNER_DATABASE_URL is not a valid connection string") // the parse error may echo the password
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return err
 	}

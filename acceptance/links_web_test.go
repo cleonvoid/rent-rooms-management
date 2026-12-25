@@ -364,3 +364,14 @@ func TestPublicURL(t *testing.T) {
 		t.Errorf("with Host evil.test the link is %v, want https://x.test/b/…", m)
 	}
 }
+
+// FIX-16: a form over the size limit is refused, never read as a blank one that clears what is saved.
+func TestOversizedFormKeepsBank(t *testing.T) {
+	s, h, b, _ := payWebHouse(t)
+	path := "/buildings/" + h.b2 + "/bank"
+	b.sent(path, bankForm(bankCode, bankAccount, bankHolder))
+	wantStatus(t, b.send(path, bankForm(bankCode, bankAccount, strings.Repeat("x", 17<<10))), http.StatusRequestEntityTooLarge)
+	if got := one(t, s.env, `SELECT coalesce(bank_code, '') FROM buildings WHERE id = $1`, h.b2); got != bankCode {
+		t.Errorf("bank %q after the refused form, want %q", got, bankCode)
+	}
+}

@@ -573,3 +573,11 @@ func TestComparisonSplit(t *testing.T) {
 	p, err = billing.Compare(billing.Metered{Period: nd, KWh: 120}, family, split(d(2026, 12, 1)))
 	priced(t, "full quota, split", p, err, 127_375, 133_920)
 }
+
+// FIX-17: two rows with one rate are a single rate for the window: a rate extended by a new decision holds no bill.
+func TestVATSameRateTwoRows(t *testing.T) {
+	r := seedOnly()
+	r.VAT = []billing.VATRate{vat8, {ID: "vat-8-extended", BP: 800, From: d(2027, 1, 1), Source: "TEST FIXTURE (invented)"}}
+	p, err := billing.PriceTiered(billing.Metered{Period: period(d(2026, 12, 1), d(2027, 1, 1)), KWh: 120}, billing.Full, r)
+	priced(t, "8% extended by a second row", p, err, 254_750)
+}

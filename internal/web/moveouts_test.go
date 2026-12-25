@@ -14,9 +14,10 @@ import (
 func TestEveryMoveOutReasonHasText(t *testing.T) {
 	keys := []string{"mo.error_request_reused", "mo.error_date", "mo.error_money_date", "mo.error_amount", "mo.error_bill_live",
 		"mo.error_changes_after", "mo.error_settlement_live", "bills.error_" + string(bills.MovedOut), "bills.error_" + string(bills.SettlementBill),
-		"pay.error_" + string(payments.CreditReturned), "contract.error_" + string(rental.MovedOut), "readings.reason_moved_out"}
+		"pay.error_" + string(payments.CreditReturned), "contract.error_" + string(rental.MovedOut), "contract.error_" + string(rental.TenantElsewhere),
+		"readings.reason_moved_out"}
 	for _, r := range []moveouts.Reason{moveouts.Changed, moveouts.NotReady, moveouts.Closed, moveouts.MovedOut,
-		moveouts.NotMovedOut, moveouts.ReturnLive, moveouts.LaterContract, moveouts.RoomArchived, moveouts.NotCurrent, moveouts.AboveHeld,
+		moveouts.NotMovedOut, moveouts.ReturnLive, moveouts.LaterContract, moveouts.TenantElsewhere, moveouts.RoomArchived, moveouts.NotCurrent, moveouts.AboveHeld,
 		moveouts.AboveCredit, moveouts.Reversed} {
 		keys = append(keys, "mo.error_"+string(r))
 	}

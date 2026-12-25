@@ -21,6 +21,7 @@ type Problem string
 const (
 	NotMetered            Problem = "not_metered"            // the kind's rule in force for the room that month isn't metered
 	ReadOnly              Problem = "read_only"              // the contract is cancelled or settled on paper (FR-11)
+	MovedOut              Problem = "moved_out"              // Row.ReadOnly of a contract moved out in the app
 	Missing               Problem = "missing"                // no new reading for the month
 	StartMissing          Problem = "start_missing"          // the cell needs a start reading and has none (FR-6)
 	PreviousMissing       Problem = "previous_missing"       // last month's new reading is missing (FR-4)
@@ -74,7 +75,7 @@ type Row struct {
 	ContractID, BuildingID, BuildingName, RoomID, RoomName string
 	Representative                                         string    // on the last day the contract covers in the month
 	Start                                                  time.Time // the contract's move-in day
-	ReadOnly                                               Problem   // "" or ReadOnly
+	ReadOnly                                               Problem   // "", ReadOnly or MovedOut
 	Cells                                                  []Cell    // electricity first, then water
 }
 
@@ -140,6 +141,9 @@ func list(k *calc, month time.Time) ([]Row, error) {
 		r := Row{ContractID: c.id, BuildingID: c.buildingID, BuildingName: c.buildingName, RoomID: c.roomID, RoomName: c.roomName, Start: c.start}
 		if c.readOnly() {
 			r.ReadOnly = ReadOnly
+			if c.movedOut && !c.settled {
+				r.ReadOnly = MovedOut
+			}
 		}
 		for _, kind := range []string{"electricity", "water"} {
 			on, err := k.metered(c.roomID, kind, month)

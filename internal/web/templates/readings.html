@@ -38,7 +38,7 @@
             {{if .Representative}}<p class="reading-rep">{{tf "readings.rep" .Representative}}</p>{{end}}
             <p class="status status-on reading-all-in" data-all-in{{if or .Missing .ReadOnly}} hidden{{end}}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>{{t "readings.all_in"}}</span></p>
           </div>
-          {{if .ReadOnly}}<p class="status status-off reading-ro"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg><span>{{t "readings.reason_settled"}}</span></p>{{end}}
+          {{if .ReadOnly}}<p class="status status-off reading-ro"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg><span>{{if eq .ReadOnly "moved_out"}}{{t "readings.reason_moved_out"}}{{else}}{{t "readings.reason_settled"}}{{end}}</span></p>{{end}}
           <div class="reading-cells">
             {{range .Cells}}{{template "reading-cell" .}}{{end}}
             {{if eq (len .Cells) 1}}<p class="reading-none">{{if eq (index .Cells 0).Kind "electricity"}}{{t "readings.none_water"}}{{else}}{{t "readings.none_electricity"}}{{end}}</p>{{end}}
@@ -50,7 +50,7 @@
     </main>
   </div>
 </div>
-{{if not .NeedsSetup}}<script src="/static/readings.js"></script>{{end}}
+{{if .Groups}}<script src="/static/readings.js"></script>{{end}}
 </body>
 </html>
 

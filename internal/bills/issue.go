@@ -32,7 +32,7 @@ func Issue(ctx context.Context, pool *pgxpool.Pool, landlordID, userID string, r
 	var groups [][]string
 	err := db.InTx(ctx, pool, landlordID, userID, func(tx pgx.Tx) error {
 		var other bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bills WHERE request_id = $1 AND period <> $2::date)`,
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bills WHERE request_id = $1 AND (period <> $2::date OR type <> 'monthly'))`,
 			r.RequestID, r.Month.Format(time.DateOnly)).Scan(&other); err != nil {
 			return err
 		}
@@ -87,7 +87,7 @@ func Issue(ctx context.Context, pool *pgxpool.Pool, landlordID, userID string, r
 	return out, nil
 }
 
-// issueGroup issues one group under its locks: the invoice row, then the contracts by id (PLAN-06 §4).
+// issueGroup issues one group under its locks: the building, the invoice row, then the contracts by id (PLAN-06 §4).
 func issueGroup(ctx context.Context, tx pgx.Tx, userID string, r IssueRequest, group []string, seen map[string]string) (IssueResult, error) {
 	var out IssueResult
 	month := r.Month.Format(time.DateOnly)
@@ -98,6 +98,10 @@ func issueGroup(ctx context.Context, tx pgx.Tx, userID string, r IssueRequest, g
 	if err := tx.QueryRow(ctx, `SELECT building_id::text FROM contracts WHERE id = $1`, group[0]).Scan(&building); err != nil {
 		return out, err
 	}
+	// The building first: with no invoice yet there is no invoice row to wait on, and its first save may come before the checks.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM buildings WHERE id = $1 FOR NO KEY UPDATE`, building); err != nil {
+		return out, err
+	}
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM evn_invoices WHERE building_id = $1 AND period = $2::date FOR UPDATE`, building, month); err != nil {
 		return out, err
 	}
@@ -105,7 +109,7 @@ func issueGroup(ctx context.Context, tx pgx.Tx, userID string, r IssueRequest, g
 		return out, err
 	}
 	var other bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bills WHERE request_id = $1 AND period <> $2::date)`, r.RequestID, month).Scan(&other); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bills WHERE request_id = $1 AND (period <> $2::date OR type <> 'monthly'))`, r.RequestID, month).Scan(&other); err != nil {
 		return out, err
 	}
 	if other {
@@ -383,12 +387,21 @@ func Acknowledge(ctx context.Context, tx pgx.Tx, contractID string, month time.T
 	if err != nil {
 		return err
 	}
+	return AcknowledgeBill(ctx, tx, b, month, flat, comparison)
+}
+
+// AcknowledgeBill is Acknowledge for a bill just calculated under the contract's lock: a monthly one, or a settlement, whose
+// comparison can be priced when the full month's is held (row 10 FR-6).
+func AcknowledgeBill(ctx context.Context, tx pgx.Tx, b Bill, month time.Time, flat, comparison int64) error {
 	if b.RoomCheck == nil || !b.RoomCheck.Higher || b.RoomCheck.Flat != flat || b.RoomCheck.Comparison != comparison {
 		return &Error{Reason: Changed}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO room_check_acks (landlord_id, contract_id, period, flat_amount, comparison_amount, acked_by)
+	if b.RoomCheck.Acknowledged { // a double tap
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO room_check_acks (landlord_id, contract_id, period, flat_amount, comparison_amount, acked_by)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2::date, $3, $4, nullif(current_setting('app.user_id', true), '')::uuid)`,
-		contractID, month.Format(time.DateOnly), flat, comparison)
+		b.ContractID, month.Format(time.DateOnly), flat, comparison)
 	return err
 }
 

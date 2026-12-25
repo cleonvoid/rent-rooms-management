@@ -43,19 +43,26 @@
         <button class="btn btn-secondary" type="submit" form="mo-preview">{{t "mo.recalc"}}</button>
       </section>
 
-      {{with .S}}{{$s := .}}<form class="stack-form no-grow" method="post" action="/contracts/{{$.ID}}/move-out" novalidate data-move-out data-hard="{{$.Hard}}" data-ready="{{if .Ready}}yes{{else}}no{{end}}">
+      {{with .S}}{{$s := .}}{{range .Problems}}{{if eq .Reason "room_check_unacknowledged"}}{{with $s.Bill.RoomCheck}}<form class="inline-card bill-card" id="mo-ack" method="post" action="/contracts/{{$.ID}}/move-out/ack">
+        <input type="hidden" name="flat" value="{{.Flat}}"><input type="hidden" name="comparison" value="{{.Comparison}}">
+        <input type="hidden" name="date" value="{{iso $.In.MoveOut}}">
+        {{range list "damage" "cleaning" "other_fee"}}<input type="hidden" name="{{.}}" value="{{$f.V .}}">
+        {{end}}<p class="bill-problem" data-problem="room_check_unacknowledged"><strong>{{t "problem.room_check_unacknowledged"}}</strong> <span>{{printf (t "problem.room_check_body") (money .Flat) (money .Comparison) (money .Excess)}}</span></p>
+        <button class="btn btn-secondary btn-small" type="submit">{{tf "problem.room_check_ack" (money .Flat)}}</button>
+      </form>{{end}}{{end}}{{end}}
+      <form class="stack-form no-grow" method="post" action="/contracts/{{$.ID}}/move-out" novalidate data-move-out data-hard="{{$.Hard}}" data-ready="{{if .Ready}}yes{{else}}no{{end}}">
         <input type="hidden" name="request_id" value="{{rid}}">
         <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
         <input type="hidden" name="date" value="{{iso $.In.MoveOut}}">
         {{range list "damage" "cleaning" "other_fee"}}<input type="hidden" name="{{.}}" value="{{$f.V .}}">
         {{end}}
 
-        {{range $.Problems}}<p class="bill-problem" data-problem="{{.Code}}"><strong>{{if .KindKey}}{{tf .Key (t .KindKey)}}{{else}}{{tf .Key .Arg}}{{end}}</strong>
+        {{range $.Problems}}{{if ne .Code "room_check_unacknowledged"}}<p class="bill-problem" data-problem="{{.Code}}"><strong>{{if .KindKey}}{{tf .Key (t .KindKey)}}{{else}}{{tf .Key .Arg}}{{end}}</strong>
           {{- if .DetailKey}} <span>{{t .DetailKey}}</span>{{end}}
           {{- if .Body}} <span>{{t .Body}}</span>{{end}}
           {{- if eq .Code "electricity_unconfirmed"}}{{range $.Unchecked}} <span>{{t .}}</span>{{end}}{{end}}
           {{- if .Fix}} <a href="{{.Fix}}">{{t .FixKey}}</a>{{end}}</p>
-        {{end}}
+        {{end}}{{end}}
 
         <section class="section" aria-labelledby="mo-bill-h">
           <h2 id="mo-bill-h" class="section-title">{{t "mo.settlement"}}</h2>

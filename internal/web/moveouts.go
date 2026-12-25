@@ -23,6 +23,7 @@ func (a *app) moveOutRoutes() map[string]func(http.ResponseWriter, *http.Request
 	return map[string]func(http.ResponseWriter, *http.Request, session){
 		"GET /contracts/{id}/move-out":                     a.moveOutPage,
 		"POST /contracts/{id}/move-out":                    a.moveOut,
+		"POST /contracts/{id}/move-out/ack":                a.ackSettlement,
 		"POST /contracts/{id}/move-out/undo":               a.contractChange(a.undoMoveOut),
 		"POST /contracts/{id}/refund":                      a.contractChange(a.refund),
 		"POST /contracts/{id}/refund/{eid}/reverse":        a.contractChange(a.reverseRefund),
@@ -139,6 +140,9 @@ func (v *moveOutView) problems() {
 			x.problemView = problemOf(*v.S.Bill, p, v.S.Month)
 			if strings.HasPrefix(x.Fix, "#") { // that form is on Check and issue
 				x.Fix, x.FixKey = "/bills?month="+v.S.Month.Format("2006-01"), "mo.fix_bills"
+			}
+			if p.Reason == bills.RoomCheckUnacked { // acknowledged on this page
+				x.Fix = ""
 			}
 			v.Hard++
 		}
@@ -306,6 +310,29 @@ func (a *app) moveOut(w http.ResponseWriter, r *http.Request, s session) {
 		_, err = moveouts.MoveOut(r.Context(), tx, moveouts.Request{Input: in, RequestID: r.PostFormValue("request_id"),
 			Fingerprint: r.PostFormValue("fingerprint"), UserID: s.userID})
 		return "/contracts/" + id, moveoutsError(err)
+	}, a.showMoveOut)
+}
+
+// ackSettlement is POST /contracts/{id}/move-out/ack (FR-6): back to the page with the same date and deductions.
+func (a *app) ackSettlement(w http.ResponseWriter, r *http.Request, s session) {
+	id := r.PathValue("id")
+	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
+		flat, err1 := strconv.ParseInt(r.PostFormValue("flat"), 10, 64)
+		comparison, err2 := strconv.ParseInt(r.PostFormValue("comparison"), 10, 64)
+		in, err := moveOutInput(r.PostForm, id, a.today())
+		if err != nil {
+			return "", err
+		}
+		if err1 != nil || err2 != nil {
+			return "", conflict("mo.error_changed")
+		}
+		back := url.Values{}
+		for _, k := range []string{"date", "damage", "cleaning", "other_fee"} {
+			if v := r.PostFormValue(k); v != "" {
+				back.Set(k, v)
+			}
+		}
+		return "/contracts/" + id + "/move-out?" + back.Encode(), moveoutsError(moveouts.Acknowledge(r.Context(), tx, in, flat, comparison))
 	}, a.showMoveOut)
 }
 

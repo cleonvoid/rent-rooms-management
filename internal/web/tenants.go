@@ -56,7 +56,7 @@ func (a *app) loadTenant(w http.ResponseWriter, r *http.Request, s session, f fo
 	id := r.PathValue("id")
 	a.view(w, r, s, status, "tenant.html", func(tx pgx.Tx) (any, error) {
 		v := tenantView{Back: "/tenants/" + id, ID: id, Form: f}
-		if f.Field == "" { // a page refusal (delete): the message on top, the edit form untouched
+		if f.Field == "" && f.Key != "form.error_text" { // a page refusal (delete): the message on top, the edit form untouched
 			v.Alert, v.Form = f.Key, form{}
 		}
 		var phone *string

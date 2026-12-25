@@ -21,7 +21,7 @@ import (
 	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
-// maxSettingsBody bounds a settings form; a larger body reads as empty and is refused like a blank form.
+// maxSettingsBody bounds a settings form; a larger body is refused: read as empty, it could clear what is saved.
 const maxSettingsBody = 16 << 10
 
 // errNotFound answers 404: no such row for this landlord.
@@ -64,9 +64,28 @@ func (a *app) landlord(next func(http.ResponseWriter, *http.Request, session)) h
 			}
 			w.Header().Set("Cache-Control", "no-store")
 			r.Body = http.MaxBytesReader(w, r.Body, maxSettingsBody)
+			if err := parseForm(r); err != nil {
+				status := http.StatusBadRequest
+				if _, big := errors.AsType[*http.MaxBytesError](err); big {
+					status = http.StatusRequestEntityTooLarge
+				}
+				http.Error(w, http.StatusText(status), status)
+				return
+			}
 			next(w, r, s)
 		}
 	}
+}
+
+// parseForm reads the whole form, so PostFormValue never hides a body that couldn't be read as empty fields.
+func parseForm(r *http.Request) error {
+	if err := r.ParseForm(); err != nil {
+		return err
+	}
+	if err := r.ParseMultipartForm(maxSettingsBody); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+		return err
+	}
+	return nil
 }
 
 // save runs fn as the landlord and redirects to the path it returns. A refusal shows the page again (show), not found is
@@ -467,7 +486,7 @@ func (a *app) showRoom(w http.ResponseWriter, r *http.Request, s session, f form
 			v.Fees = append(v.Fees, appliedRow{x, methodsFor[x.Kind]})
 		}
 		switch {
-		case f.Field == "":
+		case f.Field == "" && f.Key != "form.error_text":
 			v.Alert = f.Key
 		case r.PathValue("fee") != "":
 			v.RuleForm, v.RuleFee = f, r.PathValue("fee")

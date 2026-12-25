@@ -1186,3 +1186,81 @@ func TestCreateContractRetry(t *testing.T) {
 		t.Errorf("ID number after a blank edit: %q", got)
 	}
 }
+
+// FIX-07: a retried add of a new representative is the first add, not a second tenant.
+func TestAddRepresentativeOnce(t *testing.T) {
+	tx, _, h := payHouse(t)
+	key := must[rental.Key](t, "key")(rental.ParseKey(testdb.IDKey))
+	req := newUUID(t, tx)
+	add := func() string {
+		return must[string](t, "add")(rental.AddOccupant(t.Context(), tx, key, req, h.a.id, day(2027, 2, 5),
+			rental.Occupant{New: rental.NewTenant{FullName: "Người Thử Đại Diện"}, Representative: true}))
+	}
+	if first, again := add(), add(); first != again {
+		t.Errorf("the retry returned %s, want %s", again, first)
+	}
+	if n := count(t, tx, `SELECT count(*) FROM tenants WHERE full_name = 'Người Thử Đại Diện'`); n != 1 {
+		t.Errorf("%d tenants after a retry, want 1", n)
+	}
+}
+
+// FIX-07: the same request id with another person is refused, never answered as if that person was added; a retry after the
+// person became the representative the same day is still the first add.
+func TestAddOccupantRequestReuse(t *testing.T) {
+	tx, _, h := payHouse(t)
+	key := must[rental.Key](t, "key")(rental.ParseKey(testdb.IDKey))
+	req, from := newUUID(t, tx), day(2027, 2, 5)
+	add := func(o rental.Occupant) (string, error) {
+		return rental.AddOccupant(t.Context(), tx, key, req, h.a.id, from, o)
+	}
+	one := rental.Occupant{New: rental.NewTenant{FullName: "Người Thử Một"}}
+	must[string](t, "add")(add(one))
+	_, err := add(rental.Occupant{New: rental.NewTenant{FullName: "Người Thử Hai"}})
+	wantRental(t, "another name", err, rental.RequestReused)
+	_, err = add(rental.Occupant{TenantID: one1(t, tx, `SELECT tenant_id::text FROM contract_occupants WHERE contract_id = $1 AND representative`, h.a.id)})
+	wantRental(t, "another tenant picked", err, rental.RequestReused)
+	asRep := one
+	asRep.Representative = true
+	_, err = add(asRep)
+	wantRental(t, "now as representative", err, rental.RequestReused)
+	tid := one1(t, tx, `SELECT id::text FROM tenants WHERE full_name = 'Người Thử Một'`)
+	ok(t, "representative the same day", rental.ChangeRepresentative(t.Context(), tx, h.a.id, tid, from))
+	must[string](t, "a late retry")(add(rental.Occupant{New: rental.NewTenant{FullName: " Người  Thử Một "}}))
+	if n := count(t, tx, `SELECT count(*) FROM tenants WHERE full_name LIKE 'Người Thử %' AND full_name IN ('Người Thử Một', 'Người Thử Hai')`); n != 1 {
+		t.Errorf("%d tenants, want 1", n)
+	}
+}
+
+// FIX-18: a tenant is never in two contracts on one day, also when the other stay is still to come or comes back.
+func TestTenantOneContractAtATime(t *testing.T) {
+	tx, l, h := payHouse(t)
+	key := testKey(t)
+	tid := tenantRow(t, tx, l, "Người Thử Hai Nơi")
+	join := func(c string, on time.Time) error {
+		_, err := rental.AddOccupant(t.Context(), tx, key, newUUID(t, tx), c, on, rental.Occupant{TenantID: tid})
+		return err
+	}
+	free := func(on time.Time) bool {
+		return slices.ContainsFunc(must[[]rental.TenantName](t, "free")(rental.FreeTenants(t.Context(), tx, on)), func(n rental.TenantName) bool { return n.ID == tid })
+	}
+	ok(t, "joins A on 1 March", join(h.a.id, day(2027, 3, 1)))
+	if free(day(2027, 2, 5)) {
+		t.Error("offered for another contract from 5 February, though joining A on 1 March")
+	}
+	wantRental(t, "joins C before A", join(h.c.id, day(2027, 2, 5)), rental.OccupantExists)
+
+	today := day(2027, 2, 3)
+	ok(t, "withdraw A", rental.Withdraw(t.Context(), tx, h.a.id, "occupants", day(2027, 3, 1), today))
+	ok(t, "joins A on 5 February", join(h.a.id, day(2027, 2, 5)))
+	occ := one1(t, tx, `SELECT id::text FROM contract_occupants WHERE tenant_id = $1`, tid)
+	ok(t, "leaves A on 1 March", rental.EndOccupant(t.Context(), tx, h.a.id, occ, day(2027, 3, 1), ""))
+	ok(t, "joins C on 1 March", join(h.c.id, day(2027, 3, 1)))
+	wantRental(t, "A's end withdrawn while in C", inSavepoint(t, tx, func(sp pgx.Tx) error {
+		return rental.Withdraw(t.Context(), sp, h.a.id, "occupants", day(2027, 3, 1), today)
+	}), rental.OccupantExists)
+	if n := count(t, tx, `SELECT count(*) FROM contract_occupants WHERE tenant_id = $1 AND daterange(valid_from, valid_to) @> '2027-03-10'::date`, tid); n != 1 {
+		t.Errorf("in %d contracts on 10 March, want 1", n)
+	}
+	ok(t, "withdraw C", rental.Withdraw(t.Context(), tx, h.c.id, "occupants", day(2027, 3, 1), today))
+	ok(t, "A's end withdrawn", rental.Withdraw(t.Context(), tx, h.a.id, "occupants", day(2027, 3, 1), today))
+}

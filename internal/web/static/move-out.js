@@ -8,7 +8,7 @@
   const button = form.querySelector("button[type=submit]");
   const staleNote = document.querySelector("[data-stale]");
   const hard = Number(form.dataset.hard);
-  let busy = 0, stale = false;
+  let busy = 0, stale = false, due = false, pressed = 0;
   function update() {
     const boxes = Array.from(form.querySelectorAll("input[type=checkbox]"));
     button.disabled = hard > 0 || busy > 0 || stale || boxes.some(function (b) { return !b.checked; });
@@ -21,9 +21,18 @@
     el.addEventListener("change", markStale); // iOS Safari's date picker fires only change
   });
   document.addEventListener("readings:state", function (e) { busy = e.detail.busy; update(); });
-  document.addEventListener("readings:saved", function () {
-    if (busy) return;
+  // A saved reading recalculates, which reloads the page: not under a field she is in or a button she is pressing, but after.
+  function recalculate() {
+    if (!due || busy || pressed || document.activeElement.matches("[data-cell] input, #mo-preview input")) return;
+    due = false;
     if (preview.requestSubmit) preview.requestSubmit(); else preview.submit();
+  }
+  document.addEventListener("readings:saved", function () { due = stale = true; staleNote.hidden = false; update(); recalculate(); });
+  document.addEventListener("focusout", function () { setTimeout(recalculate); }); // after the next field has the focus
+  document.addEventListener("pointerdown", function () { pressed++; });
+  ["pointerup", "pointercancel"].forEach(function (name) {
+    document.addEventListener(name, function () { setTimeout(function () { pressed = Math.max(0, pressed - 1); recalculate(); }, 300); }); // a phone's click comes a little later
   });
+  window.addEventListener("beforeunload", function () { due = false; }); // she tapped a link: don't bring her back
   update();
 })();

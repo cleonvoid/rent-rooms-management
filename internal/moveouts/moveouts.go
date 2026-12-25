@@ -26,23 +26,24 @@ type Reason string
 
 // Refusals.
 const (
-	NotFound      Reason = "not_found"
-	InvalidInput  Reason = "invalid_input"  // Error.Field names the field
-	Changed       Reason = "changed"        // what she saw is no longer what would be stored (FR-8)
-	NotReady      Reason = "not_ready"      // the settlement has a problem (FR-4)
-	RequestReused Reason = "request_reused" // a request id with any other input (FR-11)
-	Closed        Reason = "closed"         // cancelled or settled on paper
-	MovedOut      Reason = "moved_out"      // already moved out
-	NotMovedOut   Reason = "not_moved_out"  // a refund or credit return on a contract that hasn't moved out
-	BillLive      Reason = "bill_live"      // a live monthly bill in or after the move-out month (FR-10)
-	ChangesAfter  Reason = "changes_after"  // a scheduled change after the move-out date (FR-10)
-	ReturnLive    Reason = "return_live"    // undo while a refund or credit return isn't reversed (FR-16)
-	LaterContract Reason = "later_contract" // undo with a later contract in the room (FR-16)
-	RoomArchived  Reason = "room_archived"  // undo after the room was archived (FR-16)
-	NotCurrent    Reason = "not_current"    // undo of a move-out that isn't the live one
-	AboveHeld     Reason = "above_held"     // a refund above the deposit held (FR-13)
-	AboveCredit   Reason = "above_credit"   // a credit return above the credit (FR-14)
-	Reversed      Reason = "reversed"       // already reversed
+	NotFound        Reason = "not_found"
+	InvalidInput    Reason = "invalid_input"    // Error.Field names the field
+	Changed         Reason = "changed"          // what she saw is no longer what would be stored (FR-8)
+	NotReady        Reason = "not_ready"        // the settlement has a problem (FR-4)
+	RequestReused   Reason = "request_reused"   // a request id with any other input (FR-11)
+	Closed          Reason = "closed"           // cancelled or settled on paper
+	MovedOut        Reason = "moved_out"        // already moved out
+	NotMovedOut     Reason = "not_moved_out"    // a refund or credit return on a contract that hasn't moved out
+	BillLive        Reason = "bill_live"        // a live monthly bill in or after the move-out month (FR-10)
+	ChangesAfter    Reason = "changes_after"    // a scheduled change after the move-out date (FR-10)
+	ReturnLive      Reason = "return_live"      // undo while a refund or credit return isn't reversed (FR-16)
+	LaterContract   Reason = "later_contract"   // undo with a later contract in the room (FR-16)
+	TenantElsewhere Reason = "tenant_elsewhere" // undo while someone of the contract is in another one (FR-16)
+	RoomArchived    Reason = "room_archived"    // undo after the room was archived (FR-16)
+	NotCurrent      Reason = "not_current"      // undo of a move-out that isn't the live one
+	AboveHeld       Reason = "above_held"       // a refund above the deposit held (FR-13)
+	AboveCredit     Reason = "above_credit"     // a credit return above the credit (FR-14)
+	Reversed        Reason = "reversed"         // already reversed
 )
 
 // Problems a settlement adds to a monthly bill's (FR-4).
@@ -176,6 +177,27 @@ func Preview(ctx context.Context, tx pgx.Tx, in Input) (Settlement, error) {
 	return s, nil
 }
 
+// Acknowledge stores her acknowledgement of the settlement's flat electricity above its comparison (FR-6), only with the
+// amounts it has now.
+func Acknowledge(ctx context.Context, tx pgx.Tx, in Input, flat, comparison int64) error {
+	if _, err := lockContract(ctx, tx, in.ContractID); err != nil {
+		return err
+	}
+	s, err := Preview(ctx, tx, in)
+	if err != nil {
+		return err
+	}
+	if s.Bill == nil {
+		return &Error{Reason: Changed}
+	}
+	err = bills.AcknowledgeBill(ctx, tx, *s.Bill, s.Month, flat, comparison)
+	var be *bills.Error
+	if errors.As(err, &be) && be.Reason == bills.Changed {
+		return &Error{Reason: Changed}
+	}
+	return err
+}
+
 // lines are the deductions given, in the bill's order (FR-5).
 func (d Deductions) lines() []bills.Deduction {
 	var out []bills.Deduction
@@ -268,7 +290,7 @@ type Result struct {
 }
 
 // MoveOut records the move-out, issues the settlement and applies the deposit, once per request id (FR-8, FR-11). Locks: the
-// building's invoice for the settlement month, then the contract (PLAN-06 §4).
+// building, its invoice for the settlement month, then the contract (PLAN-06 §4).
 func MoveOut(ctx context.Context, tx pgx.Tx, r Request) (Result, error) {
 	if !db.IsUUID(r.RequestID) {
 		return Result{}, &Error{Reason: InvalidInput, Field: "request_id"}
@@ -280,7 +302,12 @@ func MoveOut(ctx context.Context, tx pgx.Tx, r Request) (Result, error) {
 	if err := tx.QueryRow(ctx, `SELECT building_id::text FROM contracts WHERE id = $1`, r.ContractID).Scan(&building); err != nil {
 		return Result{}, missing(err)
 	}
-	if billing.IsDate(r.MoveOut) && r.MoveOut.Day() != 1 { // no row yet is fine: either order with a first invoice save is valid
+	if billing.IsDate(r.MoveOut) && r.MoveOut.Day() != 1 {
+		// The building first, as bills.Issue: with no invoice row yet, an issue under a first invoice saved meanwhile would
+		// not wait for this settlement and miss its charge.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM buildings WHERE id = $1 FOR NO KEY UPDATE`, building); err != nil {
+			return Result{}, err
+		}
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM evn_invoices WHERE building_id = $1 AND period = date_trunc('month', $2::date)::date FOR UPDATE`,
 			building, r.MoveOut.Format(time.DateOnly)); err != nil {
 			return Result{}, err
@@ -318,7 +345,10 @@ func MoveOut(ctx context.Context, tx pgx.Tx, r Request) (Result, error) {
 		return Result{}, err
 	}
 	if s.Bill != nil {
-		if res.BillID, err = bills.IssueSettlement(ctx, tx, r.UserID, r.RequestID, *s.Bill); err != nil {
+		res.BillID, err = bills.IssueSettlement(ctx, tx, r.UserID, r.RequestID, *s.Bill)
+		if db.ErrCode(err) == "23505" { // the id issued this contract's monthly bill
+			return Result{}, &Error{Reason: RequestReused}
+		} else if err != nil {
 			return Result{}, err
 		}
 	}
@@ -328,7 +358,9 @@ func MoveOut(ctx context.Context, tx pgx.Tx, r Request) (Result, error) {
 			INSERT INTO payments (landlord_id, contract_id, amount, method, received_on, deposit_entry_id, request_id, recorded_by)
 			SELECT nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, 'deposit', $3::date, e.id, $5, $6 FROM e RETURNING id::text`,
 			r.ContractID, s.Apply, r.Today.Format(time.DateOnly), res.MoveOutID, r.RequestID, r.UserID).Scan(&res.PaymentID)
-		if err != nil {
+		if db.ErrCode(err) == "23505" { // the id is a payment's or a deposit entry's
+			return Result{}, &Error{Reason: RequestReused}
+		} else if err != nil {
 			return Result{}, err
 		}
 	}
@@ -357,6 +389,13 @@ func replay(ctx context.Context, tx pgx.Tx, r Request) (Result, bool, error) {
 	err := tx.QueryRow(ctx, `SELECT id::text, contract_id::text, moved_out_on, notebook_checked, electricity_unchecked, deductions
 		FROM move_outs WHERE request_id = $1 AND undoes_id IS NULL`, r.RequestID).Scan(&res.MoveOutID, &contractID, &on, &notebook, &unchecked, &ded)
 	if errors.Is(err, pgx.ErrNoRows) {
+		var undo bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM move_outs WHERE request_id = $1)`, r.RequestID).Scan(&undo); err != nil {
+			return Result{}, false, err
+		}
+		if undo {
+			return Result{}, false, &Error{Reason: RequestReused}
+		}
 		return Result{}, false, nil
 	} else if err != nil {
 		return Result{}, false, err
@@ -366,7 +405,8 @@ func replay(ctx context.Context, tx pgx.Tx, r Request) (Result, bool, error) {
 		return Result{}, false, &Error{Reason: RequestReused}
 	}
 	err = tx.QueryRow(ctx, `SELECT coalesce((SELECT id::text FROM bills WHERE request_id = $1 AND contract_id = $2 AND type = 'settlement'), ''),
-		coalesce((SELECT id::text FROM payments WHERE request_id = $1 AND reverses_id IS NULL), '')`, r.RequestID, r.ContractID).
+		coalesce((SELECT p.id::text FROM payments p JOIN deposit_entries e ON e.id = p.deposit_entry_id
+			WHERE e.move_out_id = $3 AND p.reverses_id IS NULL), '')`, r.RequestID, r.ContractID, res.MoveOutID).
 		Scan(&res.BillID, &res.PaymentID)
 	return res, true, err
 }
@@ -486,14 +526,15 @@ func current(ctx context.Context, tx pgx.Tx, requestID, contractID, moveOutID st
 // settlement's void when there is one, then the undo entry and the open contract (FR-16).
 func undo(ctx context.Context, tx pgx.Tx, requestID, contractID, moveOutID string, today time.Time, void func() error) error {
 	var returned, later, archived bool
+	var out time.Time
 	if err := tx.QueryRow(ctx, `SELECT
 			EXISTS (SELECT 1 FROM deposit_entries e WHERE e.contract_id = c.id AND e.type = 'refunded'
 				AND NOT EXISTS (SELECT 1 FROM deposit_entries x WHERE x.reverses_id = e.id))
 			OR EXISTS (SELECT 1 FROM payments p WHERE p.contract_id = c.id AND p.kind = 'credit_return' AND p.reverses_id IS NULL
 				AND NOT EXISTS (SELECT 1 FROM payments x WHERE x.reverses_id = p.id)),
 			EXISTS (SELECT 1 FROM contracts o WHERE o.room_id = c.room_id AND o.id <> c.id AND o.cancelled_at IS NULL
-				AND o.start_date >= c.moved_out_on)
-		FROM contracts c WHERE c.id = $1`, contractID).Scan(&returned, &later); err != nil {
+				AND o.start_date >= c.moved_out_on), c.moved_out_on
+		FROM contracts c WHERE c.id = $1`, contractID).Scan(&returned, &later, &out); err != nil {
 		return err
 	}
 	// FOR SHARE waits for an archive in progress and keeps one from starting (PLAN-04 §3), as rental.UndoSettlement does.
@@ -508,6 +549,11 @@ func undo(ctx context.Context, tx pgx.Tx, requestID, contractID, moveOutID strin
 		return &Error{Reason: LaterContract}
 	case archived:
 		return &Error{Reason: RoomArchived}
+	}
+	if away, err := rental.Elsewhere(ctx, tx, contractID, billing.FromDB(out)); err != nil {
+		return err
+	} else if away {
+		return &Error{Reason: TenantElsewhere}
 	}
 	var entry, derived string
 	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT e.id::text FROM deposit_entries e WHERE e.move_out_id = $1

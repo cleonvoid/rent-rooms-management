@@ -847,7 +847,11 @@ func (a *app) withdraw(r *http.Request, tx pgx.Tx, id string) error {
 	if !ok {
 		return conflict("contract.error_nothing_scheduled")
 	}
-	return rentalError(rental.Withdraw(r.Context(), tx, id, r.PostFormValue("kind"), on, a.today()), "on")
+	err := rental.Withdraw(r.Context(), tx, id, r.PostFormValue("kind"), on, a.today())
+	if re, ok := errors.AsType[*rental.Error](err); ok && re.Reason == rental.OccupantExists {
+		return conflict("contract.error_occupant_exists") // the button has no field to mark
+	}
+	return rentalError(err, "on")
 }
 
 func changeVehicles(r *http.Request, tx pgx.Tx, id string) error {

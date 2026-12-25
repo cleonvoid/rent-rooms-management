@@ -113,7 +113,7 @@ func PriceTiered(m Metered, b Basis, r Rates) (Priced, error) {
 			if uncovered.IsZero() {
 				uncovered = day
 			}
-		case len(seen) == 0 || seen[len(seen)-1] != v:
+		case len(seen) == 0 || seen[len(seen)-1].BP != v.BP: // two rows with one rate are one rate
 			seen = append(seen, v)
 		}
 	}

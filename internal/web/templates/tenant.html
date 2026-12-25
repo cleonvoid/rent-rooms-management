@@ -40,7 +40,7 @@
       <details class="inline-card" id="edit"{{if .Form.Key}} open{{end}}>
         <summary>{{t "tenant.edit"}}</summary>
         {{$f := .Form}}<form class="stack-form" method="post" action="/tenants/{{.ID}}#edit" novalidate>
-          {{if $f.Field}}{{template "form-alert" $f}}{{end}}
+          {{if $f.Key}}{{template "form-alert" $f}}{{end}}
           {{template "field" (field $f "t-name" "full_name" "tenant.full_name" "text")}}
           {{template "field" (field $f "t-phone" "phone" "tenant.phone" "tel" "optional")}}
           {{template "field" (field $f "t-id" "id_number" "tenant.id_number" "text" "optional" "noecho" "hint=tenant.edit_hint")}}

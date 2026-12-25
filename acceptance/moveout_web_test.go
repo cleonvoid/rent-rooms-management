@@ -146,6 +146,7 @@ func moRoutes(t *testing.T, c, bill, entry, payment string) []route {
 	return []route{
 		{"GET", p + "/move-out?date=2027-02-16", nil},
 		{"POST", p + "/move-out", url.Values{"request_id": {newUUID(t, nil)}, "date": {"2027-02-16"}, "electricity_unchecked": {"1"}}},
+		{"POST", p + "/move-out/ack", url.Values{"date": {"2027-02-16"}, "flat": {"1"}, "comparison": {"1"}}},
 		{"POST", p + "/move-out/undo", url.Values{"request_id": {newUUID(t, nil)}, "move_out": {newUUID(t, nil)}}},
 		{"POST", p + "/refund", money()},
 		{"POST", p + "/refund/" + entry + "/reverse", url.Values{"request_id": {newUUID(t, nil)}}},
@@ -197,4 +198,57 @@ func TestMovedOutStaleForms(t *testing.T) {
 	r := b.send(path+"/deposits/"+received+"/reverse", url.Values{"request_id": {newUUID(t, nil)}, "on": {"2027-02-20"}})
 	wantStatus(t, r, http.StatusConflict)
 	wantIn(t, r, `role="alert"`, messages(t, "vi")["contract.error_moved_out"])
+}
+
+// FIX-06: the move-out page itself takes her acknowledgement and comes back with the same date and deductions.
+func TestMoveOutPageAck(t *testing.T) {
+	s := newServer(t, opts{env: vatEnv(t), clock: at(2027, 2, 20)})
+	h, b := webHouse(t, s, leaseM)
+	c := h.extra["P5"].id
+	committedSuper(t, s.env, h.l, func(tx pgx.Tx) {
+		seedBill(t, tx, h.l, c, "2027-01-01", rentLine(120_000))
+		rule(t, tx, h.l, h.b1, h.elecFee, h.extra["P5"].room, "metered_flat", vnd(5000), "2027-01-01", "")
+		tier2All(t, tx, c)
+	})
+	path := "/contracts/" + c + "/move-out"
+	page := b.get(path + "?date=2027-02-16&cleaning=150.000")
+	wantIn(t, page, `data-problem="room_check_unacknowledged"`)
+	f := url.Values{"date": {"2027-02-16"}, "cleaning": {"150.000"}, "flat": {attr(t, page, `name="flat" value`)}, "comparison": {"1"}}
+	wantStatus(t, b.send(path+"/ack", f), http.StatusConflict)
+	f.Set("comparison", attr(t, page, `name="comparison" value`))
+	r := b.send(path+"/ack", f)
+	wantRedirect(t, r, path+"?cleaning=150.000&date=2027-02-16")
+	page = b.get(path + "?cleaning=150.000&date=2027-02-16")
+	wantIn(t, page, `data-hard="0"`)
+	if strings.Contains(page.body, `data-problem="room_check_unacknowledged"`) {
+		t.Error("still asked after the acknowledgement")
+	}
+}
+
+// FIX-11: a request id already used by a payment is refused with a message, and an adjustment from an old page says why it failed.
+func TestMoveOutRefusalsShown(t *testing.T) {
+	s, h, b, c := moWebHouse(t)
+	p := cash(c, 1_000)
+	committed(t, s.env, h.l, func(tx pgx.Tx) { pay(t, tx, p) })
+	f := moForm(t, b, c, "2027-02-16")
+	good := f.Get("request_id")
+	f.Set("request_id", p.RequestID)
+	r := b.send("/contracts/"+c+"/move-out", f)
+	wantStatus(t, r, http.StatusConflict)
+	wantIn(t, r, messages(t, "vi")["mo.error_request_reused"])
+	f.Set("request_id", good)
+	wantRedirect(t, b.send("/contracts/"+c+"/move-out", f), "/contracts/"+c)
+	bill := one(t, s.env, `SELECT id::text FROM bills WHERE contract_id = $1 AND type = 'monthly'`, c)
+	r = b.send("/bills/"+bill+"/adjustments", url.Values{"request_id": {newUUID(t, nil)}, "amount": {"1000"}, "dir": {"minus"}, "reason": {bills.AdjustDiscount}})
+	wantStatus(t, r, http.StatusConflict)
+	wantIn(t, r, `role="alert" data-reason="moved_out"`)
+}
+
+// FIX-20: the readings page says a room moved out in the app, not that it was settled on paper.
+func TestReadingsSaysMovedOut(t *testing.T) {
+	s, _, b, c := moWebHouse(t)
+	movedOutWeb(t, s, b, c)
+	page, vi := b.get("/readings?month=2027-01"), messages(t, "vi")
+	wantIn(t, page, "<span>"+vi["readings.reason_moved_out"]+"</span>")
+	wantNotIn(t, page, "<span>"+vi["readings.reason_settled"]+"</span>")
 }

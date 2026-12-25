@@ -212,6 +212,23 @@ func insertTenant(ctx context.Context, tx pgx.Tx, key Key, t NewTenant) (string,
 	return id, err
 }
 
+// Elsewhere tells whether a tenant of the contract has, from day on, a stay in another contract on the same days as this
+// contract's own open or coming stays. Asked before stays come back: a withdrawn end, an undone move-out. The tenants are locked, as in tenantFor.
+func Elsewhere(ctx context.Context, tx pgx.Tx, contractID string, on time.Time) (bool, error) {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM tenants WHERE id IN (SELECT tenant_id FROM contract_occupants WHERE contract_id = $1)
+		ORDER BY id FOR NO KEY UPDATE`, contractID); err != nil {
+		return false, err
+	}
+	var away bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM contract_occupants o
+		JOIN contract_occupants x ON x.tenant_id = o.tenant_id AND x.contract_id <> o.contract_id
+		JOIN contracts c ON c.id = x.contract_id AND c.cancelled_at IS NULL
+		WHERE o.contract_id = $1 AND daterange(o.valid_from, o.valid_to) * daterange($2::date, NULL)
+			&& daterange(x.valid_from, x.valid_to) * daterange(c.start_date, c.moved_out_on))`,
+		contractID, on.Format(time.DateOnly)).Scan(&away)
+	return away, err
+}
+
 // TenantName is a tenant as the pickers list them.
 type TenantName struct{ ID, Name string }
 
@@ -220,7 +237,7 @@ func FreeTenants(ctx context.Context, tx pgx.Tx, on time.Time) ([]TenantName, er
 	rows, _ := tx.Query(ctx, `SELECT t.id::text, t.full_name FROM tenants t WHERE NOT EXISTS (
 			SELECT 1 FROM contract_occupants o JOIN contracts c ON c.id = o.contract_id
 			WHERE o.tenant_id = t.id AND c.cancelled_at IS NULL
-			AND daterange(o.valid_from, o.valid_to) @> $1::date AND daterange(c.start_date, c.moved_out_on) @> $1::date)
+			AND daterange(o.valid_from, o.valid_to) * daterange(c.start_date, c.moved_out_on) && daterange($1::date, NULL))
 		ORDER BY t.full_name`, on.Format(time.DateOnly))
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[TenantName])
 }
@@ -243,7 +260,7 @@ func tenantFor(ctx context.Context, tx pgx.Tx, key Key, o Occupant, suffix, cont
 	var busy bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM contract_occupants o JOIN contracts c ON c.id = o.contract_id
 		WHERE o.tenant_id = $1 AND o.contract_id <> $2 AND c.cancelled_at IS NULL
-		AND daterange(o.valid_from, o.valid_to) @> $3::date AND daterange(c.start_date, c.moved_out_on) @> $3::date)`,
+		AND daterange(o.valid_from, o.valid_to) * daterange(c.start_date, c.moved_out_on) && daterange($3::date, NULL))`, // a coming stay counts
 		id, contractID, on.Format(time.DateOnly)).Scan(&busy); err != nil {
 		return "", err
 	}
@@ -396,7 +413,7 @@ func CreateContract(ctx context.Context, tx pgx.Tx, key Key, c NewContract) (str
 			return "", &Error{Reason: OccupantExists, Field: fmt.Sprintf("tenant_pick_%d", i)}
 		}
 		seen[tid] = true
-		if err := insertOccupant(ctx, tx, id, tid, c.MoveIn, o.Representative); err != nil {
+		if err := insertOccupant(ctx, tx, id, tid, c.MoveIn, o.Representative, nil); err != nil {
 			return "", err
 		}
 	}
@@ -503,10 +520,10 @@ func insertFacts(ctx context.Context, tx pgx.Tx, contractID string, from time.Ti
 	return err
 }
 
-func insertOccupant(ctx context.Context, tx pgx.Tx, contractID, tenantID string, from time.Time, rep bool) error {
-	_, err := tx.Exec(ctx, `INSERT INTO contract_occupants (landlord_id, contract_id, tenant_id, valid_from, representative)
-		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3::date, $4)`,
-		contractID, tenantID, from.Format(time.DateOnly), rep)
+func insertOccupant(ctx context.Context, tx pgx.Tx, contractID, tenantID string, from time.Time, rep bool, requestID *string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO contract_occupants (landlord_id, contract_id, tenant_id, valid_from, representative, request_id)
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3::date, $4, $5)`,
+		contractID, tenantID, from.Format(time.DateOnly), rep, requestID)
 	return err
 }
 
@@ -619,12 +636,13 @@ type presence struct {
 	id, tenant string
 	start      time.Time
 	rep        bool
+	requestID  *string
 }
 
 func openRow(ctx context.Context, tx pgx.Tx, query string, args ...any) (presence, error) {
 	var p presence
-	err := tx.QueryRow(ctx, `SELECT id, tenant_id, valid_from, representative FROM contract_occupants WHERE valid_to IS NULL AND `+query,
-		args...).Scan(&p.id, &p.tenant, &p.start, &p.rep)
+	err := tx.QueryRow(ctx, `SELECT id, tenant_id, valid_from, representative, request_id::text FROM contract_occupants WHERE valid_to IS NULL AND `+query,
+		args...).Scan(&p.id, &p.tenant, &p.start, &p.rep, &p.requestID)
 	p.start = billing.FromDB(p.start)
 	return p, err
 }
@@ -634,26 +652,38 @@ func reissue(ctx context.Context, tx pgx.Tx, contractID string, p presence, on t
 	if err := endRow(ctx, tx, "contract_occupants", p.id, p.start, on); err != nil {
 		return err
 	}
-	return insertOccupant(ctx, tx, contractID, p.tenant, on, rep)
+	var requestID *string
+	if on.Equal(p.start) { // the row was replaced, not ended: keep its add's request id, so a retry still finds it
+		requestID = p.requestID
+	}
+	return insertOccupant(ctx, tx, contractID, p.tenant, on, rep, requestID)
 }
 
 // AddOccupant adds a tenant from a date and returns the occupant row's id.
 func AddOccupant(ctx context.Context, tx pgx.Tx, key Key, requestID, contractID string, from time.Time, o Occupant) (string, error) {
+	var name string
 	if o.TenantID == "" {
-		if _, err := cleanTenant(o.New, ""); err != nil {
+		t, err := cleanTenant(o.New, "")
+		if err != nil {
 			return "", err
 		}
+		name = t.FullName
 	}
 	if _, err := changing(ctx, tx, contractID, from); err != nil {
 		return "", err
 	}
 	if requestID != "" { // a double tap: the same request_id is the first add (the contract lock serializes them)
-		var id, cid string
+		var id, cid, tenant, stored string
 		var start time.Time
-		err := tx.QueryRow(ctx, `SELECT id::text, contract_id::text, valid_from FROM contract_occupants WHERE request_id = $1`, requestID).
-			Scan(&id, &cid, &start)
+		var rep bool
+		err := tx.QueryRow(ctx, `SELECT o.id::text, o.contract_id::text, o.valid_from, o.representative, t.id::text, t.full_name
+			FROM contract_occupants o JOIN tenants t ON t.id = o.tenant_id WHERE o.request_id = $1`, requestID).
+			Scan(&id, &cid, &start, &rep, &tenant, &stored)
+		// The representative may have changed the same day since, so only a request that asks for one needs the row to be it.
+		same := cid == contractID && billing.FromDB(start).Equal(from) && (rep || !o.Representative) &&
+			(tenant == o.TenantID || o.TenantID == "" && stored == name)
 		switch {
-		case err == nil && cid == contractID && billing.FromDB(start).Equal(from):
+		case err == nil && same:
 			return id, nil
 		case err == nil:
 			return "", &Error{Reason: RequestReused}
@@ -802,6 +832,11 @@ func Withdraw(ctx context.Context, tx pgx.Tx, contractID, kind string, on, today
 			AND x.valid_from >= $2::date)`, contractID, d)
 	if err != nil {
 		return err
+	}
+	if away, err := Elsewhere(ctx, tx, contractID, on); err != nil {
+		return err
+	} else if away {
+		return &Error{Reason: OccupantExists}
 	}
 	if del.RowsAffected()+re.RowsAffected() == 0 {
 		return &Error{Reason: NothingScheduled}

@@ -4,8 +4,12 @@
 # Passwords come from OWNER_PASSWORD and APP_PASSWORD (compose.yaml gives development-only defaults).
 # Every run sets them again, so changing the environment and re-running changes the passwords.
 set -eu
-psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d postgres \
-	-v owner_pw="$OWNER_PASSWORD" -v app_pw="$APP_PASSWORD" <<'SQL'
+: "${OWNER_PASSWORD:?}" "${APP_PASSWORD:?}"
+export OWNER_PASSWORD APP_PASSWORD
+psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d postgres <<'SQL'
+-- From the environment: arguments show in the process list.
+\getenv owner_pw OWNER_PASSWORD
+\getenv app_pw APP_PASSWORD
 -- owner: owns the tables, runs migrations and the owner command.
 SELECT 'CREATE ROLE owner LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'owner') \gexec
 -- app: runs the web server. Owns nothing, never bypasses row-level security.

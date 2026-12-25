@@ -323,8 +323,9 @@ func (b *Bill) finish(ctx context.Context, tx pgx.Tx, c contract, month time.Tim
 }
 
 // Settlement is a contract's settlement bill (row 10 FR-2, FR-6): month's charges up to moveOut, none when month is zero (a
-// day-1 move-out), then the deductions. For a flat electricity line, an unpriced comparison and an invoice that is missing or
-// needs a review go to Unchecked instead of Problems; a covered excess still stops it. Saves nothing.
+// day-1 move-out), then the deductions. These go to Unchecked instead of Problems: for a flat electricity line an unpriced
+// comparison and a missing invoice, for any electricity line a mixed excess, since no review can count a settlement not yet
+// issued. A covered excess still stops it. Saves nothing.
 func Settlement(ctx context.Context, tx pgx.Tx, contractID string, month, moveOut time.Time, ded []Deduction) (Bill, error) {
 	c := contract{moveOut: moveOut, deductions: ded}
 	b, err := settlementBill(ctx, tx, c, contractID, month)
@@ -378,7 +379,7 @@ func settlementBill(ctx context.Context, tx pgx.Tx, c contract, contractID strin
 	b.cap = &cp
 	switch {
 	case cp.Status == "":
-	case cp.Status != InvoiceExcess && flat: // missing, or a mixed excess waiting for a review (DEC-5)
+	case cp.Status == InvoiceMissing && flat, cp.Status == InvoiceReviewNeeded, cp.Status == InvoiceReviewStale: // DEC-5
 		b.Unchecked = append(b.Unchecked, Problem{Reason: cp.Status})
 	default:
 		b.Problems = append(b.Problems, Problem{Reason: cp.Status})

@@ -263,3 +263,147 @@ func TestReadingsScriptKeepsUnsentNumber(t *testing.T) {
 		t.Errorf("server errors: %s", s.logs.String())
 	}
 }
+
+// scriptPage opens path signed in as x, and gives the electricity field of contract c.
+func scriptPage(b *tab, s *server, x *browser, path, c string) (open func(), input string) {
+	b.call("Network.setCookie", map[string]any{"name": sessionCookie, "value": x.session().Value, "url": s.URL, "secure": true, "httpOnly": true, "path": "/"}, nil)
+	input = `document.querySelector('[data-cell="` + c + ` electricity"] [data-input]')`
+	open = func() {
+		b.eval(`window.beforeReload = true`)
+		b.call("Page.navigate", map[string]any{"url": s.URL + path}, nil)
+		b.until("page loaded", `!window.beforeReload && document.readyState + " " + !!`+input, "complete true")
+	}
+	return open, input
+}
+
+// FIX-12: a copy the full storage can't update is removed, so an old number never comes back after a reload.
+func TestReadingsScriptFullStorageLeavesNoOldCopy(t *testing.T) {
+	b := openTab(t)
+	s := newServer(t, opts{})
+	l, x := signedIn(t, s)
+	var p cellRef
+	committed(t, s.env, l, func(tx pgx.Tx) {
+		house, _ := meteredHouse(t, tx, l)
+		p = existingRoom(t, tx, l, house, "P1", 1100)
+		mon(t, tx, l, p, "2027-01-01", 1200)
+	})
+	open, input := scriptPage(b, s, x, "/readings?month=2027-02", p.contract)
+	open()
+	b.eval(input + ".focus()")
+	b.call("Input.insertText", map[string]any{"text": "125"}, nil)
+	b.eval(`void (Storage.prototype.setItem = function () { throw new Error("full"); })`)
+	b.call("Input.insertText", map[string]any{"text": "0"}, nil)
+	b.eval(input + ".blur()")
+	b.until("saved", `document.querySelector("[data-pending]").hidden`, "true")
+	open()
+	if v, box := b.eval(input+".value"), b.eval(`document.querySelectorAll("[data-conflict]:not([hidden])").length`); v != "1.250" || box != "0" {
+		t.Errorf("after a reload: field %s with %s conflicts, want 1.250 and none", v, box)
+	}
+}
+
+// FIX-13: a final reading the server refused keeps Move out off until it is corrected.
+func TestMoveOutWaitsForRefusedReading(t *testing.T) {
+	b := openTab(t)
+	s, _, x, c := moWebHouse(t)
+	open, input := scriptPage(b, s, x, "/contracts/"+c+"/move-out?date=2027-02-16", c)
+	open()
+	const off = `document.querySelector("form[data-move-out] button[type=submit]").disabled`
+	b.eval(`document.querySelectorAll("form[data-move-out] input[type=checkbox]").forEach(x => { if (!x.checked) x.click(); })`)
+	b.until("ready to move out", off, "false")
+	b.eval(input + ".focus()")
+	b.eval(input + ".select()")
+	b.call("Input.insertText", map[string]any{"text": "11x90"}, nil)
+	b.eval(input + ".blur()")
+	b.until("refused", `!!document.querySelector(".state-refused")`, "true")
+	if got := b.eval(off); got != "true" {
+		t.Error("Move out can be tapped while the reading on screen is refused")
+	}
+}
+
+// FIX-19: on the move-out page a saved reading doesn't reload the page under the field she moved to; it recalculates when she
+// leaves the fields. Enter in a deduction recalculates.
+func TestMoveOutKeepsHerPlace(t *testing.T) {
+	b := openTab(t)
+	s, _, x, c := moWebHouse(t)
+	open, input := scriptPage(b, s, x, "/contracts/"+c+"/move-out?date=2027-02-16", c)
+	water := strings.Replace(input, " electricity", " water", 1)
+	const off = `document.querySelector("form[data-move-out] button[type=submit]").disabled`
+	typeIn := func(field, text string) {
+		b.eval(field + ".focus()")
+		b.eval(field + ".select()")
+		b.call("Input.insertText", map[string]any{"text": text}, nil)
+	}
+	open()
+	b.eval(`window.beforeReload = true`)
+	typeIn(input, "1160")
+	b.eval(water + ".focus()") // nothing typed yet
+	b.until("electricity saved", `document.querySelectorAll(".state-saved").length > 0 && `+input+`.closest("[data-cell]").querySelector(".state-saved") !== null`, "true")
+	time.Sleep(500 * time.Millisecond) // time for a reload
+	if got := b.eval(`!!window.beforeReload && document.activeElement === ` + water); got != "true" {
+		t.Fatal("the page reloaded under the water field")
+	}
+	b.eval(`document.querySelectorAll("form[data-move-out] input[type=checkbox]").forEach(x => { if (!x.checked) x.click(); })`)
+	if b.eval(off) != "true" {
+		t.Error("Move out can be tapped before the new electricity reading is counted")
+	}
+	typeIn(water, "115")
+	b.eval(water + ".blur()")
+	b.until("recalculated", `!window.beforeReload && document.readyState + " " + `+water+`.value`, "complete 115")
+
+	b.eval(`window.beforeReload = true`)
+	typeIn(`document.querySelector("#mo-cleaning")`, "50000")
+	for _, k := range []string{"keyDown", "keyUp"} {
+		b.call("Input.dispatchKeyEvent", map[string]any{"type": k, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r"}, nil)
+	}
+	b.until("Enter recalculates", `!window.beforeReload && document.readyState + location.search.includes("cleaning=50000")`, "completetrue")
+}
+
+// FIX-19: the reload waits for her finger too. A press on a warning's button takes the focus from the field, and the page must not
+// go away before she lets go.
+func TestMoveOutKeepsHerTap(t *testing.T) {
+	b := openTab(t)
+	s, _, x, c := moWebHouse(t)
+	open, input := scriptPage(b, s, x, "/contracts/"+c+"/move-out?date=2027-02-16", c)
+	water := strings.Replace(input, " electricity", " water", 1)
+	open()
+	b.eval(`window.beforeReload = true`)
+	b.eval(input + ".focus()")
+	b.eval(input + ".select()")
+	b.call("Input.insertText", map[string]any{"text": "9000"}, nil)
+	b.eval(water + ".focus()")
+	keep := input + `.closest("[data-cell]").querySelector('[data-action="accept"]')`
+	b.until("the high warning", `!!`+keep, "true")
+	b.eval(keep + `.scrollIntoView({ block: "center" })`)
+	var at struct{ X, Y float64 }
+	if err := json.Unmarshal([]byte(b.eval(`JSON.stringify((r => ({ X: r.x + r.width / 2, Y: r.y + r.height / 2 }))(`+keep+`.getBoundingClientRect()))`)), &at); err != nil {
+		t.Fatal(err)
+	}
+	mouse := func(kind string) {
+		b.call("Input.dispatchMouseEvent", map[string]any{"type": kind, "x": at.X, "y": at.Y, "button": "left", "clickCount": 1}, nil)
+	}
+	mouse("mousePressed")
+	time.Sleep(300 * time.Millisecond) // a slow finger
+	if b.eval(`!!window.beforeReload`) != "true" {
+		t.Fatal("the page reloaded under her finger")
+	}
+	mouse("mouseReleased")
+	b.until("kept and recalculated", `!window.beforeReload && document.readyState + " " + !`+keep, "complete true")
+
+	// A link she taps wins over the waiting reload, on a slow phone too.
+	b.eval(water + ".focus()")
+	b.eval(water + ".select()")
+	b.call("Input.insertText", map[string]any{"text": "115"}, nil)
+	b.eval(input + ".focus()")
+	b.until("water saved", `!!`+water+`.closest("[data-cell]").querySelector(".state-saved") && !document.querySelector("[data-stale]").hidden`, "true")
+	b.call("Network.emulateNetworkConditions", map[string]any{"offline": false, "latency": 1000, "downloadThroughput": -1, "uploadThroughput": -1}, nil)
+	b.eval(`document.querySelector("a.back-link").scrollIntoView({ block: "center" })`)
+	if err := json.Unmarshal([]byte(b.eval(`JSON.stringify((r => ({ X: r.x + r.width / 2, Y: r.y + r.height / 2 }))(document.querySelector("a.back-link").getBoundingClientRect()))`)), &at); err != nil {
+		t.Fatal(err)
+	}
+	mouse("mousePressed")
+	mouse("mouseReleased")
+	time.Sleep(2500 * time.Millisecond)
+	if got := b.eval(`location.pathname`); got != "/contracts/"+c {
+		t.Errorf("after tapping the back link she is on %s", got)
+	}
+}

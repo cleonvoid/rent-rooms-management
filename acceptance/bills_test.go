@@ -1589,3 +1589,62 @@ func one1(t *testing.T, tx pgx.Tx, sql string, args ...any) string {
 	}
 	return *v
 }
+
+// FIX-09: two issues that start before the building has an invoice still wait for each other, so its first save between their
+// locks and their checks can't let both pass.
+func TestInvoiceCapRaceFirstInvoice(t *testing.T) {
+	env := vatEnv(t)
+	l := env.NewLandlord(t)
+	twin := leaseA
+	twin.room, twin.representName = "P9", "Trần Thử Sinh Đôi"
+	h := committedHouse(t, env, l, twin)
+	pair := []string{h.a.id, h.extra["P9"].id}
+	m := previewAs(t, env, l, jan)
+	hold := must[pgx.Tx](t, "hold")(env.Super.Begin(t.Context()))
+	defer func() { _ = hold.Rollback(context.Background()) }()
+	fixture(t, hold, `SELECT 1 FROM contracts WHERE id = ANY($1::uuid[]) FOR UPDATE`, pair)
+	results := make([]bills.IssueResult, 2)
+	var wg sync.WaitGroup
+	for i, c := range pair {
+		wg.Go(func() {
+			results[i], _ = bills.Issue(context.Background(), env.App, l.ID, l.UserID, bills.IssueRequest{RequestID: newUUID(t, nil), Month: jan, Bills: seen(m, c)})
+		})
+	}
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) { // both wait on a lock
+		var n int
+		ok(t, "waiting", env.Super.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&n))
+		if n == 2 {
+			break
+		}
+	}
+	ok(t, "invoice", inTx(t, env, l, func(tx pgx.Tx) error { invoice(t, tx, h.b1, jan, 300_000); return nil }))
+	ok(t, "release", hold.Rollback(t.Context()))
+	wg.Wait()
+	if n := len(results[0].Issued) + len(results[1].Issued); n != 1 {
+		t.Errorf("%d bills of 240.000 issued under a 300.000 invoice, want 1; skipped %v %v", n, results[0].Skipped, results[1].Skipped)
+	}
+}
+
+// FIX-08: a charge whose facts say covered counts as covered even when an older review said it isn't.
+func TestReviewThenFactsCovered(t *testing.T) {
+	fam := lease{room: "F1", start: "2025-01-01", rent: 1_000_000, people: 3, category: "family", declared: 3,
+		elec: []int64{0, 25}, water: []int64{0, 1}, representName: "Gia Đình Thử"}
+	fam2 := fam
+	fam2.room, fam2.representName, fam2.elec = "F2", "Gia Đình Thử Hai", []int64{0, 50}
+	tx, l, h := payHouse(t, fam, fam2)
+	withVAT(t, tx, "2027-01-01", "2027-03-01")
+	seedBill(t, tx, l, h.bb.id, "2027-01-01", rentLine(1000))
+	f, g := h.extra["F1"].id, h.extra["F2"].id
+	inv := invoice(t, tx, h.b1, jan, 350_000)
+	must[string](t, "review")(bills.Review(t.Context(), tx, bills.ReviewInput{InvoiceID: inv.ID, Version: inv.Version,
+		Covered: map[string]bool{f: false, g: true}, Seen: map[string]int64{h.a.id: 240_000, f: 50_000, g: 100_000}, Basis: bills.BasisCheckedWithEVN}))
+	if c := capOf(t, preview(t, tx, jan), h.b1); c.Status != "" || c.Covered != 340_000 {
+		t.Fatalf("reviewed: %q, covered %d; want passing with 340.000", c.Status, c.Covered)
+	}
+	yes, no, three := true, false, int64(3)
+	ok(t, "F1 is a student", rental.ChangeFacts(t.Context(), tx, f, day(2027, 1, 20),
+		rental.Facts{Category: billing.Student, FullyDeclared: &yes, DeclaredPeople: &three, DirectSupplier: &no}))
+	if c := capOf(t, preview(t, tx, jan), h.b1); c.Status != bills.InvoiceExcess || c.Covered != 390_000 || c.Excess != 40_000 {
+		t.Errorf("after the facts changed: %q, covered %d, excess %d; want invoice_excess, 390.000, 40.000", c.Status, c.Covered, c.Excess)
+	}
+}

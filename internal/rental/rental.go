@@ -26,7 +26,8 @@ const (
 	AmountsChanged    Reason = "amounts_changed"
 	AlreadySettled    Reason = "already_settled"
 	NotCurrent        Reason = "settlement_not_current"
-	LaterContract     Reason = "later_contract" // a contract starts on or after the move-out date (FR-11)
+	LaterContract     Reason = "later_contract"   // a contract starts on or after the move-out date (FR-11)
+	TenantElsewhere   Reason = "tenant_elsewhere" // undoing would put a tenant in two contracts (FR-11)
 	RoomArchived      Reason = "room_archived"
 	DepositHeld       Reason = "deposit_held" // cancel needs nothing held (FR-12)
 	HasHistory        Reason = "has_history"  // delete needs nothing but start readings, terms and occupants (FR-12)

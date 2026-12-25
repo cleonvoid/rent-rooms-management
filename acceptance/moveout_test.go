@@ -1131,3 +1131,169 @@ func TestRefundLog(t *testing.T) {
 		t.Errorf("%d refund log entries, want the refund and its reversal", n)
 	}
 }
+
+// tier2All makes c a student on a lease under 12 months who isn't fully declared: the comparison has no tier limits, so a part
+// month is priced.
+func tier2All(t *testing.T, tx pgx.Tx, c string) {
+	t.Helper()
+	setRole(t, tx, "owner")
+	defer setRole(t, tx, "app")
+	fixture(t, tx, `DELETE FROM contract_evn_facts WHERE contract_id = $1`, c)
+	fixture(t, tx, `INSERT INTO contract_evn_facts (landlord_id, contract_id, valid_from, category, fully_declared, direct_supplier, lease_end)
+		SELECT landlord_id, id, start_date, 'student', false, false, '2027-06-01' FROM contracts WHERE id = $1`, c)
+}
+
+// FIX-06: a settlement above its comparison can be acknowledged itself, also when the full month's comparison is held because
+// the VAT rate after it isn't known.
+func TestSettlementRoomCheckAck(t *testing.T) {
+	dear := leaseM
+	dear.ownElecPrice = 5000
+	tx, l, h := payHouse(t, dear)
+	m := h.extra["P5"].id
+	seedBill(t, tx, l, m, "2027-01-01", rentLine(120_000))
+	tier2All(t, tx, m)
+	withVAT(t, tx, "2027-01-01", "2027-03-01")
+	in := moInput(m, moDay)
+	s := moPreview(t, tx, in)
+	if !hasMOProblem(s, bills.RoomCheckUnacked) || s.Bill.RoomCheck.Flat != 250_000 {
+		t.Fatalf("problems %v, want room_check_unacknowledged at 250.000", s.Problems)
+	}
+	rc := *s.Bill.RoomCheck
+	wantMO(t, "other amounts", moveouts.Acknowledge(t.Context(), tx, in, rc.Flat, rc.Comparison+1), moveouts.Changed)
+	for range 2 { // a double tap stores one
+		ok(t, "acknowledge", moveouts.Acknowledge(t.Context(), tx, in, rc.Flat, rc.Comparison))
+	}
+	if n := count(t, tx, `SELECT count(*) FROM room_check_acks WHERE contract_id = $1`, m); n != 1 {
+		t.Errorf("%d acknowledgements, want 1", n)
+	}
+	moveOutNow(t, tx, l, in)
+	wantMO(t, "already moved out", moveouts.Acknowledge(t.Context(), tx, in, rc.Flat, rc.Comparison), moveouts.MovedOut)
+}
+
+// FIX-10: a mixed excess never holds a settlement, tiered electricity included (SPEC-10 DEC-5): no review can count it.
+func TestSettlementTieredMixedExcess(t *testing.T) {
+	tx, l, h := payHouse(t, leaseM, leaseF)
+	m, f := h.extra["P5"], h.extra["P9"]
+	seedBill(t, tx, l, m.id, "2027-01-01", rentLine(120_000))
+	seedBill(t, tx, l, f.id, "2027-02-01", rentLine(1000), h.elecLine(300_000))
+	tier2All(t, tx, m.id)
+	rule(t, tx, l, h.b1, h.elecFee, m.room, "metered_tiered", nil, "2027-01-01", "")
+	withVAT(t, tx, "2027-01-01", "2027-04-01")
+	inv := invoice(t, tx, h.b1, moMonth, 180_000)
+	if s := moPreview(t, tx, moInput(m.id, moDay)); !s.Ready() || !hasUnchecked(s, bills.InvoiceReviewNeeded) {
+		t.Errorf("mixed excess: problems %v, unchecked %v; want released by the box", s.Problems, s.Unchecked)
+	}
+	must[bills.Invoice](t, "lower invoice")(bills.SaveInvoice(t.Context(), tx, bills.InvoiceEdit{BuildingID: h.b1, Month: moMonth, KWh: 500,
+		Amount: 100_000, Version: inv.Version}))
+	if s := moPreview(t, tx, moInput(m.id, moDay)); !hasMOProblem(s, bills.InvoiceExcess) {
+		t.Errorf("a covered excess: problems %v, want invoice_excess", s.Problems)
+	}
+}
+
+// FIX-09: a move-out not committed yet, the building's first invoice and an issue under it: the issue waits and counts the
+// settlement.
+func TestMoveOutThenInvoiceThenIssue(t *testing.T) {
+	env := vatEnv(t)
+	l := env.NewLandlord(t)
+	twin := leaseM
+	twin.room, twin.representName = "P9", "Đỗ Thử Sinh Đôi"
+	h := committedHouse(t, env, l, leaseM, twin)
+	m, other := h.extra["P5"].id, h.extra["P9"].id
+	var r moveouts.Request
+	committedSuper(t, env, l, func(tx pgx.Tx) { seedBill(t, tx, l, m, "2027-01-01", rentLine(120_000)) })
+	committed(t, env, l, func(tx pgx.Tx) { r = moRequest(t, tx, l, moInput(m, moDay)) })
+	see := seen(previewAs(t, env, l, moMonth), other)
+	var res bills.IssueResult
+	issued := make(chan error, 1)
+	ok(t, "move out", inTx(t, env, l, func(tx pgx.Tx) error {
+		if _, err := moveouts.MoveOut(t.Context(), tx, r); err != nil {
+			return err
+		}
+		ok(t, "first invoice", inTx(t, env, l, func(tx pgx.Tx) error { invoice(t, tx, h.b1, moMonth, 150_000); return nil }))
+		go func() {
+			var err error
+			res, err = bills.Issue(t.Context(), env.App, l.ID, l.UserID, bills.IssueRequest{RequestID: newUUID(t, nil), Month: moMonth, Bills: see})
+			issued <- err
+		}()
+		select { // the issue waits for this commit, or has finished without it
+		case err := <-issued:
+			issued <- err
+		case <-time.After(500 * time.Millisecond):
+		}
+		return nil
+	}))
+	ok(t, "issue", <-issued)
+	if len(res.Issued) != 0 || skipped(res, other) != bills.InvoiceExcess {
+		t.Errorf("issued %d, skipped %v; want invoice_excess: 100.000 settled and 100.000 more under a 150.000 invoice", len(res.Issued), res.Skipped)
+	}
+}
+
+// FIX-11: an undo's request id is never a move-out's, and a retry never names another contract's payment.
+func TestMoveOutReplay(t *testing.T) {
+	tx, l, h, m := moHouse(t)
+	seedBill(t, tx, l, h.c.id, "2027-01-01", rentLine(1_000))
+	p := cash(h.c.id, 1_000)
+	pay(t, tx, p)
+	r := moRequest(t, tx, l, moInput(m.id, moDay))
+	r.RequestID = p.RequestID // nothing is held, so the move-out itself writes no payment
+	first := must[moveouts.Result](t, "move out")(moveouts.MoveOut(t.Context(), tx, r))
+	if again := must[moveouts.Result](t, "retry")(moveouts.MoveOut(t.Context(), tx, r)); again != first || again.PaymentID != "" {
+		t.Errorf("retry %+v, want %+v with no payment", again, first)
+	}
+	undo := newUUID(t, tx)
+	ok(t, "void", moveouts.VoidSettlement(t.Context(), tx, first.BillID, bills.VoidIssuedByMistake, undo, moToday))
+	moveOutNow(t, tx, l, moInput(m.id, moDay))
+	r.RequestID = undo
+	_, err := moveouts.MoveOut(t.Context(), tx, r)
+	wantMO(t, "an undo's request id", err, moveouts.RequestReused)
+}
+
+// FIX-25: a move-out isn't undone, in the app or on paper, while someone of the contract is in another one.
+func TestUndoTenantElsewhere(t *testing.T) {
+	joinC := func(t *testing.T, tx pgx.Tx, h *billHouse, from string) (occupant string) {
+		t.Helper()
+		tid := one1(t, tx, `SELECT tenant_id::text FROM contract_occupants WHERE contract_id = $1 LIMIT 1`, from)
+		must[string](t, "joins C")(rental.AddOccupant(t.Context(), tx, testKey(t), newUUID(t, tx), h.c.id, moToday, rental.Occupant{TenantID: tid}))
+		return one1(t, tx, `SELECT id::text FROM contract_occupants WHERE contract_id = $1 AND tenant_id = $2`, h.c.id, tid)
+	}
+	t.Run("app", func(t *testing.T) {
+		tx, l, h, m := moHouse(t)
+		res := moveOutNow(t, tx, l, moInput(m.id, moDay))
+		occ := joinC(t, tx, h, m.id)
+		undo := func(tx pgx.Tx) error {
+			return moveouts.VoidSettlement(t.Context(), tx, res.BillID, bills.VoidIssuedByMistake, newUUID(t, tx), moToday)
+		}
+		wantMO(t, "undo while in C", inSavepoint(t, tx, undo), moveouts.TenantElsewhere)
+		ok(t, "leaves C", rental.EndOccupant(t.Context(), tx, h.c.id, occ, moToday, ""))
+		ok(t, "undo", undo(tx))
+	})
+	t.Run("paper", func(t *testing.T) {
+		tx, _, h, m := moHouse(t)
+		settleOn(t, tx, m.id, moDay)
+		sid := one1(t, tx, `SELECT id::text FROM paper_settlements WHERE contract_id = $1`, m.id)
+		occ := joinC(t, tx, h, m.id)
+		undo := func(tx pgx.Tx) error { return rental.UndoSettlement(t.Context(), tx, newUUID(t, tx), m.id, sid) }
+		wantRental(t, "undo while in C", inSavepoint(t, tx, undo), rental.TenantElsewhere)
+		ok(t, "leaves C", rental.EndOccupant(t.Context(), tx, h.c.id, occ, moToday, ""))
+		ok(t, "undo", undo(tx))
+	})
+}
+
+// FIX-28: a settlement bill's request id never answers for a monthly bill, in its own month too.
+func TestIssueRefusesSettlementRequestID(t *testing.T) {
+	env := vatEnv(t)
+	l := env.NewLandlord(t)
+	h := committedHouse(t, env, l, leaseM)
+	m := h.extra["P5"].id
+	var r moveouts.Request
+	committedSuper(t, env, l, func(tx pgx.Tx) { seedBill(t, tx, l, m, "2027-01-01", rentLine(120_000)) })
+	committed(t, env, l, func(tx pgx.Tx) {
+		r = moRequest(t, tx, l, moInput(m, moDay))
+		must[moveouts.Result](t, "move out")(moveouts.MoveOut(t.Context(), tx, r))
+	})
+	res, err := bills.Issue(t.Context(), env.App, l.ID, l.UserID, bills.IssueRequest{RequestID: r.RequestID, Month: moMonth,
+		Bills: []bills.Seen{{ContractID: m, Fingerprint: "x"}}})
+	if e, ok := errors.AsType[*bills.Error](err); !ok || e.Reason != bills.RequestReused {
+		t.Errorf("got %+v, %v; want request_reused", res, err)
+	}
+}

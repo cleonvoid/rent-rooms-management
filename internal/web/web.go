@@ -170,7 +170,19 @@ func New(cfg Config) http.Handler {
 	unknown := a.admin("list", false, func(w http.ResponseWriter, r *http.Request, _ session) { http.NotFound(w, r) })
 	mux.HandleFunc("/admin", unknown) // any other method or path under /admin is still guarded: 404 for a landlord, not 405
 	mux.HandleFunc("/admin/", unknown)
-	return http.NewCrossOriginProtection().Handler(mux) // every route, before any session check (SPEC-01 §3)
+	return securityHeaders(http.NewCrossOriginProtection().Handler(mux)) // every route, before any session check (SPEC-01 §3)
+}
+
+// securityHeaders lets a page run and load only the app's own files (icons in the CSS are data: images) and keeps every page
+// out of another site's frame. Strict-Transport-Security belongs to the HTTPS proxy (row 8).
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // messages returns the template function t for lang.
