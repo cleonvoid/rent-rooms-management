@@ -216,9 +216,20 @@ func counted(ctx context.Context, tx pgx.Tx, buildingID string, month time.Time,
 	return charges, nil
 }
 
-// covered: the EVN facts on the period's last day say student or worker with no direct supplier contract (DEC-1).
+// covered: the EVN facts on the period's last day say student or worker with no direct supplier contract (DEC-1). A
+// settlement's period ends at the move-out (row 10 FR-7).
 func covered(ctx context.Context, tx pgx.Tx, contractID string, month time.Time) (bool, error) {
-	r, err := billing.LoadRoom(ctx, tx, contractID, billing.Period{From: month, To: month.AddDate(0, 1, 0)})
+	p := billing.Period{From: month, To: month.AddDate(0, 1, 0)}
+	var out *time.Time
+	if err := tx.QueryRow(ctx, `SELECT moved_out_on FROM contracts WHERE id = $1`, contractID).Scan(&out); err != nil {
+		return false, err
+	}
+	if out != nil {
+		if d := billing.Date(out.Year(), out.Month(), out.Day()); d.After(month) && d.Before(p.To) {
+			p.To = d
+		}
+	}
+	r, err := billing.LoadRoom(ctx, tx, contractID, p)
 	if err != nil {
 		return false, err
 	}

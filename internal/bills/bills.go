@@ -87,6 +87,12 @@ const (
 // Line codes besides the billing ones.
 const CodeRent = "rent"
 
+// Deduction is a settlement line coded by its reason, with no fee or rule (row 10 FR-5).
+type Deduction struct {
+	Code   string
+	Amount int64
+}
+
 // Problem is one reason a bill can't be issued. Kind is the meter kind for reading problems.
 type Problem struct {
 	Reason Reason
@@ -129,6 +135,7 @@ type Bill struct {
 	Priced                                   bool  // every line could be priced
 	Electricity                              bool  // a line from the electricity fee above 0 (FR-5)
 	Problems                                 []Problem
+	Unchecked                                []Problem // a settlement's flat electricity issues "not checked" for these (row 10 FR-6)
 	RoomCheck                                *RoomCheck
 	VATPreview                               []billing.PreviewAmount // while held vat_date_unconfirmed (FR-9)
 	VATUncovered                             time.Time               // first window day with no confirmed rate

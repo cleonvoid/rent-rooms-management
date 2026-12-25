@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
+	"math/big"
 	"slices"
 	"time"
 
@@ -21,6 +23,8 @@ import (
 type contract struct {
 	id, roomID, roomName, buildingID, buildingName string
 	start                                          time.Time
+	moveOut                                        time.Time   // a settlement's move-out date (row 10); zero for a monthly bill
+	deductions                                     []Deduction // a settlement's deductions
 }
 
 // Preview calculates every bill of month and its invoice checks, and saves nothing (FR-1 to FR-13). A month before the first period, or before
@@ -94,12 +98,18 @@ func toBill(ctx context.Context, tx pgx.Tx, month time.Time) ([]contract, error)
 // calculate is one contract's bill for month (FR-2 to FR-9).
 func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bill, error) {
 	p := billing.Period{From: later(month, c.start), To: month.AddDate(0, 1, 0)}
+	if !c.moveOut.IsZero() && c.moveOut.Before(p.To) {
+		p.To = c.moveOut // per_person and per_vehicle count on D − 1; per_room stays full price (row 10 FR-2)
+	}
 	b := Bill{ContractID: c.id, RoomID: c.roomID, RoomName: c.roomName, BuildingID: c.buildingID, Period: p, Priced: true}
 	problem := func(r Reason, kind string, detail billing.Reason) {
 		b.Problems = append(b.Problems, Problem{Reason: r, Kind: kind, Detail: detail})
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "%s|%s|", c.id, p.From.Format(time.DateOnly))
+	if !c.moveOut.IsZero() {
+		fmt.Fprintf(h, "out:%s|", c.moveOut.Format(time.DateOnly))
+	}
 
 	// Rent (FR-3, FR-14).
 	var rent *int64
@@ -111,7 +121,7 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 		problem(NoRent, "", "")
 		b.Priced = false
 	} else {
-		l, err := billing.Rent(month, *rent, c.start, time.Time{})
+		l, err := billing.Rent(month, *rent, c.start, c.moveOut)
 		if err != nil {
 			return Bill{}, err
 		}
@@ -272,6 +282,16 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 		}
 	}
 
+	err = b.finish(ctx, tx, c, month, h) // before returning b: the order of b and a call in one return is unspecified
+	return b, err
+}
+
+// finish adds the deductions, the total, the fingerprint and the reconciliation date.
+func (b *Bill) finish(ctx context.Context, tx pgx.Tx, c contract, month time.Time, h hash.Hash) error {
+	for _, d := range c.deductions {
+		l := billing.Line{Code: d.Code, Quantity: big.NewRat(1, 1), UnitPrice: d.Amount, BeforeVAT: d.Amount, Amount: d.Amount, Period: b.Period}
+		b.Lines = append(b.Lines, fromBilling(l, billing.Applied{}))
+	}
 	if b.Priced { // through billing.Total, which refuses an int64 overflow
 		amounts := make([]billing.Line, len(b.Lines))
 		for i, l := range b.Lines {
@@ -279,10 +299,10 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 		}
 		total, err := billing.Total(amounts...)
 		if reason, ok := refusal(err); ok {
-			problem(Rule, "", reason)
+			b.Problems = append(b.Problems, Problem{Reason: Rule, Detail: reason})
 			b.Priced = false
 		} else if err != nil {
-			return Bill{}, err
+			return err
 		}
 		b.Total = total
 	}
@@ -293,11 +313,67 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 	b.Fingerprint = hex.EncodeToString(h.Sum(nil))
 	if err := tx.QueryRow(ctx, `SELECT agreed_on FROM reconciliation_dates WHERE contract_id = $1 AND period = $2::date
 		ORDER BY entered_at DESC, id DESC LIMIT 1`, c.id, month.Format(time.DateOnly)).Scan(&b.ReconciliationDate); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return Bill{}, err
+		return err
 	}
 	if !b.ReconciliationDate.IsZero() {
 		d := b.ReconciliationDate
 		b.ReconciliationDate = billing.Date(d.Year(), d.Month(), d.Day())
+	}
+	return nil
+}
+
+// Settlement is a contract's settlement bill (row 10 FR-2, FR-6): month's charges up to moveOut, none when month is zero (a
+// day-1 move-out), then the deductions. For a flat electricity line, an unpriced comparison and an invoice that is missing or
+// needs a review go to Unchecked instead of Problems; a covered excess still stops it. Saves nothing.
+func Settlement(ctx context.Context, tx pgx.Tx, contractID string, month, moveOut time.Time, ded []Deduction) (Bill, error) {
+	c := contract{moveOut: moveOut, deductions: ded}
+	err := tx.QueryRow(ctx, `SELECT c.id::text, c.room_id::text, r.name, c.building_id::text, b.name, c.start_date
+		FROM contracts c JOIN rooms r ON r.id = c.room_id JOIN buildings b ON b.id = c.building_id WHERE c.id = $1`, contractID).
+		Scan(&c.id, &c.roomID, &c.roomName, &c.buildingID, &c.buildingName, &c.start)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Bill{}, &Error{Reason: NotFound}
+	} else if err != nil {
+		return Bill{}, err
+	}
+	c.start = billing.Date(c.start.Year(), c.start.Month(), c.start.Day())
+	if month.IsZero() { // deductions only, dated in the move-out's month
+		m := billing.Date(moveOut.Year(), moveOut.Month(), 1)
+		b := Bill{ContractID: c.id, RoomID: c.roomID, RoomName: c.roomName, BuildingID: c.buildingID,
+			Period: billing.Period{From: m, To: moveOut}, Priced: true}
+		h := sha256.New()
+		fmt.Fprintf(h, "%s|out:%s|", c.id, moveOut.Format(time.DateOnly))
+		err := b.finish(ctx, tx, c, m, h)
+		return b, err
+	}
+	b, err := calculate(ctx, tx, c, month)
+	if err != nil {
+		return Bill{}, err
+	}
+	// comparison_held arises only on a flat electricity line (calculate's room check).
+	b.Problems = slices.DeleteFunc(b.Problems, func(p Problem) bool {
+		if p.Reason == ComparisonHeld {
+			b.Unchecked = append(b.Unchecked, p)
+		}
+		return p.Reason == ComparisonHeld
+	})
+	if !b.Electricity {
+		return b, nil
+	}
+	charges, err := counted(ctx, tx, b.BuildingID, month, []Bill{b})
+	if err != nil {
+		return Bill{}, err
+	}
+	cp, err := checkCap(ctx, tx, b.BuildingID, month, charges)
+	if err != nil {
+		return Bill{}, err
+	}
+	flat := slices.ContainsFunc(b.Lines, func(l Line) bool { return l.Electricity && l.Code == billing.CodeMeteredFlat })
+	switch {
+	case cp.Status == "":
+	case cp.Status != InvoiceExcess && flat: // missing, or a mixed excess waiting for a review (DEC-5)
+		b.Unchecked = append(b.Unchecked, Problem{Reason: cp.Status})
+	default:
+		b.Problems = append(b.Problems, Problem{Reason: cp.Status})
 	}
 	return b, nil
 }
