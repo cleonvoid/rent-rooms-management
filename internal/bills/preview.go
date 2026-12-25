@@ -54,7 +54,7 @@ func Preview(ctx context.Context, tx pgx.Tx, month time.Time) (Month, error) {
 	}
 	// Problems first, then ready; each by building and room (FR-13).
 	slices.SortStableFunc(out.Bills, func(a, b Bill) int {
-		return cmp.Or(-cmp.Compare(boolInt(!a.Ready()), boolInt(!b.Ready())), cmp.Compare(names[a.BuildingID], names[b.BuildingID]),
+		return cmp.Or(billing.TrueFirst(!a.Ready(), !b.Ready()), cmp.Compare(names[a.BuildingID], names[b.BuildingID]),
 			cmp.Compare(a.BuildingID, b.BuildingID), cmp.Compare(a.RoomName, b.RoomName), cmp.Compare(a.ContractID, b.ContractID))
 	})
 	return out, nil
@@ -229,7 +229,7 @@ func calculate(ctx context.Context, tx pgx.Tx, c contract, month time.Time) (Bil
 				return Bill{}, err
 			}
 			lines = []billing.Line{l}
-			if a.Kind == "electricity" { // the room check (FR-7, FR-8)
+			if a.Kind == "electricity" && l.Amount > 0 { // the room check (FR-7, FR-8); 0 đ can't be above any comparison
 				priced, hold, err := compare(use.Usage)
 				if err != nil {
 					return Bill{}, err
@@ -418,13 +418,6 @@ func val(p *int64) any {
 		return "-"
 	}
 	return *p
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 func later(a, b time.Time) time.Time {

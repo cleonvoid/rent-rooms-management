@@ -32,6 +32,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 	"github.com/cleonvoid/rent-rooms-management/internal/bills"
 	"github.com/cleonvoid/rent-rooms-management/internal/db"
 	"github.com/cleonvoid/rent-rooms-management/internal/moveouts"
@@ -332,7 +333,7 @@ func TestSettlementLines(t *testing.T) {
 	if s.Bill == nil {
 		t.Fatal("no settlement bill")
 	}
-	wantLines(t, "16 February", s.Bill.Lines, map[string]int64{bills.CodeRent: 1_500_000, "Điện": 100_000, "Nước": 60_000,
+	wantLines(t, "16 February", s.Bill.Lines, map[string]int64{billing.CodeRent: 1_500_000, "Điện": 100_000, "Nước": 60_000,
 		"Rác": 20_000, "Wifi": 100_000, "Xe": 100_000})
 	if s.Bill.Total != 1_880_000 || !s.Bill.Period.From.Equal(moMonth) || !s.Bill.Period.To.Equal(moDay) {
 		t.Errorf("total %d, period %v–%v; want 1.880.000 over 2027-02-01–2027-02-16", s.Bill.Total, s.Bill.Period.From, s.Bill.Period.To)
@@ -344,7 +345,7 @@ func TestSettlementLines(t *testing.T) {
 	ok(t, "rent override", bills.SetOverride(t.Context(), tx, m.id, moMonth, 1_200_000, bills.OverridePartialMonth))
 	s = moPreview(t, tx, moInput(m.id, moDay))
 	rent := s.Bill.Lines[0]
-	if rent.Code != bills.CodeRent || rent.Amount != 1_200_000 || rent.NormalRent != 1_500_000 {
+	if rent.Code != billing.CodeRent || rent.Amount != 1_200_000 || rent.NormalRent != 1_500_000 {
 		t.Errorf("overridden rent line %+v, want 1.200.000 beside 1.500.000", rent)
 	}
 
@@ -396,7 +397,7 @@ func TestNotebookMoveOutPreview(t *testing.T) {
 	if !s.Notebook || s.Held != 500_000 || !hasMOProblem(s, moveouts.NotebookUnchecked) {
 		t.Errorf("notebook %v, held %d, problems %v; want notebook, 500.000, notebook_unchecked", s.Notebook, s.Held, s.Problems)
 	}
-	wantLines(t, "Q2 on 16 February", s.Bill.Lines, map[string]int64{bills.CodeRent: 1_071_429, "Rác": 30_000})
+	wantLines(t, "Q2 on 16 February", s.Bill.Lines, map[string]int64{billing.CodeRent: 1_071_429, "Rác": 30_000})
 	in := moInput(q.id, moDay)
 	in.NotebookChecked = true
 	if s = moPreview(t, tx, in); !s.Ready() {
@@ -518,8 +519,8 @@ func TestMoveOutDeposit(t *testing.T) {
 			Reason: bills.AdjustOtherFee, Amount: 1_000_000_000}))
 		receive(t, tx, m.id, 1_000_000_000)
 		receive(t, tx, m.id, 1_000_000_000)
-		if s := moPreview(t, tx, moInput(m.id, moDay)); s.Apply != moveouts.MaxAmount {
-			t.Errorf("apply %d with 2 billion held and more owed, want %d", s.Apply, moveouts.MaxAmount)
+		if s := moPreview(t, tx, moInput(m.id, moDay)); s.Apply != payments.MaxAmount {
+			t.Errorf("apply %d with 2 billion held and more owed, want %d", s.Apply, payments.MaxAmount)
 		}
 	})
 }
@@ -939,7 +940,7 @@ func TestMoveOutLog(t *testing.T) {
 // ---- C-10-006: refund and credit return ----
 
 func refundOf(c string, amount int64) moveouts.Money {
-	return moveouts.Money{RequestID: newUUID(nil, nil), ContractID: c, Method: moveouts.MethodCash, Amount: amount, On: moToday, Today: moToday}
+	return moveouts.Money{RequestID: newUUID(nil, nil), ContractID: c, Method: payments.MethodCash, Amount: amount, On: moToday, Today: moToday}
 }
 
 // AC-3, FR-13: the refund, its bounds and dates, its reversal, a retry; two refunds and a refund against an apply at once.

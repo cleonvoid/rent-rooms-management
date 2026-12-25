@@ -11,10 +11,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 var (
-	uuidRE  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	tokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 )
 
@@ -56,10 +57,10 @@ type Link struct {
 // Create returns the bill's live link, making one if it has none. A retry with the same request id returns the link that
 // request made, even if it was revoked since. tx acts as the bill's landlord.
 func Create(ctx context.Context, tx pgx.Tx, requestID, billID string) (Link, error) {
-	if !uuidRE.MatchString(billID) {
+	if !db.IsUUID(billID) {
 		return Link{}, &Error{Reason: NotFound}
 	}
-	if !uuidRE.MatchString(requestID) {
+	if !db.IsUUID(requestID) {
 		return Link{}, &Error{Reason: InvalidInput}
 	}
 	cancelled, err := lockContract(ctx, tx, billID)
@@ -117,7 +118,7 @@ func lockContract(ctx context.Context, tx pgx.Tx, billID string) (cancelled bool
 
 // Revoke revokes the bill's live link; with none, it does nothing. Another landlord's bill is NotFound.
 func Revoke(ctx context.Context, tx pgx.Tx, billID string) error {
-	if !uuidRE.MatchString(billID) {
+	if !db.IsUUID(billID) {
 		return &Error{Reason: NotFound}
 	}
 	if _, err := lockContract(ctx, tx, billID); err != nil {
@@ -129,7 +130,7 @@ func Revoke(ctx context.Context, tx pgx.Tx, billID string) error {
 
 // Current is the bill's live link, if any.
 func Current(ctx context.Context, tx pgx.Tx, billID string) (Link, bool, error) {
-	if !uuidRE.MatchString(billID) {
+	if !db.IsUUID(billID) {
 		return Link{}, false, nil
 	}
 	k, err := scan(tx.QueryRow(ctx, `SELECT `+cols+` FROM bill_links WHERE bill_id = $1 AND revoked_at IS NULL`, billID))

@@ -6,7 +6,6 @@ package readings
 import (
 	"cmp"
 	"context"
-	"regexp"
 	"slices"
 	"time"
 
@@ -90,9 +89,38 @@ func List(ctx context.Context, tx pgx.Tx, month time.Time) ([]Row, error) {
 	if !ok || !isMonth(month) || month.Before(first) {
 		return nil, &Error{Reason: NotFound}
 	}
-	return list(newCalc(ctx, tx, first), month)
+	out, err := list(newCalc(ctx, tx, first), month)
+	if err != nil {
+		return nil, err
+	}
+	return out, representatives(ctx, tx, out, month)
 }
 
+// representatives fills in each row's representative, on the last day its contract covers in the month.
+func representatives(ctx context.Context, tx pgx.Tx, out []Row, month time.Time) error {
+	ids := make([]string, len(out))
+	for i, r := range out {
+		ids[i] = r.ContractID
+	}
+	rows, err := tx.Query(ctx, `SELECT c.id::text, t.full_name FROM contracts c
+		JOIN contract_occupants o ON o.contract_id = c.id AND o.representative
+			AND daterange(o.valid_from, o.valid_to) @> least(c.moved_out_on, $2::date) - 1
+		JOIN tenants t ON t.id = o.tenant_id WHERE c.id = ANY($1::uuid[])`, ids, addMonths(month, 1).Format(time.DateOnly))
+	if err != nil {
+		return err
+	}
+	names := map[string]string{}
+	var id, name string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error { names[id] = name; return nil }); err != nil {
+		return err
+	}
+	for i := range out {
+		out[i].Representative = names[out[i].ContractID]
+	}
+	return nil
+}
+
+// list is List without the representatives, which Months doesn't need.
 func list(k *calc, month time.Time) ([]Row, error) {
 	next := addMonths(month, 1).Format(time.DateOnly)
 	rows, err := k.tx.Query(k.ctx, contractColumns+`WHERE c.cancelled_at IS NULL AND c.start_date < $1::date
@@ -130,22 +158,11 @@ func list(k *calc, month time.Time) ([]Row, error) {
 		if len(r.Cells) == 0 {
 			continue // nothing metered for this contract this month
 		}
-		// The representative on the last day the contract covers in the month.
-		last := addMonths(month, 1)
-		if c.out != nil && c.out.Before(last) {
-			last = *c.out
-		}
-		err := k.tx.QueryRow(k.ctx, `SELECT coalesce((SELECT t.full_name FROM contract_occupants o JOIN tenants t ON t.id = o.tenant_id
-			WHERE o.contract_id = $1 AND o.representative AND o.valid_from <= $2::date AND (o.valid_to IS NULL OR o.valid_to > $2::date)), '')`,
-			c.id, last.AddDate(0, 0, -1).Format(time.DateOnly)).Scan(&r.Representative)
-		if err != nil {
-			return nil, err
-		}
 		out = append(out, r)
 	}
 	slices.SortStableFunc(out, func(a, b Row) int {
 		return cmp.Or(cmp.Compare(a.BuildingName, b.BuildingName), cmp.Compare(a.BuildingID, b.BuildingID),
-			-cmp.Compare(boolInt(missing(a)), boolInt(missing(b))), cmp.Compare(a.RoomName, b.RoomName), cmp.Compare(a.ContractID, b.ContractID))
+			billing.TrueFirst(missing(a), missing(b)), cmp.Compare(a.RoomName, b.RoomName), cmp.Compare(a.ContractID, b.ContractID))
 	})
 	return out, nil
 }
@@ -160,22 +177,11 @@ func missing(r Row) bool {
 	return false
 }
 
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
 // firstPeriod is the landlord's first period; ok is false before setup.
 func firstPeriod(ctx context.Context, tx pgx.Tx) (time.Time, bool, error) {
 	s, ok, err := rental.LoadSetup(ctx, tx)
 	return s.FirstPeriod, ok, err
 }
-
-func validID(id string) bool { return uuid.MatchString(id) }
-
-var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // Range is the months a landlord may open on a day (FR-2): First is the first period, Last the later of the current month
 // and First, Open the earliest with a cell that can still be saved and is Missing (new reading or needed start), else Last.

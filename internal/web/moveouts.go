@@ -379,7 +379,7 @@ func loadMovedOut(r *http.Request, tx pgx.Tx, id string, acct payments.Account, 
 	if err != nil || !ok {
 		return nil, err
 	}
-	return &movedOutView{Current: cur, Refund: min(held, moveouts.MaxAmount), Credit: min(acct.Credit(), moveouts.MaxAmount)}, nil
+	return &movedOutView{Current: cur, Refund: min(held, payments.MaxAmount), Credit: min(acct.Credit(), payments.MaxAmount)}, nil
 }
 
 // moneyBackView is the amount, method and day of a refund or credit return form (template "money-back").

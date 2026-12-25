@@ -285,6 +285,67 @@ func TestOpeningDepositPages(t *testing.T) {
 	wantStatus(t, n.b.send("/contracts/"+old+"/opening/confirm-zero", nil), http.StatusConflict)
 }
 
+// FIX-02: money can't be received after today; today is fine.
+func TestDepositReceivedInFuture(t *testing.T) {
+	s := newServer(t, opts{})
+	h := newHouse(t, s, "app")
+	c := h.let(t, h.p1, h.letForm(t, h.p1, "2027-03-05", nil))
+	path := "/contracts/" + c
+	today := s.clock.Now().In(billing.VN)
+	send := func(on time.Time) resp {
+		return h.b.send(path+"/deposits", url.Values{"request_id": {h.b.formID(path)}, "type": {"received"}, "amount": {"500.000"}, "on": {on.Format(time.DateOnly)}})
+	}
+	r := send(today.AddDate(0, 0, 1))
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	wantIn(t, r, `value="500.000"`, `id="deposits" open`)
+	if n := countRows(t, s.env, `SELECT count(*) FROM deposit_entries WHERE contract_id = $1`, c); n != 0 {
+		t.Errorf("%d entries after a deposit received tomorrow, want 0", n)
+	}
+	wantStatus(t, send(today), http.StatusSeeOther)
+	undo := path + "/deposits/" + attr(t, h.b.get(path), `data-entry`) + "/reverse"
+	back := func(on time.Time) resp {
+		return h.b.send(undo, url.Values{"request_id": {h.b.formID(path)}, "on": {on.Format(time.DateOnly)}})
+	}
+	wantStatus(t, back(today.AddDate(0, 0, 1)), http.StatusUnprocessableEntity)
+	if n := countRows(t, s.env, `SELECT count(*) FROM deposit_entries WHERE contract_id = $1`, c); n != 1 {
+		t.Errorf("%d entries after an undo dated tomorrow, want 1", n)
+	}
+	wantStatus(t, back(today), http.StatusSeeOther)
+}
+
+// FIX-04: a name too long for the database's index, or text it can't store, is refused on the form, never with the error page.
+func TestOddNames(t *testing.T) {
+	s := newServer(t, opts{})
+	h := newHouse(t, s, "app")
+	fee := url.Values{"kind": {"other"}, "method": {"per_room"}, "price": {"1000"}, "from": {"2027-01"}}
+	for i, c := range []struct {
+		path string
+		form url.Values
+	}{{"/buildings", nil}, {"/buildings/" + h.bid, nil}, {"/buildings/" + h.bid + "/rooms", nil}, {"/rooms/" + h.p1, nil}, {"/buildings/" + h.bid + "/fees", fee}} {
+		for what, name := range map[string]string{"101 characters": strings.Repeat("ấ", 101), "zero byte": "A\x00B", "not UTF-8": "A\xffB"} {
+			f := url.Values{"name": {name}}
+			for k, v := range c.form {
+				f[k] = v
+			}
+			want := "100 ký tự"
+			if what != "101 characters" {
+				want = "Có ký tự không đọc được"
+			}
+			if r := h.b.send(c.path, f); r.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(r.body, want) {
+				t.Errorf("%s, %s: status %d, want 422 with %q", c.path, what, r.StatusCode, want)
+			}
+		}
+		f := url.Values{"name": {strings.Repeat("ấ", 99) + string(rune('a'+i))}}
+		for k, v := range c.form {
+			f[k] = v
+		}
+		wantStatus(t, h.b.send(c.path, f), http.StatusSeeOther)
+	}
+	c := h.let(t, h.p1, h.letForm(t, h.p1, "2027-03-05", nil))
+	tenant := one(t, s.env, `SELECT tenant_id::text FROM contract_occupants WHERE contract_id = $1`, c)
+	wantStatus(t, h.b.send("/tenants/"+tenant, url.Values{"full_name": {"A\x00B"}}), http.StatusUnprocessableEntity)
+}
+
 // AC-5: deposit routes: received, replay, mismatch, reversal and its refusals, input errors.
 func TestDepositPages(t *testing.T) {
 	s := newServer(t, opts{})

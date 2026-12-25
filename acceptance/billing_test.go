@@ -408,10 +408,6 @@ func TestComparisonGolden(t *testing.T) {
 		m := billing.Metered{Period: nov, KWh: c.kwh}
 		p, err := billing.Compare(m, c.room, seedOnly())
 		priced(t, c.name, p, err, c.want)
-		charge, err := billing.MeteredTiered(m, c.room, seedOnly())
-		if err != nil || !reflect.DeepEqual(charge, p) {
-			t.Errorf("%s: metered_tiered %+v, %v; want exactly the comparison", c.name, charge, err)
-		}
 	}
 	for _, c := range []struct {
 		room   billing.Room
@@ -481,10 +477,10 @@ func TestComparisonCases(t *testing.T) {
 	// Tier 2 for all, 120 kWh, 8%: 296,654.
 	p, err := billing.Compare(billing.Metered{Period: nov, KWh: 120}, lease11, seedOnly())
 	priced(t, "lease 11 months, tier 2 for all", p, err, 296_654)
-	// A held comparison holds the metered_tiered charge with it.
-	charge, err := billing.MeteredTiered(billing.Metered{Period: nov, KWh: 120}, declared(billing.Student, 0), seedOnly())
+	// A held comparison has no amount, so it holds the metered_tiered charge that uses it.
+	charge, err := billing.Compare(billing.Metered{Period: nov, KWh: 120}, declared(billing.Student, 0), seedOnly())
 	if err != nil || charge.Hold != billing.ZeroQuota || len(charge.Lines) != 0 || charge.Amount != 0 {
-		t.Errorf("metered_tiered with zero quota: %+v, %v; want held zero_quota", charge, err)
+		t.Errorf("comparison with zero quota: %+v, %v; want held zero_quota", charge, err)
 	}
 	// DEC-4: 12 calendar months with end-of-month clamping, not AddDate.
 	for _, c := range []struct{ from, want time.Time }{

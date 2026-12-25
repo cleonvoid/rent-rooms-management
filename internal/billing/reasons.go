@@ -3,7 +3,6 @@
 package billing
 
 import (
-	"errors"
 	"time"
 	_ "time/tzdata" // the zone must load on a server image without zoneinfo
 )
@@ -45,9 +44,6 @@ func (e *Error) Error() string {
 	return string(e.Reason) + " " + e.Day.Format(time.DateOnly)
 }
 
-// ErrNotImplemented is returned by the C-02-001 skeleton until a later card fills the function in.
-var ErrNotImplemented = errors.New("not implemented")
-
 // VN is the time zone for every billing date.
 var VN = mustLoad("Asia/Ho_Chi_Minh")
 
@@ -67,7 +63,7 @@ type Period struct{ From, To time.Time }
 
 // check refuses dates that aren't midnight in Asia/Ho_Chi_Minh (invalid_input) and an empty or reversed period (empty_period, FR-10).
 func (p Period) check() error {
-	if !isDate(p.From) || !isDate(p.To) {
+	if !IsDate(p.From) || !IsDate(p.To) {
 		return &Error{Reason: InvalidInput}
 	}
 	if !p.To.After(p.From) {
@@ -76,6 +72,18 @@ func (p Period) check() error {
 	return nil
 }
 
-func isDate(t time.Time) bool {
+// IsDate reports whether t is midnight of a day in Asia/Ho_Chi_Minh, as Date makes it.
+func IsDate(t time.Time) bool {
 	return t.Location() == VN && t.Equal(Date(t.Year(), t.Month(), t.Day()))
+}
+
+// TrueFirst compares two flags for sorting: rows with true come first.
+func TrueFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	}
+	return 1
 }

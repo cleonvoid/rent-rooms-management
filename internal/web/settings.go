@@ -11,12 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 	"github.com/cleonvoid/rent-rooms-management/internal/bills"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 // maxSettingsBody bounds a settings form; a larger body reads as empty and is refused like a blank form.
@@ -55,7 +57,7 @@ func (a *app) landlord(next func(http.ResponseWriter, *http.Request, session)) h
 			http.NotFound(w, r)
 		default:
 			for _, name := range []string{"id", "fee", "oid", "eid", "sid", "pid"} { // a malformed id is not found, never a database error
-				if v := r.PathValue(name); v != "" && !uuidText.MatchString(v) {
+				if v := r.PathValue(name); v != "" && !db.IsUUID(v) {
 					http.NotFound(w, r)
 					return
 				}
@@ -82,6 +84,8 @@ func (a *app) save(w http.ResponseWriter, r *http.Request, s session, fn func(pg
 		http.Redirect(w, r, to, http.StatusSeeOther)
 	case errors.As(err, &ref):
 		show(w, r, s, form{Values: r.PostForm, Field: ref.Field, Key: ref.Key, Arg: ref.Arg}, ref.Status)
+	case db.ErrCode(err) == "22021": // a zero byte or text that isn't UTF-8, in any field: PostgreSQL refuses to store it
+		show(w, r, s, form{Values: r.PostForm, Key: "form.error_text"}, http.StatusUnprocessableEntity)
 	case errors.Is(err, errNotFound):
 		http.NotFound(w, r)
 	default:
@@ -107,14 +111,6 @@ func (a *app) view(w http.ResponseWriter, r *http.Request, s session, status int
 }
 
 // pgCode is the SQLSTATE of a database error, or "".
-func pgCode(err error) string {
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) {
-		return pe.Code
-	}
-	return ""
-}
-
 // noRows turns "no row" into errNotFound.
 func noRows(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -228,11 +224,19 @@ func (a *app) showBuildings(w http.ResponseWriter, r *http.Request, s session, f
 	}
 }
 
+// nameField reads a building's, room's or fee's name: 1 to 100 characters, as a tenant's (the unique indexes hold about 2,700 bytes).
+func nameField(r *http.Request, key string) (string, error) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if name == "" || utf8.RuneCountInString(name) > 100 {
+		return "", &refusal{Status: http.StatusUnprocessableEntity, Field: "name", Key: key}
+	}
+	return name, nil
+}
+
 // buildingFields checks the building form.
 func buildingFields(r *http.Request) (name string, address *string, err error) {
-	name = strings.TrimSpace(r.PostFormValue("name"))
-	if name == "" {
-		return "", nil, &refusal{Status: http.StatusUnprocessableEntity, Field: "name", Key: "building.error_name"}
+	if name, err = nameField(r, "building.error_name"); err != nil {
+		return "", nil, err
 	}
 	if v := strings.TrimSpace(r.PostFormValue("address")); v != "" {
 		address = &v
@@ -241,7 +245,7 @@ func buildingFields(r *http.Request) (name string, address *string, err error) {
 }
 
 func nameTaken(err error, key string) error {
-	if pgCode(err) == "23505" {
+	if db.ErrCode(err) == "23505" {
 		return &refusal{Status: http.StatusUnprocessableEntity, Field: "name", Key: key}
 	}
 	return err
@@ -345,7 +349,7 @@ func (a *app) deleteBuilding(w http.ResponseWriter, r *http.Request, s session) 
 	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
 		tag, err := tx.Exec(r.Context(), `DELETE FROM buildings WHERE id = $1`, id)
 		switch {
-		case pgCode(err) == "23503":
+		case db.ErrCode(err) == "23503":
 			return "", &refusal{Status: http.StatusConflict, Key: "building.error_in_use"}
 		case err != nil:
 			return "", err
@@ -360,9 +364,8 @@ func (a *app) deleteBuilding(w http.ResponseWriter, r *http.Request, s session) 
 
 // roomFields checks the room form.
 func roomFields(r *http.Request) (name string, rent *int64, repair bool, err error) {
-	name = strings.TrimSpace(r.PostFormValue("name"))
-	if name == "" {
-		return "", nil, false, &refusal{Status: http.StatusUnprocessableEntity, Field: "name", Key: "room.error_name"}
+	if name, err = nameField(r, "room.error_name"); err != nil {
+		return "", nil, false, err
 	}
 	if v := strings.TrimSpace(r.PostFormValue("list_rent")); v != "" {
 		n, ok := parseMoney(v)
@@ -511,7 +514,7 @@ func (a *app) archiveRoom(w http.ResponseWriter, r *http.Request, s session) {
 			return "", err
 		}
 		_, err = tx.Exec(r.Context(), `UPDATE rooms SET archived_at = now() WHERE id = $1`, id)
-		if pgCode(err) == "P0001" { // a live or coming contract (FR-7, the rooms_archive_free trigger)
+		if db.ErrCode(err) == "P0001" { // a live or coming contract (FR-7, the rooms_archive_free trigger)
 			return "", &refusal{Status: http.StatusConflict, Key: "room.error_let"}
 		}
 		return "/buildings/" + v.BuildingID, err
@@ -527,7 +530,7 @@ func (a *app) deleteRoom(w http.ResponseWriter, r *http.Request, s session) {
 			return "", err
 		}
 		_, err = tx.Exec(r.Context(), `DELETE FROM rooms WHERE id = $1`, id)
-		if pgCode(err) == "23503" {
+		if db.ErrCode(err) == "23503" {
 			return "", &refusal{Status: http.StatusConflict, Key: "room.error_in_use"}
 		}
 		return "/buildings/" + v.BuildingID, err
@@ -666,11 +669,12 @@ func (a *app) addFee(w http.ResponseWriter, r *http.Request, s session) {
 		if err := buildingExists(r, tx, id); err != nil {
 			return "", err
 		}
-		name, kind := strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("kind")
-		switch {
-		case name == "":
-			return "", &refusal{Status: http.StatusUnprocessableEntity, Field: "name", Key: "fee.error_name"}
-		case methodsFor[kind] == nil:
+		name, err := nameField(r, "fee.error_name")
+		if err != nil {
+			return "", err
+		}
+		kind := r.PostFormValue("kind")
+		if methodsFor[kind] == nil {
 			return "", &refusal{Status: http.StatusUnprocessableEntity, Field: "kind", Key: "fee.error_kind"}
 		}
 		n, err := ruleFields(r)
@@ -832,7 +836,7 @@ func (a *app) deleteRule(w http.ResponseWriter, r *http.Request, s session) {
 			return "", err
 		}
 		_, err = tx.Exec(r.Context(), `DELETE FROM charge_rules WHERE id = $1`, id)
-		if pgCode(err) == "23503" {
+		if db.ErrCode(err) == "23503" {
 			return "", &refusal{Status: http.StatusConflict, Key: "rule.error_in_use"}
 		}
 		return to, err
@@ -845,7 +849,7 @@ func (a *app) deleteFee(w http.ResponseWriter, r *http.Request, s session) {
 	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
 		var building string
 		err := tx.QueryRow(r.Context(), `DELETE FROM fees WHERE id = $1 RETURNING building_id::text`, id).Scan(&building)
-		if pgCode(err) == "23503" {
+		if db.ErrCode(err) == "23503" {
 			return "", &refusal{Status: http.StatusConflict, Key: "fee.error_in_use"}
 		}
 		return "/buildings/" + building, noRows(err)

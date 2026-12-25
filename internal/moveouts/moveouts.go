@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"time"
 
@@ -17,6 +16,7 @@ import (
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 	"github.com/cleonvoid/rent-rooms-management/internal/bills"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 	"github.com/cleonvoid/rent-rooms-management/internal/payments"
 	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
@@ -59,9 +59,6 @@ const (
 	CodeDeductionOtherFee = "deduction_other_fee"
 )
 
-// MaxAmount is the largest application, refund or credit return in one entry (DEC-6).
-const MaxAmount = 1_000_000_000
-
 // Error is a refusal; Field names the form field for InvalidInput.
 type Error struct {
 	Reason Reason
@@ -74,8 +71,6 @@ func (e *Error) Error() string {
 	}
 	return "moveouts: " + string(e.Reason)
 }
-
-var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // Deductions are at most one amount per fixed reason; 0 is none (FR-5, DEC-3).
 type Deductions struct {
@@ -166,7 +161,7 @@ func Preview(ctx context.Context, tx pgx.Tx, in Input) (Settlement, error) {
 	if err := tx.QueryRow(ctx, `SELECT deposit_held($1)`, in.ContractID).Scan(&s.Held); err != nil {
 		return Settlement{}, err
 	}
-	s.Apply = min(s.Held, max(s.Balance, 0), MaxAmount)
+	s.Apply = min(s.Held, max(s.Balance, 0), payments.MaxAmount)
 	s.Refund, s.Owed, s.Credit = s.Held-s.Apply, max(s.Balance-s.Apply, 0), max(-s.Balance, 0)
 
 	h := sha256.New()
@@ -203,18 +198,18 @@ type contract struct {
 // monthly bill in or after the move-out's month, a dated change on or after it.
 func check(ctx context.Context, tx pgx.Tx, in Input) (contract, error) {
 	for i, v := range []int64{in.Deductions.Damage, in.Deductions.Cleaning, in.Deductions.OtherFee} {
-		if v < 0 || v > MaxAmount {
+		if v < 0 || v > payments.MaxAmount {
 			return contract{}, &Error{Reason: InvalidInput, Field: []string{"damage", "cleaning", "other_fee"}[i]}
 		}
 	}
-	if !isDate(in.MoveOut) || !isDate(in.Today) {
+	if !billing.IsDate(in.MoveOut) || !billing.IsDate(in.Today) {
 		return contract{}, &Error{Reason: InvalidInput, Field: "moved_out_on"}
 	}
 	var start time.Time
 	var existing, cancelled, settled, out bool
 	err := tx.QueryRow(ctx, `SELECT start_date, existing, cancelled_at IS NOT NULL, contract_settled(id), contract_moved_out(id)
 		FROM contracts WHERE id = $1`, in.ContractID).Scan(&start, &existing, &cancelled, &settled, &out)
-	if errors.Is(err, pgx.ErrNoRows) || pgCode(err) == "22P02" { // none for this landlord, or not a uuid
+	if errors.Is(err, pgx.ErrNoRows) || db.ErrCode(err) == "22P02" { // none for this landlord, or not a uuid
 		return contract{}, &Error{Reason: NotFound}
 	} else if err != nil {
 		return contract{}, err
@@ -259,18 +254,6 @@ func check(ctx context.Context, tx pgx.Tx, in Input) (contract, error) {
 	return c, nil
 }
 
-func isDate(t time.Time) bool {
-	return !t.IsZero() && t.Location() == billing.VN && t.Equal(billing.Date(t.Year(), t.Month(), t.Day()))
-}
-
-func pgCode(err error) string {
-	var pe interface{ SQLState() string }
-	if errors.As(err, &pe) {
-		return pe.SQLState()
-	}
-	return ""
-}
-
 // Request is one tap on Move out.
 type Request struct {
 	Input
@@ -287,17 +270,17 @@ type Result struct {
 // MoveOut records the move-out, issues the settlement and applies the deposit, once per request id (FR-8, FR-11). Locks: the
 // building's invoice for the settlement month, then the contract (PLAN-06 §4).
 func MoveOut(ctx context.Context, tx pgx.Tx, r Request) (Result, error) {
-	if !uuidRE.MatchString(r.RequestID) {
+	if !db.IsUUID(r.RequestID) {
 		return Result{}, &Error{Reason: InvalidInput, Field: "request_id"}
 	}
-	if !uuidRE.MatchString(r.ContractID) {
+	if !db.IsUUID(r.ContractID) {
 		return Result{}, &Error{Reason: NotFound}
 	}
 	var building string
 	if err := tx.QueryRow(ctx, `SELECT building_id::text FROM contracts WHERE id = $1`, r.ContractID).Scan(&building); err != nil {
 		return Result{}, missing(err)
 	}
-	if isDate(r.MoveOut) && r.MoveOut.Day() != 1 { // no row yet is fine: either order with a first invoice save is valid
+	if billing.IsDate(r.MoveOut) && r.MoveOut.Day() != 1 { // no row yet is fine: either order with a first invoice save is valid
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM evn_invoices WHERE building_id = $1 AND period = date_trunc('month', $2::date)::date FOR UPDATE`,
 			building, r.MoveOut.Format(time.DateOnly)); err != nil {
 			return Result{}, err
@@ -326,7 +309,7 @@ func MoveOut(ctx context.Context, tx pgx.Tx, r Request) (Result, error) {
 			deductions, request_id, recorded_by)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2::date, $3, $4, $5, $6, $7) RETURNING id::text`,
 		r.ContractID, d, r.NotebookChecked, r.ElectricityUnchecked, r.Deductions.stored(), r.RequestID, r.UserID).Scan(&res.MoveOutID)
-	if pgCode(err) == "23505" { // the id is taken by an undo or another contract's move-out
+	if db.ErrCode(err) == "23505" { // the id is taken by an undo or another contract's move-out
 		return Result{}, &Error{Reason: RequestReused}
 	} else if err != nil {
 		return Result{}, err
@@ -390,7 +373,7 @@ func replay(ctx context.Context, tx pgx.Tx, r Request) (Result, bool, error) {
 
 // lockContract takes the contract row FOR UPDATE, the lock every money change of the contract takes (PLAN-06 §4).
 func lockContract(ctx context.Context, tx pgx.Tx, id string) (roomID string, err error) {
-	if !uuidRE.MatchString(id) {
+	if !db.IsUUID(id) {
 		return "", &Error{Reason: NotFound}
 	}
 	err = tx.QueryRow(ctx, `SELECT room_id::text FROM contracts WHERE id = $1 FOR UPDATE`, id).Scan(&roomID)
@@ -398,7 +381,7 @@ func lockContract(ctx context.Context, tx pgx.Tx, id string) (roomID string, err
 }
 
 func missing(err error) error {
-	if errors.Is(err, pgx.ErrNoRows) || pgCode(err) == "22P02" {
+	if errors.Is(err, pgx.ErrNoRows) || db.ErrCode(err) == "22P02" {
 		return &Error{Reason: NotFound}
 	}
 	return err
@@ -413,7 +396,7 @@ type Current struct {
 
 // Load returns the contract's live move-out, false when it has none.
 func Load(ctx context.Context, tx pgx.Tx, contractID string) (Current, bool, error) {
-	if !uuidRE.MatchString(contractID) {
+	if !db.IsUUID(contractID) {
 		return Current{}, false, nil
 	}
 	var c Current
@@ -432,7 +415,7 @@ func Load(ctx context.Context, tx pgx.Tx, contractID string) (Current, bool, err
 
 // Undo undoes a move-out that made no bill (FR-16).
 func Undo(ctx context.Context, tx pgx.Tx, requestID, contractID, moveOutID string, today time.Time) error {
-	if !uuidRE.MatchString(requestID) || !isDate(today) {
+	if !db.IsUUID(requestID) || !billing.IsDate(today) {
 		return &Error{Reason: InvalidInput, Field: "request_id"}
 	}
 	if _, err := lockContract(ctx, tx, contractID); err != nil {
@@ -456,10 +439,10 @@ func VoidSettlement(ctx context.Context, tx pgx.Tx, billID, reason, requestID st
 	if !slices.Contains([]string{bills.VoidWrongReading, bills.VoidWrongTerms, bills.VoidIssuedByMistake}, reason) {
 		return &Error{Reason: InvalidInput, Field: "reason"}
 	}
-	if !uuidRE.MatchString(requestID) || !isDate(today) {
+	if !db.IsUUID(requestID) || !billing.IsDate(today) {
 		return &Error{Reason: InvalidInput, Field: "request_id"}
 	}
-	if !uuidRE.MatchString(billID) {
+	if !db.IsUUID(billID) {
 		return &Error{Reason: NotFound}
 	}
 	// The settlement carries its move-out's request id (MoveOut), which names the move-out it undoes.
@@ -545,25 +528,19 @@ func undo(ctx context.Context, tx pgx.Tx, requestID, contractID, moveOutID strin
 	if _, err := tx.Exec(ctx, `INSERT INTO move_outs (landlord_id, contract_id, undoes_id, request_id, recorded_by)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3, nullif(current_setting('app.user_id', true), '')::uuid)`,
 		contractID, moveOutID, requestID); err != nil {
-		if pgCode(err) == "23505" { // the request id taken meanwhile, under another contract's lock
+		if db.ErrCode(err) == "23505" { // the request id taken meanwhile, under another contract's lock
 			return &Error{Reason: RequestReused}
 		}
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE contracts SET moved_out_on = NULL WHERE id = $1`, contractID); err != nil {
-		if pgCode(err) == "23P01" { // a contract created meanwhile after the move-out; the room's FOR SHARE doesn't stop that
+		if db.ErrCode(err) == "23P01" { // a contract created meanwhile after the move-out; the room's FOR SHARE doesn't stop that
 			return &Error{Reason: LaterContract}
 		}
 		return err
 	}
 	return nil
 }
-
-// Methods of a refund or credit return.
-const (
-	MethodCash     = "cash"
-	MethodTransfer = "transfer"
-)
 
 // Money is a refund or a credit return: the day she paid it, not before the move-out and not after Today.
 type Money struct {
@@ -572,17 +549,17 @@ type Money struct {
 	On, Today                     time.Time
 }
 
-// check refuses a refund or credit return no contract may have: amount 1 to MaxAmount (DEC-6), cash or transfer, a day not
+// check refuses a refund or credit return no contract may have: amount 1 to payments.MaxAmount (DEC-6), cash or transfer, a day not
 // after today. The move-out bounds are checked under the lock.
 func (m Money) check() error {
 	switch {
-	case !uuidRE.MatchString(m.RequestID):
+	case !db.IsUUID(m.RequestID):
 		return &Error{Reason: InvalidInput, Field: "request_id"}
-	case m.Amount < 1 || m.Amount > MaxAmount:
+	case m.Amount < 1 || m.Amount > payments.MaxAmount:
 		return &Error{Reason: InvalidInput, Field: "amount"}
-	case m.Method != MethodCash && m.Method != MethodTransfer:
+	case m.Method != payments.MethodCash && m.Method != payments.MethodTransfer:
 		return &Error{Reason: InvalidInput, Field: "method"}
-	case !isDate(m.On) || !isDate(m.Today) || m.On.After(m.Today):
+	case !billing.IsDate(m.On) || !billing.IsDate(m.Today) || m.On.After(m.Today):
 		return &Error{Reason: InvalidInput, Field: "on"}
 	}
 	return nil
@@ -638,7 +615,7 @@ func Refund(ctx context.Context, tx pgx.Tx, m Money) (string, error) {
 	err = tx.QueryRow(ctx, `INSERT INTO deposit_entries (landlord_id, contract_id, type, method, amount, entry_date, request_id)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, 'refunded', $2, $3, $4::date, $5) RETURNING id::text`,
 		m.ContractID, m.Method, m.Amount, m.On.Format(time.DateOnly), m.RequestID).Scan(&id)
-	if pgCode(err) == "23505" {
+	if db.ErrCode(err) == "23505" {
 		return "", &Error{Reason: RequestReused}
 	}
 	return id, err
@@ -646,7 +623,7 @@ func Refund(ctx context.Context, tx pgx.Tx, m Money) (string, error) {
 
 // ReverseRefund reverses a refund once, dated today, and returns the reversal's id.
 func ReverseRefund(ctx context.Context, tx pgx.Tx, requestID, contractID, entryID string, today time.Time) (string, error) {
-	if !uuidRE.MatchString(requestID) || !isDate(today) {
+	if !db.IsUUID(requestID) || !billing.IsDate(today) {
 		return "", &Error{Reason: InvalidInput, Field: "request_id"}
 	}
 	if _, err := lockContract(ctx, tx, contractID); err != nil {
@@ -677,7 +654,7 @@ func ReverseRefund(ctx context.Context, tx pgx.Tx, requestID, contractID, entryI
 	err = tx.QueryRow(ctx, `INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, reverses_id, request_id)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, 'reversal', $2, $3::date, $4, $5) RETURNING id::text`,
 		contractID, amount, today.Format(time.DateOnly), entryID, requestID).Scan(&id)
-	if pgCode(err) == "23505" {
+	if db.ErrCode(err) == "23505" {
 		return "", &Error{Reason: RequestReused}
 	}
 	return id, err
@@ -720,7 +697,7 @@ func ReturnCredit(ctx context.Context, tx pgx.Tx, m Money) (string, error) {
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, 'credit_return', $2, $3, $4::date, $5,
 			nullif(current_setting('app.user_id', true), '')::uuid) RETURNING id::text`,
 		m.ContractID, m.Amount, m.Method, m.On.Format(time.DateOnly), m.RequestID).Scan(&id)
-	if pgCode(err) == "23505" {
+	if db.ErrCode(err) == "23505" {
 		return "", &Error{Reason: RequestReused}
 	}
 	return id, err
@@ -728,7 +705,7 @@ func ReturnCredit(ctx context.Context, tx pgx.Tx, m Money) (string, error) {
 
 // ReverseCreditReturn reverses a credit return once, dated today, and returns the reversal's id.
 func ReverseCreditReturn(ctx context.Context, tx pgx.Tx, requestID, contractID, paymentID string, today time.Time) (string, error) {
-	if !uuidRE.MatchString(requestID) || !isDate(today) {
+	if !db.IsUUID(requestID) || !billing.IsDate(today) {
 		return "", &Error{Reason: InvalidInput, Field: "request_id"}
 	}
 	if _, err := lockContract(ctx, tx, contractID); err != nil {
@@ -760,7 +737,7 @@ func ReverseCreditReturn(ctx context.Context, tx pgx.Tx, requestID, contractID, 
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, 'credit_return', $2, $3, $4::date, $5, $6,
 			nullif(current_setting('app.user_id', true), '')::uuid) RETURNING id::text`,
 		contractID, amount, method, today.Format(time.DateOnly), paymentID, requestID).Scan(&id)
-	if pgCode(err) == "23505" {
+	if db.ErrCode(err) == "23505" {
 		return "", &Error{Reason: RequestReused}
 	}
 	return id, err

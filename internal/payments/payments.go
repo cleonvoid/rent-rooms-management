@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
 
@@ -44,7 +44,7 @@ const (
 	KindCreditReturn = "credit_return"
 )
 
-// MaxAmount is the largest payment or application (FR-3).
+// MaxAmount is the largest payment, application, refund or credit return in one entry (FR-3, row 10 DEC-6).
 const MaxAmount = 1_000_000_000
 
 // Error is a refusal.
@@ -69,9 +69,6 @@ type BillStatus struct {
 	Paid   int64     // the part payments cover
 	Left   int64     // Due - Paid
 }
-
-// IsPaid is true when nothing is left; a 0 đ bill is paid.
-func (b BillStatus) IsPaid() bool { return b.Left == 0 }
 
 // Account is a contract's money: Balance > 0 is owed, < 0 is credit (FR-1).
 type Account struct {
@@ -115,7 +112,7 @@ func Load(ctx context.Context, tx pgx.Tx, contractID string) (Account, error) {
 			rows.Close()
 			return a, err
 		}
-		b.Period = fromDB(b.Period)
+		b.Period = billing.FromDB(b.Period)
 		a.Bills = append(a.Bills, b)
 	}
 	if err := rows.Err(); err != nil {
@@ -135,24 +132,11 @@ func Load(ctx context.Context, tx pgx.Tx, contractID string) (Account, error) {
 
 // missing turns no row, or an id that isn't a uuid, into NotFound.
 func missing(err error) error {
-	if errors.Is(err, pgx.ErrNoRows) || pgCode(err) == "22P02" {
+	if errors.Is(err, pgx.ErrNoRows) || db.ErrCode(err) == "22P02" {
 		return &Error{Reason: NotFound}
 	}
 	return err
 }
-
-func pgCode(err error) string {
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) {
-		return pe.Code
-	}
-	return ""
-}
-
-// fromDB turns a scanned date (midnight UTC) into the same calendar day in Asia/Ho_Chi_Minh.
-func fromDB(t time.Time) time.Time { return billing.Date(t.Year(), t.Month(), t.Day()) }
-
-func isDate(t time.Time) bool { return !t.IsZero() && t.Equal(fromDB(t)) && t.Location() == billing.VN }
 
 // contract is the locked contract row as payments need it.
 type contract struct {
@@ -170,7 +154,7 @@ func lockContract(ctx context.Context, tx pgx.Tx, id string) (contract, error) {
 	if err != nil {
 		return c, missing(err)
 	}
-	c.first = rental.FirstMonth(fromDB(first), fromDB(start))
+	c.first = rental.FirstMonth(billing.FromDB(first), billing.FromDB(start))
 	return c, nil
 }
 
@@ -188,12 +172,12 @@ func replayed(ctx context.Context, tx pgx.Tx, requestID string) (p stored, found
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return p, false, nil
-	case pgCode(err) == "22P02":
+	case db.ErrCode(err) == "22P02":
 		return p, false, &Error{Reason: InvalidInput, Field: "request_id"}
 	case err != nil:
 		return p, false, err
 	}
-	p.on = fromDB(p.on)
+	p.on = billing.FromDB(p.on)
 	return p, true, nil
 }
 
@@ -204,7 +188,7 @@ func insert(ctx context.Context, tx pgx.Tx, requestID, contractID, method string
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3, $4::date, $5, $6, $7,
 			nullif(current_setting('app.user_id', true), '')::uuid) RETURNING id`,
 		contractID, amount, method, on.Format(time.DateOnly), reverses, entry, requestID).Scan(&id)
-	if pgCode(err) == "23505" {
+	if db.ErrCode(err) == "23505" {
 		return "", &Error{Reason: RequestReused}
 	}
 	return id, err
@@ -233,7 +217,7 @@ func List(ctx context.Context, tx pgx.Tx, contractID string) ([]Payment, error) 
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Payment, error) {
 		var p Payment
 		err := r.Scan(&p.ID, &p.ContractID, &p.Method, &p.Kind, &p.Amount, &p.ReceivedOn, &p.ReversesID, &p.ReversedBy, &p.DepositEntryID, &p.At)
-		p.ReceivedOn = fromDB(p.ReceivedOn)
+		p.ReceivedOn = billing.FromDB(p.ReceivedOn)
 		return p, err
 	})
 	return out, missing(err)
@@ -255,7 +239,7 @@ func Record(ctx context.Context, tx pgx.Tx, p NewPayment) (string, error) {
 		return "", &Error{Reason: InvalidInput, Field: "amount"}
 	case p.Method != MethodCash && p.Method != MethodTransfer: // deposit only through ApplyDeposit
 		return "", &Error{Reason: InvalidInput, Field: "method"}
-	case !isDate(p.ReceivedOn) || !isDate(p.Today):
+	case !billing.IsDate(p.ReceivedOn) || !billing.IsDate(p.Today):
 		return "", &Error{Reason: InvalidInput, Field: "received_on"}
 	}
 	c, err := lockContract(ctx, tx, p.ContractID)
@@ -292,7 +276,7 @@ func Record(ctx context.Context, tx pgx.Tx, p NewPayment) (string, error) {
 // Reverse records the one reversal of a payment, dated today, and returns its id. A deposit payment is reversed with its
 // deposit entry (FR-8, FR-10).
 func Reverse(ctx context.Context, tx pgx.Tx, requestID, paymentID string, today time.Time) (string, error) {
-	if !isDate(today) {
+	if !billing.IsDate(today) {
 		return "", &Error{Reason: InvalidInput, Field: "today"}
 	}
 	var contractID, entry string
@@ -388,7 +372,7 @@ func insertEntry(ctx context.Context, tx pgx.Tx, requestID, contractID, typ stri
 	err := tx.QueryRow(ctx, `INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, reverses_id, request_id)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3, $4::date, $5, $6) RETURNING id`,
 		contractID, typ, amount, on.Format(time.DateOnly), reverses, requestID).Scan(&id)
-	if pgCode(err) == "23505" {
+	if db.ErrCode(err) == "23505" {
 		return "", &Error{Reason: RequestReused}
 	}
 	return id, err
@@ -399,7 +383,7 @@ func ApplyDeposit(ctx context.Context, tx pgx.Tx, a Application) (string, error)
 	switch {
 	case a.Amount < 1 || a.Amount > MaxAmount:
 		return "", &Error{Reason: InvalidInput, Field: "amount"}
-	case !isDate(a.Today):
+	case !billing.IsDate(a.Today):
 		return "", &Error{Reason: InvalidInput, Field: "today"}
 	}
 	c, err := lockContract(ctx, tx, a.ContractID)
@@ -443,7 +427,7 @@ func ApplyDeposit(ctx context.Context, tx pgx.Tx, a Application) (string, error)
 // ReverseApplication reverses an applied deposit entry, named by its id, with its payment (FR-10), and returns the
 // payment reversal's id.
 func ReverseApplication(ctx context.Context, tx pgx.Tx, requestID, contractID, entryID string, today time.Time) (string, error) {
-	if !isDate(today) {
+	if !billing.IsDate(today) {
 		return "", &Error{Reason: InvalidInput, Field: "today"}
 	}
 	c, err := lockContract(ctx, tx, contractID)
@@ -517,7 +501,7 @@ func Owes(ctx context.Context, tx pgx.Tx, today time.Time) ([]Owing, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Owing, error) {
 		var o Owing
 		err := r.Scan(&o.ContractID, &o.RoomID, &o.RoomName, &o.BuildingID, &o.BuildingName, &o.Representative, &o.Balance, &o.Oldest)
-		o.Oldest = fromDB(o.Oldest)
+		o.Oldest = billing.FromDB(o.Oldest)
 		return o, err
 	})
 }

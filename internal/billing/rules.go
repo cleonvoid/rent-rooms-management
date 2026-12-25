@@ -7,6 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 // Refusals of the charge rule functions (SPEC-03 §3 Data). Day names the clashing rule's first month where one is involved.
@@ -49,10 +51,6 @@ func LoadRules(ctx context.Context, tx pgx.Tx, roomID string, month time.Time) (
 	if !monthStart(month) {
 		return nil, &Error{Reason: InvalidInput}
 	}
-	var building string
-	if err := tx.QueryRow(ctx, `SELECT building_id FROM rooms WHERE id = $1`, roomID).Scan(&building); err != nil {
-		return nil, notFound(err)
-	}
 	// The room's rule sorts before the building's; the overlap checks allow at most one of each on a day.
 	rows, err := tx.Query(ctx, `
 		SELECT f.id, f.name, f.kind, r.id, r.room_id, r.method, r.price, r.valid_from, r.valid_to
@@ -61,8 +59,8 @@ func LoadRules(ctx context.Context, tx pgx.Tx, roomID string, month time.Time) (
 			SELECT c.* FROM charge_rules c
 			WHERE c.fee_id = f.id AND (c.room_id = $1 OR c.room_id IS NULL) AND daterange(c.valid_from, c.valid_to) @> $2::date
 			ORDER BY c.room_id IS NULL LIMIT 1) r ON true
-		WHERE f.building_id = $3
-		ORDER BY array_position(ARRAY['electricity', 'water', 'other'], f.kind), f.name`, roomID, month.Format(time.DateOnly), building)
+		WHERE f.building_id = (SELECT building_id FROM rooms WHERE id = $1)
+		ORDER BY array_position(ARRAY['electricity', 'water', 'other'], f.kind), f.name`, roomID, month.Format(time.DateOnly))
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +78,7 @@ func LoadRules(ctx context.Context, tx pgx.Tx, roomID string, month time.Time) (
 		}
 		a.Source = SourceNone
 		if id != nil {
-			a.Rule = Rule{ID: *id, FeeID: a.FeeID, Method: *meth, Price: price, From: fromDB(*from), To: fromDBOpen(to)}
+			a.Rule = Rule{ID: *id, FeeID: a.FeeID, Method: *meth, Price: price, From: FromDB(*from), To: fromDBOpen(to)}
 			a.Source = SourceBuilding
 			if room != nil {
 				a.Rule.RoomID, a.Source = *room, SourceOwn
@@ -88,11 +86,15 @@ func LoadRules(ctx context.Context, tx pgx.Tx, roomID string, month time.Time) (
 		}
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil || len(out) > 0 {
+		return out, err
+	}
+	var x int // a building without fees, or no such room for this landlord
+	return nil, notFound(tx.QueryRow(ctx, `SELECT 1 FROM rooms WHERE id = $1`, roomID).Scan(&x))
 }
 
 // monthStart reports whether t is the first day of a month at midnight in Asia/Ho_Chi_Minh (FR-7).
-func monthStart(t time.Time) bool { return isDate(t) && t.Day() == 1 }
+func monthStart(t time.Time) bool { return IsDate(t) && t.Day() == 1 }
 
 func notFound(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -140,7 +142,7 @@ func AddRule(ctx context.Context, tx pgx.Tx, r NewRule) (string, error) {
 	defer func() { _ = sp.Rollback(ctx) }()
 	id, err := addRule(ctx, sp, r)
 	if err != nil {
-		if pgCode(err) != "23P01" {
+		if db.ErrCode(err) != "23P01" {
 			return "", ruleRefusal(err)
 		}
 		if err := sp.Rollback(ctx); err != nil {
@@ -169,8 +171,8 @@ func addRule(ctx context.Context, tx pgx.Tx, r NewRule) (string, error) {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return "", err
-	case !fromDB(start).Before(r.From):
-		return "", &Error{Reason: LaterRuleExists, Day: fromDB(start)}
+	case !FromDB(start).Before(r.From):
+		return "", &Error{Reason: LaterRuleExists, Day: FromDB(start)}
 	default:
 		if _, err := tx.Exec(ctx, `UPDATE charge_rules SET valid_to = $2::date WHERE id = $1`, open, r.From.Format(time.DateOnly)); err != nil {
 			return "", err
@@ -195,15 +197,7 @@ func clash(ctx context.Context, tx pgx.Tx, r NewRule) time.Time {
 		ORDER BY valid_from LIMIT 1`, r.FeeID, room, r.From.Format(time.DateOnly)).Scan(&from); err != nil {
 		return time.Time{}
 	}
-	return fromDB(from)
-}
-
-func pgCode(err error) string {
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) {
-		return pe.Code
-	}
-	return ""
+	return FromDB(from)
 }
 
 // EndRule sets an open rule's end to the first day of a month (exclusive), once.
@@ -219,7 +213,7 @@ func EndRule(ctx context.Context, tx pgx.Tx, ruleID string, to time.Time) error 
 	switch {
 	case end != nil:
 		return &Error{Reason: RuleEnded}
-	case !to.After(fromDB(from)):
+	case !to.After(FromDB(from)):
 		return &Error{Reason: EmptyPeriod}
 	}
 	_, err := tx.Exec(ctx, `UPDATE charge_rules SET valid_to = $2::date WHERE id = $1`, ruleID, to.Format(time.DateOnly))

@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 // Opening states of an existing contract in app mode (FR-4); "" for any other contract.
@@ -50,30 +50,17 @@ func lockContract(ctx context.Context, tx pgx.Tx, id string) (contract, error) {
 	if err != nil {
 		return c, missing(err)
 	}
-	c.start = fromDB(c.start)
+	c.start = billing.FromDB(c.start)
 	return c, nil
 }
 
 // missing turns no row, or an id that isn't a uuid, into NotFound.
 func missing(err error) error {
-	if errors.Is(err, pgx.ErrNoRows) || pgCode(err) == "22P02" {
+	if errors.Is(err, pgx.ErrNoRows) || db.ErrCode(err) == "22P02" {
 		return &Error{Reason: NotFound}
 	}
 	return err
 }
-
-func pgCode(err error) string {
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) {
-		return pe.Code
-	}
-	return ""
-}
-
-// fromDB turns a scanned date (midnight UTC) into the same calendar day in Asia/Ho_Chi_Minh.
-func fromDB(t time.Time) time.Time { return billing.Date(t.Year(), t.Month(), t.Day()) }
-
-func isDate(t time.Time) bool { return !t.IsZero() && t.Equal(fromDB(t)) && t.Location() == billing.VN }
 
 // current is the contract's live settlement, "" when it isn't settled.
 func current(ctx context.Context, tx pgx.Tx, contractID string) (id string, on time.Time, err error) {
@@ -85,7 +72,7 @@ func current(ctx context.Context, tx pgx.Tx, contractID string) (id string, on t
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	return id, fromDB(on), nil
+	return id, billing.FromDB(on), nil
 }
 
 func held(ctx context.Context, tx pgx.Tx, contractID string) (n int64, last string, err error) {
@@ -181,11 +168,11 @@ func replayed(ctx context.Context, tx pgx.Tx, requestID string, same func(contra
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return "", nil
-	case pgCode(err) == "22P02":
+	case db.ErrCode(err) == "22P02":
 		return "", &Error{Reason: InvalidInput, Field: "request_id"}
 	case err != nil:
 		return "", err
-	case !same(contractID, typ, amount, fromDB(on), reverses):
+	case !same(contractID, typ, amount, billing.FromDB(on), reverses):
 		return "", &Error{Reason: RequestReused}
 	}
 	return id, nil
@@ -197,7 +184,7 @@ func insertEntry(ctx context.Context, tx pgx.Tx, requestID, contractID, typ stri
 	err := tx.QueryRow(ctx, `INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, reverses_id, request_id)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3, $4::date, $5, $6) RETURNING id`,
 		contractID, typ, amount, on.Format(time.DateOnly), reverses, requestID).Scan(&id)
-	if pgCode(err) == "23505" {
+	if db.ErrCode(err) == "23505" {
 		return "", &Error{Reason: RequestReused}
 	}
 	return id, err
@@ -210,7 +197,7 @@ func AddDeposit(ctx context.Context, tx pgx.Tx, d NewDeposit) (string, error) {
 		return "", &Error{Reason: InvalidInput, Field: "type"}
 	case d.Amount < 1 || d.Amount > 1_000_000_000:
 		return "", &Error{Reason: InvalidInput, Field: "amount"}
-	case !isDate(d.On):
+	case !billing.IsDate(d.On):
 		return "", &Error{Reason: InvalidInput, Field: "on"}
 	}
 	c, err := lockContract(ctx, tx, d.ContractID)
@@ -249,7 +236,7 @@ func AddDeposit(ctx context.Context, tx pgx.Tx, d NewDeposit) (string, error) {
 // ReverseDeposit records the one reversal of an opening or received entry and returns its id; an applied entry goes through
 // payments.ReverseApplication.
 func ReverseDeposit(ctx context.Context, tx pgx.Tx, requestID, contractID, entryID string, on time.Time) (string, error) {
-	if !isDate(on) {
+	if !billing.IsDate(on) {
 		return "", &Error{Reason: InvalidInput, Field: "on"}
 	}
 	c, err := lockContract(ctx, tx, contractID)
@@ -328,7 +315,7 @@ func settlementReplay(ctx context.Context, tx pgx.Tx, requestID string) (id, con
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return "", "", "", nil, nil
-	case pgCode(err) == "22P02":
+	case db.ErrCode(err) == "22P02":
 		return "", "", "", nil, &Error{Reason: InvalidInput, Field: "request_id"}
 	}
 	return id, contractID, undoes, on, err
@@ -336,7 +323,7 @@ func settlementReplay(ctx context.Context, tx pgx.Tx, requestID string) (id, con
 
 // Settle records the move-out and the paper settlement and returns the settlement's id.
 func Settle(ctx context.Context, tx pgx.Tx, s Settlement) (string, error) {
-	if !isDate(s.MoveOut) {
+	if !billing.IsDate(s.MoveOut) {
 		return "", &Error{Reason: InvalidInput, Field: "moved_out_on"}
 	}
 	c, err := lockContract(ctx, tx, s.ContractID)
@@ -348,7 +335,7 @@ func Settle(ctx context.Context, tx pgx.Tx, s Settlement) (string, error) {
 		return "", err
 	}
 	if id != "" {
-		if cid != s.ContractID || undoes != "" || on == nil || !fromDB(*on).Equal(s.MoveOut) {
+		if cid != s.ContractID || undoes != "" || on == nil || !billing.FromDB(*on).Equal(s.MoveOut) {
 			return "", &Error{Reason: RequestReused}
 		}
 		return id, nil
@@ -403,7 +390,7 @@ func Settle(ctx context.Context, tx pgx.Tx, s Settlement) (string, error) {
 	err = tx.QueryRow(ctx, `INSERT INTO paper_settlements (landlord_id, contract_id, moved_out_on, request_id)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2::date, $3) RETURNING id`,
 		s.ContractID, s.MoveOut.Format(time.DateOnly), s.RequestID).Scan(&id)
-	if pgCode(err) == "23505" {
+	if db.ErrCode(err) == "23505" {
 		return "", &Error{Reason: RequestReused}
 	}
 	return id, err
@@ -454,14 +441,14 @@ func UndoSettlement(ctx context.Context, tx pgx.Tx, requestID, contractID, settl
 		return &Error{Reason: RoomArchived}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE contracts SET moved_out_on = NULL WHERE id = $1`, contractID); err != nil {
-		if pgCode(err) == "23P01" { // a contract created meanwhile starts after the move-out; room FOR SHARE doesn't stop it
+		if db.ErrCode(err) == "23P01" { // a contract created meanwhile starts after the move-out; room FOR SHARE doesn't stop it
 			return &Error{Reason: LaterContract}
 		}
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO paper_settlements (landlord_id, contract_id, undoes_id, request_id)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3)`, contractID, settlementID, requestID)
-	if pgCode(err) == "23505" {
+	if db.ErrCode(err) == "23505" {
 		return &Error{Reason: RequestReused}
 	}
 	return err
@@ -551,7 +538,7 @@ func DeleteContract(ctx context.Context, tx pgx.Tx, contractID string) error {
 		return &Error{Reason: HasHistory}
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM contracts WHERE id = $1`, contractID)
-	if pgCode(err) == "23503" { // a row a later row adds that blocks the delete
+	if db.ErrCode(err) == "23503" { // a row a later row adds that blocks the delete
 		return &Error{Reason: HasHistory}
 	}
 	return err

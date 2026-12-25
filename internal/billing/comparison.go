@@ -28,8 +28,8 @@ func ComparisonBasis(room Room, p Period) (Basis, Reason, error) {
 	if err := p.check(); err != nil {
 		return Basis{}, "", err
 	}
-	if room.DeclaredPeople < 0 || (!room.LeaseStart.IsZero() && !isDate(room.LeaseStart)) ||
-		(!room.PlannedEnd.IsZero() && !isDate(room.PlannedEnd)) {
+	if room.DeclaredPeople < 0 || (!room.LeaseStart.IsZero() && !IsDate(room.LeaseStart)) ||
+		(!room.PlannedEnd.IsZero() && !IsDate(room.PlannedEnd)) {
 		return Basis{}, "", &Error{Reason: InvalidInput}
 	}
 	quota := func(b Basis) (Basis, Reason, error) {
@@ -70,9 +70,6 @@ func Compare(m Metered, room Room, r Rates) (Priced, error) {
 	}
 	return PriceTiered(m, b, r)
 }
-
-// MeteredTiered is the metered_tiered charge: exactly the room's comparison, held when it is held (DEC-5).
-func MeteredTiered(m Metered, room Room, r Rates) (Priced, error) { return Compare(m, room, r) }
 
 // RoomCheckResult compares a flat electricity amount with the comparison (FR-5).
 type RoomCheckResult struct {

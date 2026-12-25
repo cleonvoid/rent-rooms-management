@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 // Setup is the landlord's first setup (FR-1). DepositMode is "app" or "notebook".
@@ -26,7 +27,7 @@ type Setup struct {
 // SaveSetup creates or changes the setup; SetupFixed once any contract exists.
 func SaveSetup(ctx context.Context, tx pgx.Tx, s Setup) error {
 	switch {
-	case !isDate(s.FirstPeriod) || s.FirstPeriod.Day() != 1:
+	case !billing.IsDate(s.FirstPeriod) || s.FirstPeriod.Day() != 1:
 		return &Error{Reason: InvalidInput, Field: "first_period"}
 	case s.DepositMode != "app" && s.DepositMode != "notebook":
 		return &Error{Reason: InvalidInput, Field: "deposit_mode"}
@@ -42,7 +43,7 @@ func SaveSetup(ctx context.Context, tx pgx.Tx, s Setup) error {
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1::date, $2)
 		ON CONFLICT (landlord_id) DO UPDATE SET first_period = EXCLUDED.first_period, deposit_mode = EXCLUDED.deposit_mode`,
 		s.FirstPeriod.Format(time.DateOnly), s.DepositMode)
-	if pgCode(err) == "P0001" { // a contract committed while this waited for the setup row (the trigger's refusal)
+	if db.ErrCode(err) == "P0001" { // a contract committed while this waited for the setup row (the trigger's refusal)
 		return &Error{Reason: SetupFixed}
 	}
 	return err
@@ -58,7 +59,7 @@ func LoadSetup(ctx context.Context, tx pgx.Tx) (Setup, bool, error) {
 	if err != nil {
 		return Setup{}, false, err
 	}
-	s.FirstPeriod = fromDB(s.FirstPeriod)
+	s.FirstPeriod = billing.FromDB(s.FirstPeriod)
 	return s, true, nil
 }
 
@@ -73,7 +74,7 @@ func FirstMonth(first, moveIn time.Time) time.Time {
 // NeededReadings lists the meter kinds ("electricity", "water") whose rule for the room is metered in the contract's first app
 // month: the first period for a move-in before it, else the move-in month (FR-6).
 func NeededReadings(ctx context.Context, tx pgx.Tx, roomID string, moveIn time.Time) ([]string, error) {
-	if !isDate(moveIn) {
+	if !billing.IsDate(moveIn) {
 		return nil, &Error{Reason: InvalidInput, Field: "move_in"}
 	}
 	s, ok, err := LoadSetup(ctx, tx)
@@ -172,7 +173,7 @@ func checkFacts(f Facts, start time.Time) error {
 		return &Error{Reason: InvalidInput, Field: "category"}
 	case f.DeclaredPeople != nil && (*f.DeclaredPeople < 0 || *f.DeclaredPeople > 100):
 		return &Error{Reason: InvalidInput, Field: "declared_people"}
-	case !f.LeaseEnd.IsZero() && (!isDate(f.LeaseEnd) || !f.LeaseEnd.After(start)):
+	case !f.LeaseEnd.IsZero() && (!billing.IsDate(f.LeaseEnd) || !f.LeaseEnd.After(start)):
 		return &Error{Reason: InvalidInput, Field: "lease_end"}
 	}
 	return nil
@@ -209,6 +210,19 @@ func insertTenant(ctx context.Context, tx pgx.Tx, key Key, t NewTenant) (string,
 	_, err = tx.Exec(ctx, `INSERT INTO tenants (id, landlord_id, full_name, phone, id_number) VALUES ($1, $2, $3, nullif($4, ''), $5)`,
 		id, ll, t.FullName, t.Phone, sealed)
 	return id, err
+}
+
+// TenantName is a tenant as the pickers list them.
+type TenantName struct{ ID, Name string }
+
+// FreeTenants lists her tenants in no live contract on a day, by name: the ones tenantFor accepts then.
+func FreeTenants(ctx context.Context, tx pgx.Tx, on time.Time) ([]TenantName, error) {
+	rows, _ := tx.Query(ctx, `SELECT t.id::text, t.full_name FROM tenants t WHERE NOT EXISTS (
+			SELECT 1 FROM contract_occupants o JOIN contracts c ON c.id = o.contract_id
+			WHERE o.tenant_id = t.id AND c.cancelled_at IS NULL
+			AND daterange(o.valid_from, o.valid_to) @> $1::date AND daterange(c.start_date, c.moved_out_on) @> $1::date)
+		ORDER BY t.full_name`, on.Format(time.DateOnly))
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[TenantName])
 }
 
 // tenantFor returns an existing tenant's id, or stores the new one. A picked tenant must not be in another live contract on
@@ -249,7 +263,7 @@ func CreateContract(ctx context.Context, tx pgx.Tx, key Key, c NewContract) (str
 		}
 	}
 	switch {
-	case !isDate(c.MoveIn):
+	case !billing.IsDate(c.MoveIn):
 		return "", &Error{Reason: InvalidInput, Field: "move_in"}
 	case c.Rent < 0 || c.Rent > maxMoney:
 		return "", &Error{Reason: InvalidInput, Field: "rent"}
@@ -302,7 +316,7 @@ func CreateContract(ctx context.Context, tx pgx.Tx, key Key, c NewContract) (str
 	if err != nil {
 		return "", err
 	}
-	first = fromDB(first)
+	first = billing.FromDB(first)
 	var building string
 	var shut bool
 	if err := tx.QueryRow(ctx, `SELECT building_id, archived_at IS NOT NULL OR under_repair FROM rooms WHERE id = $1 FOR NO KEY UPDATE`,
@@ -339,7 +353,7 @@ func CreateContract(ctx context.Context, tx pgx.Tx, key Key, c NewContract) (str
 		AND daterange(start_date, moved_out_on) && daterange($2::date, NULL) ORDER BY start_date LIMIT 1`,
 		c.RoomID, c.MoveIn.Format(time.DateOnly)).Scan(&clash)
 	if err == nil {
-		return "", &Error{Reason: Overlap, Day: fromDB(clash)}
+		return "", &Error{Reason: Overlap, Day: billing.FromDB(clash)}
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
@@ -349,7 +363,7 @@ func CreateContract(ctx context.Context, tx pgx.Tx, key Key, c NewContract) (str
 	err = tx.QueryRow(ctx, `INSERT INTO contracts (landlord_id, building_id, room_id, start_date, existing, request_id, request_hash)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3::date, $4, $5, $6) RETURNING id`,
 		building, c.RoomID, c.MoveIn.Format(time.DateOnly), existing, c.RequestID, hash).Scan(&id)
-	switch pgCode(err) {
+	switch db.ErrCode(err) {
 	case "":
 	case "23P01": // another contract for the room committed while this one waited (FR-10)
 		return "", &Error{Reason: Overlap}
@@ -467,7 +481,7 @@ func contractReplay(ctx context.Context, tx pgx.Tx, requestID string, hash []byt
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return "", nil
-	case pgCode(err) == "22P02":
+	case db.ErrCode(err) == "22P02":
 		return "", &Error{Reason: InvalidInput, Field: "request_id"}
 	case err != nil:
 		return "", err
@@ -498,7 +512,7 @@ func insertOccupant(ctx context.Context, tx pgx.Tx, contractID, tenantID string,
 
 // changing locks an open contract and checks that from falls inside it (FR-8).
 func changing(ctx context.Context, tx pgx.Tx, contractID string, from time.Time) (contract, error) {
-	if !isDate(from) {
+	if !billing.IsDate(from) {
 		return contract{}, &Error{Reason: InvalidInput, Field: "from"}
 	}
 	c, err := lockContract(ctx, tx, contractID)
@@ -533,7 +547,7 @@ func closeOpen(ctx context.Context, tx pgx.Tx, table, contractID string, from ti
 	if err != nil {
 		return err
 	}
-	return endRow(ctx, tx, table, rowID, fromDB(start), from)
+	return endRow(ctx, tx, table, rowID, billing.FromDB(start), from)
 }
 
 // endRow ends one dated row on a day, or deletes it when the day is its own start.
@@ -611,7 +625,7 @@ func openRow(ctx context.Context, tx pgx.Tx, query string, args ...any) (presenc
 	var p presence
 	err := tx.QueryRow(ctx, `SELECT id, tenant_id, valid_from, representative FROM contract_occupants WHERE valid_to IS NULL AND `+query,
 		args...).Scan(&p.id, &p.tenant, &p.start, &p.rep)
-	p.start = fromDB(p.start)
+	p.start = billing.FromDB(p.start)
 	return p, err
 }
 
@@ -639,11 +653,11 @@ func AddOccupant(ctx context.Context, tx pgx.Tx, key Key, requestID, contractID 
 		err := tx.QueryRow(ctx, `SELECT id::text, contract_id::text, valid_from FROM contract_occupants WHERE request_id = $1`, requestID).
 			Scan(&id, &cid, &start)
 		switch {
-		case err == nil && cid == contractID && fromDB(start).Equal(from):
+		case err == nil && cid == contractID && billing.FromDB(start).Equal(from):
 			return id, nil
 		case err == nil:
 			return "", &Error{Reason: RequestReused}
-		case pgCode(err) == "22P02":
+		case db.ErrCode(err) == "22P02":
 			return "", &Error{Reason: InvalidInput, Field: "request_id"}
 		case !errors.Is(err, pgx.ErrNoRows):
 			return "", err
@@ -843,7 +857,7 @@ func DeleteTenant(ctx context.Context, tx pgx.Tx, tenantID string) error {
 		return &Error{Reason: TenantInContract}
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, tenantID)
-	if pgCode(err) == "23503" { // added to a contract meanwhile
+	if db.ErrCode(err) == "23503" { // added to a contract meanwhile
 		return &Error{Reason: TenantInContract}
 	}
 	return err

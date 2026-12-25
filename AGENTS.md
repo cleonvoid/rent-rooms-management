@@ -23,7 +23,7 @@ Where any of these differ from the docs above, the docs win.
 ## Stack
 
 - Go 1.27.5: `net/http`, `html/template`, `embed`, `log/slog`. Standard library first.
-- HTMX 4.0.2, one vendored file. Hand-written CSS and small plain JS files. No Node, no SPA framework, no CDN.
+- Hand-written CSS and small plain JS files. HTMX 4.0.2 is approved but not used yet: no copy is in the repo. No Node, no SPA framework, no CDN.
 - PostgreSQL 19.0 (`postgres:19.0-alpine3.25`) through pgx/v5 (native interface, `pgxpool`), raw SQL, no ORM.
   Use the same image for development, tests and deployment. Migrations use goose and SQL files.
 - Docker Compose, Caddy, a VPS in Singapore, nightly `pg_dump` to Cloudflare R2.
@@ -61,6 +61,7 @@ Checks, all must pass before a merge (the database must be up; tests use the dev
 go vet ./...
 test -z "$(gofmt -l .)"               # prints nothing when formatted; gofmt -w . fixes
 go test -shuffle=on -count=1 ./...
+RR_CHROME=/path/to/chrome go test ...      # the readings script's test needs Chrome; not found → it is skipped
 go test -race -shuffle=on -count=1 ./...   # optional: needs cgo and a C compiler (macOS has one)
 ```
 

@@ -82,7 +82,7 @@
 {{/* . is a form: the alert above a refused form. */}}
 {{define "form-alert"}}{{if .Key}}<div class="alert alert-error" role="alert">
   {{template "error-icon"}}
-  <p>{{t "form.not_saved"}}</p>
+  <p>{{if eq .Key "form.error_text"}}{{t .Key}}{{else}}{{t "form.not_saved"}}{{end}}</p>
 </div>{{end}}{{end}}
 
 {{/* . is a message key: a refusal that isn't about one field (409). */}}

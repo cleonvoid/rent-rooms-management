@@ -76,7 +76,7 @@ func countedLine(p Period, code string, price int64, counts []Count) (Line, erro
 		return Line{}, &Error{Reason: InvalidInput}
 	}
 	for _, c := range counts {
-		if c.N < 0 || !isDate(c.From) || (!c.To.IsZero() && (!isDate(c.To) || !c.To.After(c.From))) {
+		if c.N < 0 || !IsDate(c.From) || (!c.To.IsZero() && (!IsDate(c.To) || !c.To.After(c.From))) {
 			return Line{}, &Error{Reason: InvalidInput}
 		}
 	}
@@ -111,8 +111,8 @@ func finalLine(p Period, code string, quantity, price int64) (Line, error) {
 // Rent is the rent for one calendar month: rent × days occupied / days in the month, rounded once (FR-6). monthStart is the
 // month's first day. The move-in day counts and the move-out day doesn't; a zero time means none.
 func Rent(monthStart time.Time, rent int64, moveIn, moveOut time.Time) (Line, error) {
-	if !isDate(monthStart) || monthStart.Day() != 1 || rent < 0 ||
-		(!moveIn.IsZero() && !isDate(moveIn)) || (!moveOut.IsZero() && !isDate(moveOut)) ||
+	if !IsDate(monthStart) || monthStart.Day() != 1 || rent < 0 ||
+		(!moveIn.IsZero() && !IsDate(moveIn)) || (!moveOut.IsZero() && !IsDate(moveOut)) ||
 		(!moveIn.IsZero() && !moveOut.IsZero() && moveOut.Before(moveIn)) {
 		return Line{}, &Error{Reason: InvalidInput}
 	}

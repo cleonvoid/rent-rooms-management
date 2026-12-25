@@ -64,7 +64,7 @@ func PriceTiered(m Metered, b Basis, r Rates) (Priced, error) {
 		return Priced{}, err
 	}
 	if m.KWh < 0 || b.Quarters < 0 || (!b.Tier2All && b.Quarters == 0) ||
-		(!m.ReconciliationDate.IsZero() && !isDate(m.ReconciliationDate)) {
+		(!m.ReconciliationDate.IsZero() && !IsDate(m.ReconciliationDate)) {
 		return Priced{}, &Error{Reason: InvalidInput}
 	}
 	for _, v := range r.VAT {

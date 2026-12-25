@@ -86,9 +86,6 @@ const (
 	BasisOtherChecked   = "other_checked"
 )
 
-// Line codes besides the billing ones.
-const CodeRent = "rent"
-
 // Deduction is a settlement line coded by its reason, with no fee or rule (row 10 FR-5).
 type Deduction struct {
 	Code   string

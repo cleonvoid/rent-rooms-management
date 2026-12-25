@@ -20,6 +20,7 @@ import (
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 	"github.com/cleonvoid/rent-rooms-management/internal/bills"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 	"github.com/cleonvoid/rent-rooms-management/internal/payments"
 	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
@@ -177,8 +178,6 @@ func (a *app) saveSetup(w http.ResponseWriter, r *http.Request, s session) {
 
 // ---- New contract ----
 
-type pickRow struct{ ID, Name string }
-
 type newContractView struct {
 	Back       string
 	Room       roomRow
@@ -190,7 +189,7 @@ type newContractView struct {
 	AppMode    bool
 	First      time.Time
 	Readings   []string
-	Picks      []pickRow
+	Picks      []rental.TenantName
 	Slots      []int
 	Others     []int // slots behind "add a roommate"
 	Choices    []string
@@ -260,12 +259,7 @@ func (a *app) showNewContract(w http.ResponseWriter, r *http.Request, s session,
 				}
 			}
 		}
-		rows, _ := tx.Query(r.Context(), `SELECT t.id::text, t.full_name FROM tenants t WHERE NOT EXISTS (
-				SELECT 1 FROM contract_occupants o JOIN contracts c ON c.id = o.contract_id
-				WHERE o.tenant_id = t.id AND c.cancelled_at IS NULL
-				AND daterange(o.valid_from, o.valid_to) @> $1::date AND daterange(c.start_date, c.moved_out_on) @> $1::date)
-			ORDER BY t.full_name`, moveIn.Format(time.DateOnly))
-		if v.Picks, err = pgx.CollectRows(rows, pgx.RowToStructByPos[pickRow]); err != nil {
+		if v.Picks, err = rental.FreeTenants(r.Context(), tx, moveIn); err != nil {
 			return nil, err
 		}
 		return v, nil
@@ -322,7 +316,7 @@ func readContractForm(r *http.Request, roomID string, slots *[]int) (rental.NewC
 		if o.TenantID == "" && strings.TrimSpace(o.New.FullName+o.New.Phone+o.New.IDNumber) == "" {
 			continue // an empty slot
 		}
-		if o.TenantID != "" && !uuidText.MatchString(o.TenantID) {
+		if o.TenantID != "" && !db.IsUUID(o.TenantID) {
 			return c, bad("tenant_pick_"+n, "contract.error_pick")
 		}
 		c.Tenants = append(c.Tenants, o)
@@ -510,7 +504,7 @@ type contractView struct {
 	Present              []occupantRow // open rows, for the change forms
 	Entries              []entryRow
 	Readings             []readingRow
-	Picks                []pickRow
+	Picks                []rental.TenantName
 	Form                 form
 	FormName             string
 	Alert, AlertArg      string
@@ -634,7 +628,7 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 			var x factsRow
 			var to, end *time.Time
 			err := row.Scan(&x.From, &to, &x.Category, &x.FullyDeclared, &x.DirectSupplier, &x.DeclaredPeople, &end)
-			x.From, x.To, x.LeaseEnd = day(x.From), dayOpen(to), dayOpen(end)
+			x.From, x.To, x.LeaseEnd = billing.FromDB(x.From), dayOpen(to), dayOpen(end)
 			return x, err
 		}); err != nil {
 			return nil, err
@@ -649,7 +643,7 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 			if err := row.Scan(&x.ID, &x.TenantID, &x.Name, &sealed, &x.Rep, &x.From, &to); err != nil {
 				return x, err
 			}
-			x.From, x.To = day(x.From), dayOpen(to)
+			x.From, x.To = billing.FromDB(x.From), dayOpen(to)
 			if sealed != nil {
 				plain, err := a.IDKey.Open(s.landlordID, x.TenantID, sealed)
 				x.MaskedID, x.Unreadable = rental.Mask(plain), err != nil
@@ -669,7 +663,7 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 			var x entryRow
 			var rev *time.Time
 			err := row.Scan(&x.ID, &x.Type, &x.Method, &x.MoveOut, &x.Amount, &x.On, &rev)
-			x.On, x.ReversedOn = day(x.On), dayOpen(rev)
+			x.On, x.ReversedOn = billing.FromDB(x.On), dayOpen(rev)
 			return x, err
 		}); err != nil {
 			return nil, err
@@ -768,12 +762,7 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 			if d, ok := parseDate(f.V("from")); ok && v.FormName == "occupants" {
 				pickOn = d
 			}
-			rows, _ = tx.Query(r.Context(), `SELECT t.id::text, t.full_name FROM tenants t WHERE NOT EXISTS (
-				SELECT 1 FROM contract_occupants o JOIN contracts c ON c.id = o.contract_id
-				WHERE o.tenant_id = t.id AND c.cancelled_at IS NULL
-				AND daterange(o.valid_from, o.valid_to) @> $1::date AND daterange(c.start_date, c.moved_out_on) @> $1::date)
-				ORDER BY t.full_name`, pickOn.Format(time.DateOnly))
-			if v.Picks, err = pgx.CollectRows(rows, pgx.RowToStructByPos[pickRow]); err != nil {
+			if v.Picks, err = rental.FreeTenants(r.Context(), tx, pickOn); err != nil {
 				return nil, err
 			}
 		}
@@ -789,13 +778,11 @@ func ptrSlice[T any](p *T) []T {
 	return []T{*p}
 }
 
-func day(t time.Time) time.Time { return billing.Date(t.Year(), t.Month(), t.Day()) }
-
 func dayOpen(t *time.Time) time.Time {
 	if t == nil {
 		return time.Time{}
 	}
-	return day(*t)
+	return billing.FromDB(*t)
 }
 
 func loadDated(r *http.Request, tx pgx.Tx, sql, id string) ([]datedRow, error) {
@@ -804,7 +791,7 @@ func loadDated(r *http.Request, tx pgx.Tx, sql, id string) ([]datedRow, error) {
 		var x datedRow
 		var to *time.Time
 		err := row.Scan(&x.ID, &x.From, &to, &x.Value)
-		x.From, x.To = day(x.From), dayOpen(to)
+		x.From, x.To = billing.FromDB(x.From), dayOpen(to)
 		return x, err
 	})
 }
@@ -894,11 +881,11 @@ func (a *app) addOccupant(r *http.Request, tx pgx.Tx, id string) error {
 	}
 	o := rental.Occupant{TenantID: r.PostFormValue("tenant_pick"), New: rental.NewTenant{FullName: r.PostFormValue("tenant_name"),
 		Phone: r.PostFormValue("tenant_phone"), IDNumber: r.PostFormValue("tenant_id_number")}}
-	if o.TenantID != "" && !uuidText.MatchString(o.TenantID) {
+	if o.TenantID != "" && !db.IsUUID(o.TenantID) {
 		return bad("tenant_pick", "contract.error_pick")
 	}
 	rid := r.PostFormValue("request_id")
-	if rid != "" && !uuidText.MatchString(rid) {
+	if rid != "" && !db.IsUUID(rid) {
 		return conflict("contract.error_request_reused")
 	}
 	_, err = rental.AddOccupant(r.Context(), tx, a.IDKey, rid, id, from, o)
@@ -911,7 +898,7 @@ func endOccupant(r *http.Request, tx pgx.Tx, id string) error {
 		return err
 	}
 	next := r.PostFormValue("next_representative")
-	if next != "" && !uuidText.MatchString(next) {
+	if next != "" && !db.IsUUID(next) {
 		return bad("next_representative", "contract.error_next_representative")
 	}
 	return rentalError(rental.EndOccupant(r.Context(), tx, id, r.PathValue("oid"), on, next), "on")
@@ -923,7 +910,7 @@ func changeRepresentative(r *http.Request, tx pgx.Tx, id string) error {
 		return err
 	}
 	tenant := r.PostFormValue("tenant")
-	if !uuidText.MatchString(tenant) {
+	if !db.IsUUID(tenant) {
 		return bad("tenant", "contract.error_pick")
 	}
 	err = rental.ChangeRepresentative(r.Context(), tx, id, tenant, from)
@@ -938,7 +925,7 @@ func changeRepresentative(r *http.Request, tx pgx.Tx, id string) error {
 	return rentalError(err, "from")
 }
 
-func addDeposit(r *http.Request, tx pgx.Tx, id string) error {
+func (a *app) addDeposit(r *http.Request, tx pgx.Tx, id string) error {
 	typ := r.PostFormValue("type")
 	if typ != "opening" && typ != "received" {
 		return bad("type", "contract.error_choice")
@@ -950,6 +937,9 @@ func addDeposit(r *http.Request, tx pgx.Tx, id string) error {
 	on, err := formDate(r, "on")
 	if err != nil {
 		return err
+	}
+	if typ == "received" && on.After(a.today()) {
+		return bad("on", "deposit.error_future")
 	}
 	_, err = rental.AddDeposit(r.Context(), tx, rental.NewDeposit{RequestID: r.PostFormValue("request_id"), ContractID: id, Type: typ,
 		Amount: amount, On: on})
@@ -969,6 +959,9 @@ func (a *app) reverseDeposit(r *http.Request, tx pgx.Tx, id string) error {
 	on, err := formDate(r, "on")
 	if err != nil {
 		return err
+	}
+	if on.After(a.today()) {
+		return bad("on", "deposit.error_future")
 	}
 	_, err = rental.ReverseDeposit(r.Context(), tx, r.PostFormValue("request_id"), id, r.PathValue("eid"), on)
 	return rentalError(err, "on")
@@ -1026,7 +1019,7 @@ func (a *app) roomStatuses(r *http.Request, tx pgx.Tx, buildingID string) (map[s
 		if cur {
 			st.Occupied, st.Name, st.Rent = true, name, rent
 		} else {
-			st.Coming, st.ComingOn = true, day(start) // newest first, so the last seen is the next one
+			st.Coming, st.ComingOn = true, billing.FromDB(start) // newest first, so the last seen is the next one
 		}
 		out[room] = st
 		return nil
@@ -1072,7 +1065,7 @@ func (a *app) roomContracts(r *http.Request, tx pgx.Tx, roomID string) (current 
 		var x roomContract
 		var out *time.Time
 		err := row.Scan(&x.ID, &x.Start, &out, &x.Cancelled, &x.Paper)
-		x.Start, x.MovedOut = day(x.Start), dayOpen(out)
+		x.Start, x.MovedOut = billing.FromDB(x.Start), dayOpen(out)
 		return x, err
 	})
 	if err != nil {
@@ -1145,7 +1138,7 @@ func (a *app) contractRoutes() map[string]func(http.ResponseWriter, *http.Reques
 		"POST /contracts/{id}/occupants":              a.contractChange(a.addOccupant),
 		"POST /contracts/{id}/occupants/{oid}/end":    a.contractChange(endOccupant),
 		"POST /contracts/{id}/representative":         a.contractChange(changeRepresentative),
-		"POST /contracts/{id}/deposits":               a.contractChange(addDeposit),
+		"POST /contracts/{id}/deposits":               a.contractChange(a.addDeposit),
 		"POST /contracts/{id}/deposits/{eid}/reverse": a.contractChange(a.reverseDeposit),
 		"POST /contracts/{id}/opening/confirm-zero":   a.contractChange(confirmZero),
 		"POST /contracts/{id}/settlements/{sid}/undo": a.contractChange(undoSettlement),
@@ -1188,7 +1181,7 @@ func field(f form, id, name, label, typ string, flags ...string) fieldView {
 type slotView struct {
 	F     form
 	N     string // the slot number in the input names
-	Picks []pickRow
+	Picks []rental.TenantName
 }
 
 func slotOf(v newContractView, i int) slotView {

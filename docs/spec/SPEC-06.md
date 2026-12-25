@@ -68,7 +68,7 @@ Intent: docs/intent/INTENT-06.md (approved 2026-12-24; Q-6 rent half, Q-17, Q-40
 - [FR-7] For a `metered_flat` electricity line, the comparison is `billing.Compare` for the same usage, period and the contract's
   EVN facts, with the rates from `billing.LoadRates`; the room check is `billing.RoomCheck`. When the comparison is held or refused
   (no VAT rate, a VAT window across two rates, missing EVN facts, an irregular period), the bill is held `comparison_held` with that
-  reason (Q-40). A `metered_tiered` line needs no room check: it *is* the comparison. → OUT-2
+  reason (Q-40). A charge of 0 đ has no room check: it can't be above a comparison (FIX-01). A `metered_tiered` line needs no room check: it *is* the comparison. → OUT-2
 - [FR-8] When the flat amount is above a priced comparison, the bill shows both amounts and the excess and is held
   `room_check_unacknowledged` until she acknowledges it. The acknowledgement stores the contract, month, flat amount and comparison
   amount; it releases the bill only while both amounts are still the same at issue. → OUT-2

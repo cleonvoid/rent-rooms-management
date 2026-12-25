@@ -18,12 +18,12 @@ import (
 // Issue issues the bills of r, each invoice group in its own transaction, bills without electricity each alone (FR-15, FR-16).
 // A retry with the same request id returns what that request issued and never issues a contract whose bill from it was voided.
 func Issue(ctx context.Context, pool *pgxpool.Pool, landlordID, userID string, r IssueRequest) (IssueResult, error) {
-	if !uuidRE.MatchString(r.RequestID) || !isMonth(r.Month) {
+	if !db.IsUUID(r.RequestID) || !isMonth(r.Month) {
 		return IssueResult{}, &Error{Reason: InvalidInput}
 	}
 	seen := map[string]string{}
 	for _, s := range r.Bills {
-		if _, dup := seen[s.ContractID]; dup || !uuidRE.MatchString(s.ContractID) {
+		if _, dup := seen[s.ContractID]; dup || !db.IsUUID(s.ContractID) {
 			return IssueResult{}, &Error{Reason: InvalidInput, Field: "contract"}
 		}
 		seen[s.ContractID] = s.Fingerprint
@@ -349,7 +349,7 @@ func IssueSettlement(ctx context.Context, tx pgx.Tx, userID, requestID string, b
 // pending finds the bill of a contract for month, with the contract row locked first; NotFound when it has none to make, BillLive
 // when its bill is issued.
 func pending(ctx context.Context, tx pgx.Tx, contractID string, month time.Time) (Bill, error) {
-	if !uuidRE.MatchString(contractID) || !isMonth(month) {
+	if !db.IsUUID(contractID) || !isMonth(month) {
 		return Bill{}, &Error{Reason: NotFound}
 	}
 	var found bool
@@ -438,7 +438,7 @@ func SetReconciliationDate(ctx context.Context, tx pgx.Tx, contractID string, mo
 
 // Load gives one stored bill with its lines and adjustments.
 func Load(ctx context.Context, tx pgx.Tx, billID string) (Issued, error) {
-	if !uuidRE.MatchString(billID) {
+	if !db.IsUUID(billID) {
 		return Issued{}, &Error{Reason: NotFound}
 	}
 	var b Issued

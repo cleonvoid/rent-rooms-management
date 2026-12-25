@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 // contract is what the calculation needs of one contract.
@@ -42,7 +43,6 @@ func newCalc(ctx context.Context, tx pgx.Tx, first time.Time) *calc {
 	return &calc{ctx: ctx, tx: tx, first: first, rules: map[string][]billing.Applied{}, rows: map[string][]row{}}
 }
 
-func dateOf(t time.Time) time.Time           { return billing.Date(t.Year(), t.Month(), t.Day()) }
 func monthOf(t time.Time) time.Time          { return billing.Date(t.Year(), t.Month(), 1) }
 func addMonths(m time.Time, n int) time.Time { return m.AddDate(0, n, 0) }
 
@@ -94,7 +94,7 @@ func (k *calc) readings(c contract, kind string) ([]row, error) {
 	rs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
 		var x row
 		err := r.Scan(&x.id, &x.typ, &x.period, &x.value, &x.oldFinal, &x.newStart, &x.accepted, &x.version, &x.editID)
-		x.period = dateOf(x.period)
+		x.period = billing.FromDB(x.period)
 		return x, err
 	})
 	if err != nil {
@@ -227,9 +227,9 @@ const contractColumns = `SELECT c.id::text, c.room_id::text, r.name, b.id::text,
 func scanContract(r pgx.CollectableRow) (contract, error) {
 	var c contract
 	err := r.Scan(&c.id, &c.roomID, &c.roomName, &c.buildingID, &c.buildingName, &c.start, &c.out, &c.cancelled, &c.settled, &c.movedOut)
-	c.start = dateOf(c.start)
+	c.start = billing.FromDB(c.start)
 	if c.out != nil {
-		o := dateOf(*c.out)
+		o := billing.FromDB(*c.out)
 		c.out = &o
 	}
 	return c, err
@@ -255,7 +255,7 @@ func Usage(ctx context.Context, tx pgx.Tx, contractID, kind string, month time.T
 	if err != nil {
 		return Bill{}, err
 	}
-	if !ok || !validID(contractID) || !isMonth(month) {
+	if !ok || !db.IsUUID(contractID) || !isMonth(month) {
 		return Bill{}, &Error{Reason: NotFound}
 	}
 	c, err := loadContract(ctx, tx, contractID)

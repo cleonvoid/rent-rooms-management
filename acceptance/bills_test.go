@@ -221,7 +221,7 @@ func (h *billHouse) elecLine(amount int64) seedLine {
 	return seedLine{billing.CodeMeteredFlat, h.elecFee, h.elecRule, amount}
 }
 
-func rentLine(amount int64) seedLine { return seedLine{bills.CodeRent, "", "", amount} }
+func rentLine(amount int64) seedLine { return seedLine{billing.CodeRent, "", "", amount} }
 
 func preview(t *testing.T, tx pgx.Tx, m time.Time) bills.Month {
 	t.Helper()
@@ -541,7 +541,7 @@ func TestBillPreview(t *testing.T) {
 		t.Errorf("%d bills, want A, B and C", len(m.Bills))
 	}
 	a, b, c := billOf(t, m, h.a.id), billOf(t, m, h.bb.id), billOf(t, m, h.c.id)
-	wantLines(t, "A", a.Lines, map[string]int64{bills.CodeRent: 3_000_000, "Điện": 240_000, "Nước": 150_000, "Rác": 20_000, "Wifi": 100_000, "Xe": 100_000})
+	wantLines(t, "A", a.Lines, map[string]int64{billing.CodeRent: 3_000_000, "Điện": 240_000, "Nước": 150_000, "Rác": 20_000, "Wifi": 100_000, "Xe": 100_000})
 	if !a.Priced || a.Total != 3_610_000 || !a.Electricity {
 		t.Errorf("A: priced %v total %d electricity %v, want true 3.610.000 true", a.Priced, a.Total, a.Electricity)
 	}
@@ -549,7 +549,7 @@ func TestBillPreview(t *testing.T) {
 		t.Errorf("A room check %+v, want 240.000 against 254.750, not higher", a.RoomCheck)
 	}
 	wantNoProblem(t, "A", a, bills.ComparisonHeld, bills.RoomCheckUnacked, bills.Rule, bills.Missing)
-	wantLines(t, "B", b.Lines, map[string]int64{bills.CodeRent: 2_200_000, "Điện": 60_000, "Nước": 45_000, "Rác": 20_000, "Wifi": 50_000, "Xe": 0})
+	wantLines(t, "B", b.Lines, map[string]int64{billing.CodeRent: 2_200_000, "Điện": 60_000, "Nước": 45_000, "Rác": 20_000, "Wifi": 50_000, "Xe": 0})
 	if !b.Priced || b.Total != 2_375_000 {
 		t.Errorf("B: priced %v total %d, want true 2.375.000", b.Priced, b.Total)
 	}
@@ -557,7 +557,7 @@ func TestBillPreview(t *testing.T) {
 	if !b.Period.From.Equal(day(2027, 1, 10)) || !b.Period.To.Equal(day(2027, 2, 1)) {
 		t.Errorf("B period %v, want 2027-01-10 to 2027-02-01", b.Period)
 	}
-	wantLines(t, "C", c.Lines, map[string]int64{bills.CodeRent: 2_000_000, "Rác": 30_000})
+	wantLines(t, "C", c.Lines, map[string]int64{billing.CodeRent: 2_000_000, "Rác": 30_000})
 	if !c.Ready() || c.Total != 2_030_000 || c.Electricity {
 		t.Errorf("C: ready %v total %d electricity %v, want true 2.030.000 false", c.Ready(), c.Total, c.Electricity)
 	}
@@ -612,6 +612,24 @@ func TestBillProblems(t *testing.T) {
 	tx2, l2 := billsTx(t)
 	h2 := newBillHouse(t, tx2, l2)
 	wantProblem(t, "no VAT rate", billOf(t, preview(t, tx2, jan), h2.a.id), bills.ComparisonHeld, billing.NoVATRate)
+}
+
+// FIX-01: a flat electricity charge of 0 đ has nothing to compare, so a comparison that can't be priced doesn't hold the bill.
+func TestZeroElectricityNotHeld(t *testing.T) {
+	tx, l := billsTx(t)
+	empty := lease{room: "Z1", start: "2025-06-10", rent: 1_000_000, people: 1, vehicles: 0, category: "student", declared: 1,
+		elec: []int64{1000, 1000}, water: []int64{100, 101}, representName: "Trần Thử Z1"}
+	used := empty
+	used.room, used.elec, used.representName = "Z2", []int64{1000, 1001}, "Trần Thử Z2"
+	h := newBillHouse(t, tx, l, empty, used) // no VAT rate: no comparison can be priced
+	m := preview(t, tx, jan)
+	b := billOf(t, m, h.extra["Z1"].id)
+	wantNoProblem(t, "0 kWh", b)
+	if !b.Ready() || b.Total != 1_085_000 || b.RoomCheck != nil {
+		t.Errorf("0 kWh: ready %v total %d room check %+v, want true 1.085.000 none", b.Ready(), b.Total, b.RoomCheck)
+	}
+	wantLines(t, "0 kWh", b.Lines, map[string]int64{billing.CodeRent: 1_000_000, "Điện": 0, "Nước": 15_000, "Rác": 20_000, "Wifi": 50_000, "Xe": 0})
+	wantProblem(t, "1 kWh", billOf(t, m, h.extra["Z2"].id), bills.ComparisonHeld, billing.NoVATRate) // Q-40 still holds a real charge
 }
 
 // AC-3 (preview half): a flat charge above its comparison is held until an acknowledgement with the same amounts.
@@ -672,7 +690,7 @@ func TestTieredPreview(t *testing.T) {
 	m := preview(t, tx, jan)
 	// 100 × 1.901 + 20 × 2.289 = 235.880 before VAT, × 1,08 = 254.750,4 → 254.750.
 	t1 := billOf(t, m, h.extra["T1"].id)
-	wantLines(t, "T1", t1.Lines, map[string]int64{bills.CodeRent: 3_000_000, "Điện": 254_750, "Nước": 150_000, "Rác": 20_000, "Wifi": 100_000, "Xe": 100_000})
+	wantLines(t, "T1", t1.Lines, map[string]int64{billing.CodeRent: 3_000_000, "Điện": 254_750, "Nước": 150_000, "Rác": 20_000, "Wifi": 100_000, "Xe": 100_000})
 	if !t1.Priced || t1.Total != 3_624_750 || !t1.Electricity || t1.RoomCheck != nil {
 		t.Errorf("T1: priced %v total %d electricity %v room check %+v, want true 3.624.750 true none", t1.Priced, t1.Total, t1.Electricity, t1.RoomCheck)
 	}
@@ -1215,7 +1233,7 @@ func TestRentOverride(t *testing.T) {
 		return err
 	}))
 	for _, ln := range stored.Lines {
-		if ln.Code == bills.CodeRent && (ln.Amount != 1_500_000 || ln.NormalRent != 2_000_000) {
+		if ln.Code == billing.CodeRent && (ln.Amount != 1_500_000 || ln.NormalRent != 2_000_000) {
 			t.Errorf("rent line %+v, want 1.500.000 with the normal 2.000.000", ln)
 		}
 	}

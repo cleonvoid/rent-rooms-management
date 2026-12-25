@@ -25,7 +25,7 @@
   try { localStorage.setItem(prefix + "test", "1"); localStorage.removeItem(prefix + "test"); } catch (e) { storageOK = false; }
   function load(key) {
     if (!storageOK) return memory[key] || null;
-    try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { return memory[key] || null; }
+    try { return memory[key] = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { return memory[key] || null; } // kept: storage may fill up later
   }
   function store(key, entry) {
     memory[key] = entry;

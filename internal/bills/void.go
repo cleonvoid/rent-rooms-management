@@ -6,12 +6,14 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 // lockBill takes the contract row, then the bill row, FOR UPDATE (PLAN-06 §4), so a void, an adjustment and a settle of the
 // contract run one after another. It refuses a contract settled on paper or cancelled (DEC-6).
 func lockBill(ctx context.Context, tx pgx.Tx, billID string) (contractID string, total int64, voided bool, err error) {
-	if !uuidRE.MatchString(billID) {
+	if !db.IsUUID(billID) {
 		return "", 0, false, &Error{Reason: NotFound}
 	}
 	if err := tx.QueryRow(ctx, `SELECT contract_id::text FROM bills WHERE id = $1`, billID).Scan(&contractID); errors.Is(err, pgx.ErrNoRows) {
@@ -37,45 +39,13 @@ func lockBill(ctx context.Context, tx pgx.Tx, billID string) (contractID string,
 // Void voids a live bill (FR-20): it stays visible, its adjustments stop counting, and its readings unlock unless another live
 // bill links them.
 func Void(ctx context.Context, tx pgx.Tx, billID, reason string) error {
-	if !slices.Contains([]string{VoidWrongReading, VoidWrongTerms, VoidIssuedByMistake}, reason) {
-		return &Error{Reason: InvalidInput, Field: "reason"}
-	}
-	_, _, voided, err := lockBill(ctx, tx, billID)
-	if err != nil {
-		return err
-	}
-	if settlement, out, err := kind(ctx, tx, billID); err != nil {
-		return err
-	} else if settlement {
-		return &Error{Reason: SettlementBill}
-	} else if out {
-		return &Error{Reason: MovedOut}
-	}
-	if voided {
-		return &Error{Reason: Voided}
-	}
-	return void(ctx, tx, billID, reason)
+	return void(ctx, tx, billID, reason, false)
 }
 
 // VoidSettlementBill voids a live settlement bill; only moveouts calls it, under the contract lock, as it undoes the move-out
 // (row 10 FR-16).
 func VoidSettlementBill(ctx context.Context, tx pgx.Tx, billID, reason string) error {
-	if !slices.Contains([]string{VoidWrongReading, VoidWrongTerms, VoidIssuedByMistake}, reason) {
-		return &Error{Reason: InvalidInput, Field: "reason"}
-	}
-	_, _, voided, err := lockBill(ctx, tx, billID)
-	if err != nil {
-		return err
-	}
-	if settlement, _, err := kind(ctx, tx, billID); err != nil {
-		return err
-	} else if !settlement {
-		return &Error{Reason: InvalidInput}
-	}
-	if voided {
-		return &Error{Reason: Voided}
-	}
-	return void(ctx, tx, billID, reason)
+	return void(ctx, tx, billID, reason, true)
 }
 
 // kind says whether a bill is a settlement, and whether its contract has moved out.
@@ -84,8 +54,29 @@ func kind(ctx context.Context, tx pgx.Tx, billID string) (settlement, movedOut b
 	return settlement, movedOut, err
 }
 
-func void(ctx context.Context, tx pgx.Tx, billID, reason string) error {
-	_, err := tx.Exec(ctx, `UPDATE bills SET voided_at = now(), voided_by = nullif(current_setting('app.user_id', true), '')::uuid,
+// void voids a live bill of the kind the caller handles: a settlement, or a monthly bill of a contract that hasn't moved out.
+func void(ctx context.Context, tx pgx.Tx, billID, reason string, settlement bool) error {
+	if !slices.Contains([]string{VoidWrongReading, VoidWrongTerms, VoidIssuedByMistake}, reason) {
+		return &Error{Reason: InvalidInput, Field: "reason"}
+	}
+	_, _, voided, err := lockBill(ctx, tx, billID)
+	if err != nil {
+		return err
+	}
+	isSettlement, out, err := kind(ctx, tx, billID)
+	switch {
+	case err != nil:
+		return err
+	case isSettlement && !settlement:
+		return &Error{Reason: SettlementBill}
+	case !isSettlement && settlement:
+		return &Error{Reason: InvalidInput}
+	case out && !settlement:
+		return &Error{Reason: MovedOut}
+	case voided:
+		return &Error{Reason: Voided}
+	}
+	_, err = tx.Exec(ctx, `UPDATE bills SET voided_at = now(), voided_by = nullif(current_setting('app.user_id', true), '')::uuid,
 		void_reason = $2 WHERE id = $1`, billID, reason)
 	return err
 }
@@ -98,7 +89,7 @@ func Adjust(ctx context.Context, tx pgx.Tx, a AdjustInput) (string, error) {
 		return "", &Error{Reason: InvalidInput, Field: "reason"} // no electricity reason (Q-41)
 	case a.Amount == 0 || a.Amount < -1_000_000_000 || a.Amount > 1_000_000_000:
 		return "", &Error{Reason: InvalidInput, Field: "amount"}
-	case !uuidRE.MatchString(a.RequestID):
+	case !db.IsUUID(a.RequestID):
 		return "", &Error{Reason: InvalidInput, Field: "request_id"}
 	}
 	contractID, total, voided, err := lockBill(ctx, tx, a.BillID)
@@ -142,7 +133,7 @@ func Adjust(ctx context.Context, tx pgx.Tx, a AdjustInput) (string, error) {
 	err = tx.QueryRow(ctx, `INSERT INTO adjustments (landlord_id, contract_id, bill_id, amount, reason, request_id, adjusted_by)
 		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3, $4, $5, nullif(current_setting('app.user_id', true), '')::uuid)
 		RETURNING id::text`, contractID, a.BillID, a.Amount, a.Reason, a.RequestID).Scan(&id)
-	if pgCode(err) == "23505" { // the same request id taken meanwhile on another contract's bill, under a different lock
+	if db.ErrCode(err) == "23505" { // the same request id taken meanwhile on another contract's bill, under a different lock
 		return "", &Error{Reason: RequestReused}
 	}
 	return id, err

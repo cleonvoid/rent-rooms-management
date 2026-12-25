@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
 
@@ -85,7 +86,7 @@ func (a *app) loadTenant(w http.ResponseWriter, r *http.Request, s session, f fo
 			var x tenantContract
 			var out *time.Time
 			err := row.Scan(&x.ID, &x.Room, &x.From, &out, &x.Cancelled)
-			x.From, x.MovedOut = day(x.From), dayOpen(out)
+			x.From, x.MovedOut = billing.FromDB(x.From), dayOpen(out)
 			return x, err
 		}); err != nil {
 			return nil, err

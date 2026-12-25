@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -14,16 +13,15 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/auth"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 // adminActions maps each confirmation route to its account function's action code (SPEC-01 §3 Routes, C-01-010).
 var adminActions = map[string]string{"reset-password": "reset_password", "disable": "disable", "enable": "enable"}
 
-var uuidText = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-
 // uuidOrNil is s when it is a uuid in canonical form, else nil, so odd input never reaches a uuid parameter.
 func uuidOrNil(s string) any {
-	if uuidText.MatchString(s) {
+	if db.IsUUID(s) {
 		return s
 	}
 	return nil

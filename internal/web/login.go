@@ -82,6 +82,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		a.unavailable(w, r, err)
 	case res.token != "":
+		a.removeOldSignIns(r.Context())
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: res.token, Path: "/", MaxAge: int(res.maxAge.Seconds()),
 			HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 		setLangCookie(w, pendingLangCookie, "", -1) // saved by signIn: never again from this device
@@ -169,6 +170,25 @@ func (a *app) signIn(ctx context.Context, tx pgx.Tx, addrKey, phoneKey []byte, n
 			tokenHash[:], userID, *landlordID, now, now.Add(landlordLifetime))
 	}
 	return res, err
+}
+
+// removeOldSignIns deletes expired sessions and attempts no limit counts any more. It runs in its own transaction, so a failure
+// is only logged and she is signed in anyway. login_waits stays: its failure counts have no end (DEC-4).
+func (a *app) removeOldSignIns(ctx context.Context) {
+	now := a.Now()
+	err := a.inTx(ctx, "", "", func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE expires_at <= least(now(), $1)`, now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM admin_sessions WHERE expires_at <= now()`); err != nil { // times: now()
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM login_attempts WHERE at <= least(now(), $1)`, now.Add(-auth.Window))
+		return err
+	})
+	if err != nil {
+		a.Logger.Error("old sign-ins not removed", "err", err)
+	}
 }
 
 // waitFor takes the locks for the address and the number, address first, so concurrent attempts can't pass a limit, and

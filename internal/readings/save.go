@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 // Reasons given with ReadOnlyCell and LockedCell.
@@ -34,7 +35,7 @@ func Save(ctx context.Context, tx pgx.Tx, e Edit) (Result, error) {
 	if e.Version < 0 {
 		return Result{}, &Error{Reason: InvalidInput, Field: "version"}
 	}
-	if !validID(e.EditID) {
+	if !db.IsUUID(e.EditID) {
 		return Result{}, &Error{Reason: InvalidInput, Field: "edit_id"}
 	}
 	first, ok, err := firstPeriod(ctx, tx)
@@ -42,7 +43,7 @@ func Save(ctx context.Context, tx pgx.Tx, e Edit) (Result, error) {
 		return Result{}, err
 	}
 	last := monthOf(e.Today.In(billing.VN)) // FR-2: no month after the later of the current month and the first period
-	if !ok || !validID(e.ContractID) || !isMonth(e.Month) || (e.Month.After(last) && e.Month.After(first)) ||
+	if !ok || !db.IsUUID(e.ContractID) || !isMonth(e.Month) || (e.Month.After(last) && e.Month.After(first)) ||
 		(e.Kind != "electricity" && e.Kind != "water") {
 		return Result{}, &Error{Reason: NotFound}
 	}
@@ -110,7 +111,7 @@ func save(ctx context.Context, tx pgx.Tx, first time.Time, e Edit) (Result, erro
 	}
 	// The monthly row is the cell's version holder; its lock serializes saves of the cell. A first save inserts it with the
 	// edit's values, a later one gets the existing row (PG 19 ON CONFLICT DO SELECT; old.id is NULL only on insert).
-	month, today := e.Month.Format(time.DateOnly), dateOf(e.Today.In(billing.VN)).Format(time.DateOnly)
+	month, today := e.Month.Format(time.DateOnly), billing.FromDB(e.Today.In(billing.VN)).Format(time.DateOnly)
 	var (
 		inserted                            bool
 		monthlyID, editID                   string

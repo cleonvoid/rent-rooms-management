@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 )
 
 // LoadCounts returns a contract's dated occupant and vehicle counts, oldest first, for PerPersonLine and PerVehicleLine (SPEC-04 FR-8).
@@ -35,7 +37,7 @@ func dated(ctx context.Context, tx pgx.Tx, sql, contractID string) ([]Count, err
 		var c Count
 		var to *time.Time
 		err := r.Scan(&c.From, &to, &c.N)
-		c.From, c.To = fromDB(c.From), fromDBOpen(to)
+		c.From, c.To = FromDB(c.From), fromDBOpen(to)
 		return c, err
 	})
 }
@@ -91,13 +93,13 @@ func LoadRoom(ctx context.Context, tx pgx.Tx, contractID string, p Period) (Room
 		FROM contracts c LEFT JOIN contract_evn_facts f ON f.contract_id = c.id AND daterange(f.valid_from, f.valid_to) @> ($3::date - 1)
 		WHERE c.id = $1`, contractID, p.From.Format(time.DateOnly), p.To.Format(time.DateOnly)).
 		Scan(&start, &category, &r.FullyDeclared, &declared, &end, &r.DirectSupplier, &changed)
-	if errors.Is(err, pgx.ErrNoRows) || pgCode(err) == "22P02" {
+	if errors.Is(err, pgx.ErrNoRows) || db.ErrCode(err) == "22P02" {
 		return Room{}, &Error{Reason: NotFound}
 	}
 	if err != nil {
 		return Room{}, err
 	}
-	r.LeaseStart, r.PlannedEnd, r.DeclaredPeopleChanged = fromDB(start), fromDBOpen(end), changed
+	r.LeaseStart, r.PlannedEnd, r.DeclaredPeopleChanged = FromDB(start), fromDBOpen(end), changed
 	if category != nil {
 		r.Category = Category(*category)
 	}

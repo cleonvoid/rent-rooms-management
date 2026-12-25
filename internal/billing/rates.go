@@ -65,7 +65,7 @@ func LoadRates(ctx context.Context, tx pgx.Tx, p Period) (Rates, error) {
 			return Rates{}, err
 		}
 		if n := len(r.Tariffs); n == 0 || r.Tariffs[n-1].ID != id {
-			r.Tariffs = append(r.Tariffs, Tariff{ID: id, Decision: decision, From: fromDB(from), To: fromDBOpen(to)})
+			r.Tariffs = append(r.Tariffs, Tariff{ID: id, Decision: decision, From: FromDB(from), To: fromDBOpen(to)})
 		}
 		if tier != nil {
 			t := &r.Tariffs[len(r.Tariffs)-1]
@@ -113,20 +113,20 @@ func LoadRates(ctx context.Context, tx pgx.Tx, p Period) (Rates, error) {
 		if err := rows.Scan(&v.ID, &v.BP, &from, &to, &v.Source); err != nil {
 			return Rates{}, err
 		}
-		v.From, v.To = fromDB(from), fromDBOpen(to)
+		v.From, v.To = FromDB(from), fromDBOpen(to)
 		r.VAT = append(r.VAT, v)
 	}
 	return r, rows.Err()
 }
 
-// fromDB rebuilds a date column, which pgx decodes as midnight UTC, as the same calendar day at midnight in Asia/Ho_Chi_Minh.
-func fromDB(t time.Time) time.Time { return Date(t.Year(), t.Month(), t.Day()) }
+// FromDB rebuilds a date column, which pgx decodes as midnight UTC, as the same calendar day at midnight in Asia/Ho_Chi_Minh.
+func FromDB(t time.Time) time.Time { return Date(t.Year(), t.Month(), t.Day()) }
 
 func fromDBOpen(t *time.Time) time.Time {
 	if t == nil {
 		return time.Time{}
 	}
-	return fromDB(*t)
+	return FromDB(*t)
 }
 
 func deref(p *int64) int64 {

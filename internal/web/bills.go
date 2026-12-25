@@ -417,7 +417,7 @@ func (a *app) fillBills(r *http.Request, tx pgx.Tx, v *billsView, m bills.Month)
 			onlyInvoice = onlyInvoice && slices.Contains(invoiceProblems, pr.Reason)
 		}
 		for i := range b.Lines {
-			if b.Lines[i].Code == bills.CodeRent {
+			if b.Lines[i].Code == billing.CodeRent {
 				p.Rent = &b.Lines[i]
 			}
 		}
@@ -484,7 +484,7 @@ func (a *app) fillBills(r *http.Request, tx pgx.Tx, v *billsView, m bills.Month)
 	}
 	busy := func(g billsGroup) bool { return len(g.Held)+len(g.Waiting) > 0 }
 	slices.SortFunc(v.Groups, func(x, y billsGroup) int {
-		return cmp.Or(-cmp.Compare(boolInt(busy(x)), boolInt(busy(y))), cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
+		return cmp.Or(billing.TrueFirst(busy(x), busy(y)), cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
 	})
 	for i := range v.Groups {
 		v.Groups[i].Show = len(v.Groups) > 1
@@ -501,13 +501,6 @@ func (a *app) fillBills(r *http.Request, tx pgx.Tx, v *billsView, m bills.Month)
 		v.Issued = append(v.Issued, x)
 	}
 	return nil
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 // ---- issue ----

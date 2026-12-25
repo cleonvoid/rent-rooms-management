@@ -3,7 +3,6 @@
 package rental
 
 import (
-	"errors"
 	"time"
 )
 
@@ -64,6 +63,3 @@ func (e *Error) Error() string {
 	}
 	return s
 }
-
-// ErrNotImplemented is returned by the C-04-001 skeleton until a later card fills the function in.
-var ErrNotImplemented = errors.New("not implemented")

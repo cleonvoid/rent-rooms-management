@@ -322,7 +322,7 @@ func TestBalanceSpread(t *testing.T) {
 	pay(t, tx, cash(c, 1_500_000))
 	a := acctOf(t, tx, c)
 	wantBalance(t, "after 1.500.000", a, 600_000)
-	if s := status(t, a, jan); !s.IsPaid() || s.Due != 1_000_000 {
+	if s := status(t, a, jan); s.Left != 0 || s.Due != 1_000_000 {
 		t.Errorf("January %+v, want paid, due 1.000.000", s)
 	}
 	if s := status(t, a, feb); s.Due != 1_100_000 || s.Paid != 500_000 || s.Left != 600_000 {
@@ -340,7 +340,7 @@ func TestBalanceSpread(t *testing.T) {
 		t.Errorf("March %+v, want 400.000 paid, 100.000 left", s)
 	}
 	zero := seedBill(t, tx, l, h.a.id, "2027-01-01", rentLine(0))
-	if s := status(t, acctOf(t, tx, h.a.id), zero); !s.IsPaid() {
+	if s := status(t, acctOf(t, tx, h.a.id), zero); s.Left != 0 {
 		t.Errorf("a 0 đ bill %+v, want paid", s)
 	}
 	if n := count(t, tx, `SELECT count(*)::int FROM information_schema.columns WHERE table_name = 'payments'

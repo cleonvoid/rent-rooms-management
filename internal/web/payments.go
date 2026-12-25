@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 	"github.com/cleonvoid/rent-rooms-management/internal/payments"
 )
 
@@ -105,7 +106,7 @@ func fromOf(r *http.Request, tx pgx.Tx, contractID, from, bill string) (string, 
 	case "owes", "room", "contract":
 		return from, "", nil
 	case "bill":
-		if !uuidText.MatchString(bill) {
+		if !db.IsUUID(bill) {
 			return "contract", "", nil
 		}
 		var ok bool

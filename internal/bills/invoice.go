@@ -4,17 +4,15 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"regexp"
 	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
 	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
-
-var uuidRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func isMonth(m time.Time) bool {
 	return m.Location() == billing.VN && m.Equal(billing.Date(m.Year(), m.Month(), 1))
@@ -33,7 +31,7 @@ func scanInvoice(row pgx.Row) (Invoice, error) {
 // version that is no longer current, is Stale with the current invoice. The row is locked first (PLAN-06 §4).
 func SaveInvoice(ctx context.Context, tx pgx.Tx, e InvoiceEdit) (Invoice, error) {
 	switch {
-	case !uuidRE.MatchString(e.BuildingID) || !isMonth(e.Month):
+	case !db.IsUUID(e.BuildingID) || !isMonth(e.Month):
 		return Invoice{}, &Error{Reason: NotFound}
 	case e.KWh < 0 || e.KWh > 100_000_000:
 		return Invoice{}, &Error{Reason: InvalidInput, Field: "kwh"}
@@ -66,7 +64,7 @@ func SaveInvoice(ctx context.Context, tx pgx.Tx, e InvoiceEdit) (Invoice, error)
 			ON CONFLICT (landlord_id, building_id, period) DO SELECT FOR UPDATE
 			RETURNING old.id IS NULL, id::text, building_id::text, period, kwh, amount, version`, e.BuildingID, month, e.KWh, e.Amount).
 			Scan(&inserted, &inv.ID, &inv.BuildingID, &inv.Month, &inv.KWh, &inv.Amount, &inv.Version)
-		if pgCode(err) == "23503" {
+		if db.ErrCode(err) == "23503" {
 			return Invoice{}, &Error{Reason: NotFound}
 		}
 		if err != nil {
@@ -98,7 +96,7 @@ func Review(ctx context.Context, tx pgx.Tx, r ReviewInput) (string, error) {
 	if !slices.Contains([]string{BasisOwnEVNContract, BasisFamilyPointB, BasisCheckedWithEVN, BasisOtherChecked}, r.Basis) {
 		return "", &Error{Reason: InvalidInput, Field: "basis"}
 	}
-	if !uuidRE.MatchString(r.InvoiceID) {
+	if !db.IsUUID(r.InvoiceID) {
 		return "", &Error{Reason: NotFound}
 	}
 	inv, err := scanInvoice(tx.QueryRow(ctx, invoiceColumns+`WHERE id = $1 FOR UPDATE`, r.InvoiceID))
@@ -351,12 +349,4 @@ func applyCaps(ctx context.Context, tx pgx.Tx, m *Month) error {
 		}
 	}
 	return nil
-}
-
-func pgCode(err error) string {
-	var pe interface{ SQLState() string }
-	if errors.As(err, &pe) {
-		return pe.SQLState()
-	}
-	return ""
 }
