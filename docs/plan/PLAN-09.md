@@ -1,6 +1,6 @@
 # PLAN-09: Bill page, VietQR, sharing
 
-Status: Building (C-09-005) — next: create, revoke and resolve links
+Status: Building (C-09-006) — next: routes and pages
 Spec: docs/spec/SPEC-09.md (approved 2026-12-25, revision 2)
 Approved by the owner on 2026-12-25 (revision 2, after two reviews): §0 the owner policy for the token lookup.
 Branch: `feat/09-bill-page`

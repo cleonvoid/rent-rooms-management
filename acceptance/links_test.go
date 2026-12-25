@@ -13,6 +13,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -295,6 +296,7 @@ func TestCreateLinkOnce(t *testing.T) {
 		t.Errorf("two concurrent taps: %s live links, want 1", n)
 	}
 	// A delayed retry of the first tap after a revoke returns that (revoked) link and makes none.
+	revoke(t, env, l, other) // so req makes its own link rather than getting the race's
 	req := newUUID(t, nil)
 	var made links.Link
 	ok(t, "tap", inTx(t, env, l, func(tx pgx.Tx) error {
@@ -428,4 +430,45 @@ func TestClosedContractLink(t *testing.T) {
 		wantLinks(t, "create on a settled contract", err, links.ContractClosed)
 		return nil
 	}))
+}
+
+// Review of C-09-005: revoking another landlord's bill is NotFound; one request id raced on two contracts' bills (different
+// locks) makes one link and answers the other RequestReused, never a raw unique violation.
+func TestLinkRefusals(t *testing.T) {
+	env := testdb.Open(t)
+	l, h, bill := linkedHouse(t, env)
+	other, _, theirs := linkedHouse(t, env)
+	create(t, env, other, theirs)
+	ok(t, "revoke B's link as A", inTx(t, env, l, func(tx pgx.Tx) error {
+		wantLinks(t, "revoke another landlord's bill", links.Revoke(t.Context(), tx, theirs), links.NotFound)
+		return nil
+	}))
+	if n := liveLinks(t, env, theirs); n != "1" {
+		t.Errorf("after A's revoke: %s live links on B's bill, want 1", n)
+	}
+	for i := range 5 {
+		var a string
+		committedSuper(t, env, l, func(tx pgx.Tx) { a = seedBill(t, tx, l, h.a.id, fmt.Sprintf("2027-%02d-01", i+2), rentLine(3_000_000)) })
+		req := newUUID(t, nil)
+		tap := func(b string) func(pgx.Tx) error {
+			return func(tx pgx.Tx) error { _, err := links.Create(t.Context(), tx, req, b); return err }
+		}
+		errs := race(t, env, l, tap(bill), tap(a))
+		var made, reused int
+		for _, err := range errs {
+			var le *links.Error
+			switch {
+			case err == nil:
+				made++
+			case errors.As(err, &le) && le.Reason == links.RequestReused:
+				reused++
+			default:
+				t.Errorf("round %d: %v", i, err)
+			}
+		}
+		if made != 1 || reused != 1 {
+			t.Errorf("round %d: %d made, %d reused; want 1 and 1", i, made, reused)
+		}
+		revoke(t, env, l, bill)
+	}
 }
