@@ -29,10 +29,13 @@ Three deliberate exceptions, each with its own test:
 
 1. **Login tables** (`users`, `memberships`, `sessions`, `login_attempts`, `login_waits`, `admin_sessions`) are read before the landlord is known.
    `account_audit` is not landlord-owned and `app` can't touch it. `landlords` has one extra policy, for `accounts` only.
-2. **Reference tables** (`tariffs`, `tariff_tiers`, `vat_rates`) are shared. `app` can only read them.
+2. **Reference tables** (`tariffs`, `tariff_tiers`, `vat_rates`, `banks`) are shared. `app` can only read them.
 3. **The public bill page** has no login. One database function turns a live link's token into its landlord and bill, and nothing
    else; the request then reads that one bill under the normal landlord policies, and the page shows only its public fields
-   (SPEC-09 DEC-1, checked by a test on the page's HTML).
+   (SPEC-09 DEC-1, checked by a test on the page's HTML). The function `bill_link_target(token)` is `SECURITY DEFINER`, owned by
+   `owner`, with a fixed search path; only `app` may call it. It reads through one extra policy, `bill_links_lookup FOR SELECT TO
+   owner`, so `owner` can read every landlord's link tokens directly (PLAN-09 §0, approved): it already runs the migrations, and a
+   token opens only the public page.
 
 Test for every route: log in as landlord A, use landlord B's ids, expect 404 and no change in B's data. A second test lists all tables with a
 `landlord_id` and checks for a forced policy outside the named login exceptions. Test those exceptions separately.
@@ -81,7 +84,7 @@ transaction, with `user_id` from `app.user_id` (SPEC-03 DEC-1).
 | `tariffs` | decision, valid_from, valid_to (empty = open) | not blank; valid_to > valid_from; no overlap (`EXCLUDE USING gist` on the `daterange`, no `btree_gist` needed). Seed: Decision 2892 from 2026-11-01 |
 | `tariff_tiers` | tariff_id, tier, upper_kwh (per full quota, empty for the last), price (VND/kWh before VAT) | primary key (tariff_id, tier); tier ≥ 1; price > 0; upper > 0; one empty upper per tariff. Tier numbering and rising limits are checked when loaded (`tariff_invalid`) |
 | `vat_rates` | rate_bp (800 = 8%), valid_from, valid_to, source, confirmed_on | 0–10000 bp; source not blank; `confirmed_on` required; valid_to > valid_from; no overlap. **No row seeded** (SPEC-02 DEC-6) |
-| `buildings` L | name, address (bank details for VietQR: row 9) | unique name per landlord |
+| `buildings` L | name, address, bank_code, bank_account, bank_holder (row 9, for VietQR) | unique name per landlord; bank details all three or none, `bank_code` → `banks`, account 1–19 digits, holder trimmed, 1–50 characters |
 | `rooms` L | building_id, name, list_rent (asking price), under_repair, archived_at | name unique in the building among rooms not archived |
 | `fees` L | building_id, name, kind (`electricity`, `water`, `other`) | unique name per building; one electricity and one water fee per building; never updated |
 | `charge_rules` L | building_id, fee_id, room_id (empty = whole building), method, price, valid_from, valid_to | price 0–1,000,000,000 and empty only for `metered_tiered`; method allowed for the fee's kind (trigger, SPEC-03 DEC-2); dates on day 1 (Q-24); only an empty `valid_to` may be set, once (trigger); room and fee in the same building (composite keys); two overlap checks below |
@@ -166,7 +169,7 @@ Row 6 (SPEC-06, migration 10). All L, forced RLS, composite keys; insert-only fo
 | `room_check_acks` L | contract_id, period, flat_amount, comparison_amount, acked_by, acked_at | the latest counts; releases only while both amounts are current |
 | `invoice_reviews` L + `invoice_review_items` L | invoice_id, invoice_version, basis (fixed list), reviewed_by; items: contract_id, amount, covered | current only while the invoice version and the counted (contract, amount) set are exactly these; an item names a contract of the invoice's building only; never changed or deleted, and blocks its contract's delete |
 | `reconciliation_dates` L | contract_id, period, agreed_on, entered_by | agreed_on inside the month's VAT window (last day of M to day 7 of M+1); the latest counts; never releases a bill until Q-18 |
-| `bill_links` L (row 9) | bill_id, token (32 random bytes), revoked_at | unique token |
+| `bill_links` L (row 9, migration 12) | bill_id, token (32 random bytes, base64url), created_at, revoked_at, request_id | unique token; one unrevoked link per bill; unique (landlord_id, request_id); made only for a live bill of an open contract; afterwards only `revoked_at` is set, once; never deleted |
 
 - **An issued bill never changes.** Triggers refuse every update but voiding once (not on a settled contract) and every delete.
   Lines and reading links are accepted only in the transaction that inserted their bill (`created_xid = pg_current_xact_id()`,
@@ -182,6 +185,10 @@ Row 6 (SPEC-06, migration 10). All L, forced RLS, composite keys; insert-only fo
 - Row 6 doesn't issue a bill with electricity before the building's invoice is entered (Q-17).
 - A settlement is unique per contract, whatever its period (row 10).
 - The link token is stored readable so she can copy the same link again. Anyone who can read the table can already read the bills.
+- `log_change()` (from migration 12) drops `token`, `bank_account` and `bank_holder` from the row images it logs and lists which of
+  them changed in `private_changed`: the activity log holds no token, account number or holder name (SPEC-09 FR-19).
+- `banks` (migration 12): code (key), bin (6 digits, not unique), short_name, name. The 50 `transferSupported: 1` entries of the
+  `api.vietqr.io/v2/banks` list fetched 2026-12-25 (SPEC-09 DEC-3); a change is a new migration.
 
 ### Payments (row 7)
 

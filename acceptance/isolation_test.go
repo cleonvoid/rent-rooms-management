@@ -81,6 +81,12 @@ func TestNoContextNoRows(t *testing.T) {
 		// SPEC-07 AC-19: a real row in payments.
 		_, err = tx.Exec(t.Context(), `INSERT INTO payments (landlord_id, contract_id, amount, method, received_on, request_id, recorded_by)
 			SELECT $1, id, 1000, 'cash', '2027-03-03', gen_random_uuid(), $2 FROM contracts LIMIT 1`, l.ID, l.UserID)
+		if err != nil {
+			return err
+		}
+		// SPEC-09 AC-13: a real row in bill_links.
+		_, err = tx.Exec(t.Context(), `INSERT INTO bill_links (landlord_id, bill_id, token, request_id)
+			SELECT $1, id, left(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 43), gen_random_uuid() FROM bills LIMIT 1`, l.ID)
 		return err
 	}); err != nil {
 		t.Fatalf("blocked setup: %v", err)
@@ -88,7 +94,7 @@ func TestNoContextNoRows(t *testing.T) {
 	for _, table := range []string{"buildings", "rooms", "fees", "charge_rules", "activity_log", "rental_setup", "tenants",
 		"contracts", "paper_settlements", "contract_rents", "contract_vehicles", "contract_occupants", "contract_evn_facts",
 		"meters", "readings", "deposit_entries", "evn_invoices", "bills", "bill_lines", "bill_readings", "adjustments", "rent_overrides",
-		"room_check_acks", "invoice_reviews", "invoice_review_items", "reconciliation_dates", "payments"} {
+		"room_check_acks", "invoice_reviews", "invoice_review_items", "reconciliation_dates", "payments", "bill_links"} {
 		if err := env.App.QueryRow(t.Context(), `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 0 {
 			t.Errorf("app role without a landlord sees %d rows of %s (err %v), want 0", n, table, err)
 		}
@@ -202,7 +208,9 @@ func TestLoginTableGrants(t *testing.T) {
 		"activity_log INSERT,SELECT",
 		"adjustments INSERT,SELECT",
 		"admin_sessions DELETE,INSERT,SELECT",
+		"banks SELECT",
 		"bill_lines INSERT,SELECT",
+		"bill_links INSERT,SELECT",
 		"bill_readings INSERT,SELECT",
 		"bills INSERT,SELECT",
 		"buildings DELETE,INSERT,SELECT",
@@ -250,8 +258,8 @@ func TestLoginTableGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = []string{"admin_sessions.last_seen_at", "bills.void_reason", "bills.voided_at", "bills.voided_by",
-		"buildings.address", "buildings.name", "charge_rules.valid_to",
+	want = []string{"admin_sessions.last_seen_at", "bill_links.revoked_at", "bills.void_reason", "bills.voided_at", "bills.voided_by",
+		"buildings.address", "buildings.bank_account", "buildings.bank_code", "buildings.bank_holder", "buildings.name", "charge_rules.valid_to",
 		"contract_evn_facts.valid_to", "contract_occupants.valid_to", "contract_rents.valid_to", "contract_vehicles.valid_to",
 		"contracts.cancel_reason", "contracts.cancelled_at", "contracts.moved_out_on", "contracts.opening_confirmed",
 		"evn_invoices.amount", "evn_invoices.kwh", "evn_invoices.version",

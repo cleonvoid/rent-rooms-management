@@ -10,6 +10,8 @@ package acceptance
 // transaction.
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"regexp"
 	"strings"
@@ -31,6 +33,13 @@ const (
 )
 
 var tokenShape = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
+// newLinkToken is a link token of the right shape; committed tests need a fresh one, since tokens are unique across landlords.
+func newLinkToken() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
 
 // setBank sets (or, with code "", clears) a building's bank details as app in tx.
 func setBank(tx pgx.Tx, t *testing.T, building, code, account, holder string) error {
@@ -141,7 +150,7 @@ func TestMigration12(t *testing.T) {
 func TestLinkLookup(t *testing.T) {
 	env := testdb.Open(t)
 	l, _, bill := linkedHouse(t, env)
-	token := strings.Repeat("b", 42) + "Z"
+	token := newLinkToken()
 	committed(t, env, l, func(tx pgx.Tx) { insertID(t, tx, insertLink, l.ID, bill, token) })
 
 	rows, err := env.App.Query(t.Context(), `SELECT * FROM bill_link_target($1)`, token)
@@ -190,7 +199,7 @@ func TestLinkLookup(t *testing.T) {
 		strings.Contains(acl, ",=X") || config != "search_path=public, pg_temp" {
 		t.Errorf("lookup: definer %v, owner %s, acl %q, config %q", definer, owner, acl, config)
 	}
-	pol := one(t, env, `SELECT string_agg(polname || ':' || polcmd || ':' || array_to_string(ARRAY(SELECT rolname FROM pg_roles
+	pol := one(t, env, `SELECT string_agg(polname || ':' || polcmd::text || ':' || array_to_string(ARRAY(SELECT rolname FROM pg_roles
 		WHERE oid = ANY(polroles)), '+'), ',' ORDER BY polname) FROM pg_policy WHERE polrelid = 'bill_links'::regclass`)
 	if pol != "bill_links_lookup:r:owner,bill_links_own:*:" {
 		t.Errorf("bill_links policies: %q", pol)
@@ -202,7 +211,7 @@ func TestLinkLookup(t *testing.T) {
 func TestLinksLog(t *testing.T) {
 	tx, l, h := payHouse(t)
 	bill := seedBill(t, tx, l, h.c.id, "2027-01-01", rentLine(2_000_000))
-	token := strings.Repeat("d", 43)
+	token := newLinkToken()
 	id := insertID(t, tx, insertLink, l.ID, bill, token)
 	fixture(t, tx, `UPDATE bill_links SET revoked_at = now() WHERE id = $1`, id)
 	ok(t, "bank details", setBank(tx, t, h.b2, bankCode, bankAccount, bankHolder))

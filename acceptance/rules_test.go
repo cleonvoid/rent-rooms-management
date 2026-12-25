@@ -268,7 +268,7 @@ func TestSettingsGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = []string{"buildings.address", "buildings.name", "charge_rules.valid_to",
+	want = []string{"buildings.address", "buildings.bank_account", "buildings.bank_code", "buildings.bank_holder", "buildings.name", "charge_rules.valid_to",
 		"rooms.archived_at", "rooms.list_rent", "rooms.name", "rooms.under_repair"}
 	if !slices.Equal(got, want) {
 		t.Errorf("app column UPDATE grants:\n got %q\nwant %q", got, want)
