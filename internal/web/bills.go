@@ -595,6 +595,8 @@ type billView struct {
 	Older    int64                // what live bills of earlier months still owe
 	Balance  int64                // the contract's
 	Closed   bool                 // contract cancelled or settled on paper: no payment button (FR-13)
+	// SPEC-09 FR-3 to FR-5, a live bill on her page: data-share none, live or no-public-url; the link; a refused share's key.
+	Share, Link, ShareAlert string
 }
 
 func (v billView) Live() bool   { return v.VoidedAt.IsZero() }
@@ -602,23 +604,42 @@ func (v billView) ToPay() int64 { return v.Total + v.Adjusted }
 
 var adjustReasons = []string{bills.AdjustDiscount, bills.AdjustFeeWaived, bills.AdjustRentCorrection, bills.AdjustWaterCorrection, bills.AdjustOtherFee}
 
+// loadBill is her bill page's data: the bill with its representative and, live, its link.
 func (a *app) loadBill(r *http.Request, tx pgx.Tx, f form) (billView, error) {
-	b, err := bills.Load(r.Context(), tx, r.PathValue("id"))
-	if err != nil {
-		return billView{}, billsError(err)
+	if strings.HasPrefix(f.Key, "share.") { // a refused share shows in the share card, not as an adjustment error
+		f = form{Key: f.Key}
 	}
-	v := billView{Issued: b, Month: billing.Date(b.Period.From.Year(), b.Period.From.Month(), 1), Reasons: adjustReasons, Form: f}
-	if f.Key != "" {
+	v, err := billStatus(r, tx, r.PathValue("id"))
+	if err != nil {
+		return v, err
+	}
+	v.Reasons, v.Form = adjustReasons, f
+	if f.Key != "" && !strings.HasPrefix(f.Key, "share.") {
 		v.Reason = reasonOf(f.Key)
+	} else {
+		v.ShareAlert = f.Key
 	}
 	if v.Form.Values == nil {
 		v.Form.Values = url.Values{"dir": {"minus"}, "reason": {bills.AdjustDiscount}}
 	}
+	if v.Rep, err = repName(r, tx, v.ContractID, lastDay(v.Period)); err != nil || !v.Live() {
+		return v, err
+	}
+	return v, a.shareOf(r, tx, &v)
+}
+
+// billStatus is a bill with its adjustments and, live, what it and older bills still owe; no names (the public page uses it).
+func billStatus(r *http.Request, tx pgx.Tx, id string) (billView, error) {
+	b, err := bills.Load(r.Context(), tx, id)
+	if err != nil {
+		return billView{}, billsError(err)
+	}
+	v := billView{Issued: b, Month: billing.Date(b.Period.From.Year(), b.Period.From.Month(), 1)}
 	for _, x := range b.Adjustments {
 		v.Adjusted += x.Amount
 	}
-	if v.Rep, err = repName(r, tx, b.ContractID, lastDay(b.Period)); err != nil || !v.Live() {
-		return v, err
+	if !v.Live() {
+		return v, nil
 	}
 	acct, err := payments.Load(r.Context(), tx, b.ContractID)
 	if err != nil {

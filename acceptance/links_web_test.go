@@ -351,6 +351,9 @@ func TestPublicURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Host = "evil.test"
+	for _, c := range b2.c.Jar.Cookies(req.URL) { // the client takes jar cookies by req.Host, which is now evil.test
+		req.AddCookie(c)
+	}
 	res, err := b2.c.Do(req)
 	if err != nil {
 		t.Fatal(err)

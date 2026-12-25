@@ -2,6 +2,7 @@
 <html lang="{{lang}}">
 <head>
 {{template "settings-head" (print .RoomName " · " (month .Month))}}
+<script src="/static/share.js" defer></script>
 </head>
 <body>
 <div class="page">
@@ -42,6 +43,27 @@
         <p class="muted">{{t "bill.info"}}</p>
         {{if not .Closed}}<a class="btn btn-primary" href="/contracts/{{.ContractID}}/payments/new?from=bill&bill={{.ID}}">{{t "money.record"}}</a>{{end}}
       </section>{{end}}
+      {{if .Live}}<section class="inline-card share-card" id="share" aria-labelledby="share-h" data-share="{{.Share}}">
+        <h2 id="share-h" class="card-title">{{t "share.title"}}</h2>
+        {{template "page-alert" .ShareAlert}}
+        {{if eq .Share "none"}}<p>{{t "share.none_body"}}</p>
+        <form method="post" action="/bills/{{.ID}}/link">
+          <input type="hidden" name="request_id" value="{{rid}}">
+          <button class="btn btn-primary" type="submit">{{t "share.create"}}</button>
+        </form>
+        {{else if eq .Share "live"}}<div class="field"><label for="share-link">{{t "share.link"}}</label>
+          <input id="share-link" type="text" readonly data-link value="{{.Link}}"></div>
+        <div class="btn-row">
+          <button class="btn btn-primary" type="button" hidden data-share-url="share-link">{{t "share.share"}}</button>
+          <button class="btn btn-secondary" type="button" hidden data-copy="share-link" data-done="{{t "share.copied"}}">{{t "share.copy"}}</button>
+        </div>
+        <p class="field-hint">{{t "share.hint"}}</p>
+        <form method="post" action="/bills/{{.ID}}/link/revoke">
+          <button class="btn btn-secondary" type="submit">{{t "share.revoke"}}</button>
+        </form>
+        {{else if eq .Share "closed"}}<p>{{t "share.closed"}}</p>
+        {{else}}<p>{{t "share.no_url"}}</p>{{end}}
+      </section>{{else}}{{template "page-alert" .ShareAlert}}{{end}}
       {{if .Live}}<section class="inline-card" aria-labelledby="adj-h">
         <h2 id="adj-h" class="card-title">{{t "adj.title"}}</h2>
         <form class="stack-form" method="post" action="/bills/{{.ID}}/adjustments" novalidate>

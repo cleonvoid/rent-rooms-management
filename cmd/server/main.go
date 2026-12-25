@@ -1,6 +1,6 @@
 // Command server runs the web app as the app database role.
 //
-//	APP_DATABASE_URL=postgres://app:…@localhost:5432/rentrooms LOGIN_KEY=… ID_KEY=… [TRUSTED_PROXY=127.0.0.1] [ADDR=:8080] go run ./cmd/server
+//	APP_DATABASE_URL=postgres://app:…@localhost:5432/rentrooms LOGIN_KEY=… ID_KEY=… [TRUSTED_PROXY=127.0.0.1] [PUBLIC_URL=https://…] [ADDR=:8080] go run ./cmd/server
 package main
 
 import (
@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	neturl "net/url"
 	"os"
 	"strings"
 	"time"
@@ -41,6 +42,11 @@ func run() error {
 	if _, err := netip.ParseAddr(proxy); proxy != "" && err != nil {
 		return fmt.Errorf("TRUSTED_PROXY is not an IP address: %w", err)
 	}
+	public := os.Getenv("PUBLIC_URL") // bill links point here, never at the request's Host (SPEC-09)
+	if u, err := neturl.Parse(public); public != "" && (err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(public, "?") || strings.HasSuffix(public, "#")) {
+		return errors.New("PUBLIC_URL must be an absolute http or https URL, or empty to turn sharing off")
+	}
 	url := os.Getenv("APP_DATABASE_URL")
 	if url == "" {
 		return errors.New("APP_DATABASE_URL is not set")
@@ -64,6 +70,7 @@ func run() error {
 			LoginKey:     []byte(key),
 			IDKey:        idKey,
 			TrustedProxy: proxy,
+			PublicURL:    strings.TrimRight(public, "/"),
 		}),
 		ReadHeaderTimeout: 10 * time.Second, // slow or stuck phone connections don't hold the server
 		ReadTimeout:       30 * time.Second,

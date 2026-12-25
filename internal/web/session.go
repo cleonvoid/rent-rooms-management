@@ -185,7 +185,11 @@ func (a *app) setLang(w http.ResponseWriter, r *http.Request) {
 	if err == nil && !s.signedIn() {
 		setLangCookie(w, pendingLangCookie, lang, 0) // until the browser closes: an old choice shouldn't wait for someone else's sign-in
 	}
-	http.Redirect(w, r, localPath(r.PostFormValue("back")), http.StatusSeeOther)
+	back := localPath(r.PostFormValue("back"))
+	if strings.HasPrefix(back, "/b/") {
+		privateHeaders(w.Header()) // the redirect holds a bill's token (SPEC-09 FR-16)
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 func setLangCookie(w http.ResponseWriter, name, value string, maxAge int) {

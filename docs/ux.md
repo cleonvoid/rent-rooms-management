@@ -22,7 +22,7 @@ Status: Draft, 2026-12-22. The [Login and Home mock-up](mockups/login-home.html)
 |---|---|---|
 | Login (Đăng nhập) | Signs in with her phone number and password and stays signed in on her device | 1 |
 | Home (Trang chính) | Sees this month: rooms missing readings, bills to issue, who still owes | 1, then filled by 5-7 |
-| Buildings and rooms (Nhà trọ, Phòng) | Adds rooms, sees which are vacant | 3 |
+| Buildings and rooms (Nhà trọ, Phòng) | Adds rooms, sees which are vacant; enters the bank account the QR code pays into | 3, 9 |
 | Prices (Cách tính tiền) | Sets fees for the building, or for one room | 3 |
 | First setup (Bắt đầu dùng ứng dụng) | Picks the first app month and where old deposits are kept; Home shows "Start here" until done | 4 |
 | Room (Chi tiết phòng) | Sees the tenant, deal, balance, bills and payments | 4, 6, 7 |
@@ -33,7 +33,7 @@ Status: Draft, 2026-12-22. The [Login and Home mock-up](mockups/login-home.html)
 | Bill (Phiếu tiền phòng) | Adjusts, voids, shares | 6, 9 |
 | Who owes (Còn nợ) | Sees who owes what, by building, oldest debt first; each row opens the payment page | 7 |
 | Record a payment (Ghi tiền thu) | Amount (filled with what is owed), cash or transfer, day received; above what is owed, confirms the credit | 7 |
-| Public bill page | The tenant sees the bill and pays with VietQR. No login | 9 |
+| Public bill page (Phiếu tiền phòng, `/b/…`) | The tenant sees the bill and pays with VietQR. No login | 9 |
 | Move-out (Trả phòng) | Row 4: confirms a move-out settled in the notebook (deposit in the app, notebook deposit, balance) and can undo it. Row 10: final readings, settlement, deposit refund | 4, 10 |
 | Export (Xuất dữ liệu) | Downloads CSV for a period | 11 |
 
@@ -115,10 +115,22 @@ Also try losing the response after the server saved the correction. Full offline
 
 ## 5. Public bill page
 
-- Shows room, period, charges, previous balance, total to pay, bank details and the VietQR code. Never a phone or ID number.
-- Vietnamese with a switch to English. Hidden from search engines.
-- A revoked or wrong link shows the same "not available" page.
-- The QR code is made on our server.
+Built in row 9 (SPEC-09, mock-up `docs/mockups/bill-public.html`).
+
+- **Sharing:** on a live bill, "Gửi phiếu cho người thuê" makes one link per bill. The field shows it, with Share (the phone's
+  share sheet, so Zalo) and Copy where the browser can do them. "Thu hồi liên kết" takes it back; sharing again makes a new link.
+  Without `PUBLIC_URL` the card says so and offers nothing. A closed contract keeps its link but gets no new one.
+- **Bank account:** per building, on the building page: bank from the list, account number, holder. Empty means cash only, and the
+  public page then says to pay cash or ask for the account.
+- **The renter's page,** in this order: building, room and month; status and what is left; the QR code for what is left on this
+  bill, with bank, account number, holder and transfer message (`<room> T<MM> <YYYY>`), the number and message each with Copy;
+  older unpaid bills as information, never in the QR amount; the lines, adjustments and what was paid. Paid → no QR and no bank
+  details. On a 360 px phone everything down to the transfer message fits the first screen (checked at 360×680: it ends at 675 px).
+- Never a name, phone, ID number or address; only the holder name she enters to be shown. Its icons are CSS masks, so the QR
+  code is the page's only SVG, and nothing loads from another host.
+- Opens in the device's language cookie, else Vietnamese, with the switch; it never reads a session. Hidden from search engines,
+  never cached, no referrer.
+- A wrong, revoked or voided bill's link shows one "Phiếu này không xem được" page (404), whatever the cause.
 
 ## 6. How we know it beats the notebook
 

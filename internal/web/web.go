@@ -62,6 +62,7 @@ func New(cfg Config) http.Handler {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
+	cfg.PublicURL = strings.TrimRight(cfg.PublicURL, "/") // links never hold //b/
 	a := &app{Config: cfg, hashSlots: make(chan struct{}, 4), dummyHash: auth.Hash(auth.Passphrase())}
 	a.pages = map[string]*template.Template{}
 	for lang, other := range map[string]string{"vi": "en", "en": "vi"} {
@@ -149,6 +150,10 @@ func New(cfg Config) http.Handler {
 	for pattern, h := range a.paymentRoutes() { // SPEC-07 §3 Routes
 		mux.HandleFunc(pattern, a.landlord(h))
 	}
+	for pattern, h := range a.linkRoutes() { // SPEC-09 §3 Routes
+		mux.HandleFunc(pattern, a.landlord(h))
+	}
+	mux.HandleFunc("/b/", a.publicBill) // no session: anyone with the link (FR-14)
 	for pattern, h := range a.tenantRoutes() {
 		mux.HandleFunc(pattern, a.landlord(h))
 	}

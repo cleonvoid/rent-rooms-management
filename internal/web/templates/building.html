@@ -70,6 +70,19 @@
         </details>
       </section>
 
+      <section class="inline-card" id="bank" aria-labelledby="bank-h">
+        <h2 id="bank-h" class="card-title">{{t "bank.title"}}</h2>
+        {{if and .Bank.Code (not .BankOpen)}}<dl class="pay-details">
+          <div><dt>{{t "public.bank"}}</dt><dd>{{.Bank.Name}}</dd></div>
+          <div><dt>{{t "public.account"}}</dt><dd data-bank-account="{{.Bank.Account}}">{{.Bank.Account}}</dd></div>
+          <div><dt>{{t "public.holder"}}</dt><dd>{{.Bank.Holder}}</dd></div>
+        </dl>
+        <details>
+          <summary class="btn btn-secondary">{{t "bank.change"}}</summary>
+          {{template "bank-form" .}}
+        </details>{{else}}{{template "bank-form" .}}{{end}}
+      </section>
+
       <details class="inline-card" id="edit"{{if .EditOpen}} open{{end}}>
         <summary class="card-title">{{t "building.edit"}}</summary>
         <form class="stack-form" method="post" action="/buildings/{{.Building.ID}}#edit" novalidate>
@@ -91,3 +104,24 @@
 </div>
 </body>
 </html>
+
+{{/* . is a buildingView: the bank details form (SPEC-09 FR-1); after a refusal it keeps what she typed. */}}
+{{define "bank-form"}}{{$f := .BankForm}}<form class="stack-form" method="post" action="/buildings/{{.Building.ID}}/bank#bank" novalidate>
+  {{template "form-alert" $f}}
+  <p class="field-hint">{{t "bank.hint"}}</p>
+  <div class="field"><label for="bank-code">{{t "bank.bank"}}</label>
+    {{if $f.Bad "bank_code"}}<p class="field-error" id="bank-code-err" data-reason="invalid_input">{{t $f.Key}}</p>{{end}}
+    <select id="bank-code" name="bank_code"{{if $f.Bad "bank_code"}} aria-invalid="true" aria-describedby="bank-code-err"{{end}}>
+      <option value="">{{t "bank.pick"}}</option>
+      {{$c := $f.V "bank_code"}}{{range .Banks}}<option value="{{.Code}}"{{if eq .Code $c}} selected{{end}}>{{printf "%s (%s)" .Name .Code}}</option>
+      {{end}}
+    </select></div>
+  <div class="field"><label for="bank-acct">{{t "bank.account"}}</label>
+    {{if $f.Bad "bank_account"}}<p class="field-error" id="bank-acct-err" data-reason="invalid_input">{{t $f.Key}}</p>{{end}}
+    <input id="bank-acct" name="bank_account" type="text" inputmode="numeric" autocomplete="off" value="{{$f.V "bank_account"}}"{{if $f.Bad "bank_account"}} aria-invalid="true" aria-describedby="bank-acct-err"{{end}}></div>
+  <div class="field"><label for="bank-holder">{{t "bank.holder"}}</label>
+    {{if $f.Bad "bank_holder"}}<p class="field-error" id="bank-holder-err" data-reason="invalid_input">{{t $f.Key}}</p>{{end}}
+    <input id="bank-holder" name="bank_holder" type="text" autocomplete="off" value="{{$f.V "bank_holder"}}"{{if $f.Bad "bank_holder"}} aria-invalid="true" aria-describedby="bank-holder-err"{{end}}>
+    <p class="field-hint">{{t "bank.holder_hint"}}</p></div>
+  <button class="btn btn-primary" type="submit">{{t "bank.save"}}</button>
+</form>{{end}}

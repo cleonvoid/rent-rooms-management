@@ -182,6 +182,10 @@ type buildingView struct {
 	FeeOpen  bool
 	Kinds    []string
 	Methods  []string
+	Bank     bankRow // SPEC-09 FR-1
+	Banks    []bankOption
+	BankForm form
+	BankOpen bool
 }
 
 type roomView struct {
@@ -289,7 +293,12 @@ func (a *app) showBuilding(w http.ResponseWriter, r *http.Request, s session, f 
 		if v.Fees, err = loadFees(r, tx, id, v.Month); err != nil {
 			return nil, err
 		}
+		if v.Bank, v.Banks, err = loadBank(r, tx, id); err != nil {
+			return nil, err
+		}
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/bank"):
+			v.BankForm, v.BankOpen = f, true
 		case strings.HasSuffix(r.URL.Path, "/fees"):
 			v.FeeForm, v.FeeOpen = f, true
 		case strings.HasSuffix(r.URL.Path, "/rooms"):
@@ -301,6 +310,9 @@ func (a *app) showBuilding(w http.ResponseWriter, r *http.Request, s session, f 
 		}
 		if v.EditForm.Values == nil {
 			v.EditForm.Values = url.Values{"name": {v.Building.Name}, "address": {v.Building.Address}}
+		}
+		if v.BankForm.Values == nil {
+			v.BankForm.Values = url.Values{"bank_code": {v.Bank.Code}, "bank_account": {v.Bank.Account}, "bank_holder": {v.Bank.Holder}}
 		}
 		return v, nil
 	})

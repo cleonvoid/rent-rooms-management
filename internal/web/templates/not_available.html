@@ -1,0 +1,22 @@
+{{/* SPEC-09 FR-15: one page for every token that opens nothing, whatever the cause; it holds no path, so every body is the
+same. Its language switch returns to /b/, which is this page again. */}}
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "public-head"}}
+<title>{{printf "%s · %s" (t "public.gone_title") (t "app.name")}}</title>
+</head>
+<body>
+<div class="page">
+  {{template "public-topbar" "/b/"}}
+  <div class="page-body">
+    <main class="main" data-not-available>
+      <section class="inline-card">
+        <h1 class="page-title">{{t "public.gone_title"}}</h1>
+        <p>{{t "public.gone_body"}}</p>
+      </section>
+    </main>
+  </div>
+</div>
+</body>
+</html>

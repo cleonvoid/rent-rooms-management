@@ -1,0 +1,85 @@
+{{/* SPEC-09 FR-8 to FR-17: the renter's page. It shows no name, phone or address (FR-12), and draws its icons with CSS masks,
+so its only <svg> is the QR code. . is a publicView. */}}
+{{define "public-head"}}<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="/static/app.css">{{end}}
+
+{{/* . is the path the language switch returns to. */}}
+{{define "public-topbar"}}<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand"><span class="brand-icon mask-icon i-house" aria-hidden="true"></span><span>{{t "public.brand"}}</span></div>
+    <form class="lang-form" method="post" action="/lang">
+      <input type="hidden" name="lang" value="{{other}}">
+      <input type="hidden" name="back" value="{{.}}">
+      <button class="lang-btn" type="submit" aria-label="{{t "lang.switch_aria"}}">
+        <span class="lang-icon mask-icon i-globe" aria-hidden="true"></span>
+        <span lang="{{other}}">{{t "lang.switch"}}</span>
+      </button>
+    </form>
+  </div>
+</header>{{end}}
+
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "public-head"}}
+<script src="/static/share.js" defer></script>
+<title>{{printf "%s · %s · %s · %s" (t "public.brand") .RoomName (month .Month) (t "app.name")}}</title>
+</head>
+<body>
+<div class="page">
+  {{template "public-topbar" .Back}}
+  <div class="page-body">
+    <main class="main public-bill">
+      <div class="page-header">
+        <p class="eyebrow">{{.Building}}</p>
+        <h1 class="page-title">{{.RoomName}} {{"·"}} {{month .Month}}</h1>
+      </div>
+
+      <section class="amount-card" data-public-status="{{.Status}}" data-left="{{.Pay.Left}}">
+        {{if eq .Status "paid"}}<p class="status status-on"><span class="mask-icon i-check" aria-hidden="true"></span><span>{{t "public.paid"}}</span></p>
+        <p class="muted">{{t "public.paid_body"}}</p>
+        {{else}}<p class="status status-warn"><span class="mask-icon i-clock" aria-hidden="true"></span><span>{{if eq .Status "partly"}}{{t "public.partly"}}{{else}}{{t "public.unpaid"}}{{end}}</span></p>
+        <p class="amount-line"><span class="amount-label">{{t "public.left"}}</span> <span class="amount-big">{{moneyKeep .Pay.Left}}</span></p>
+{{end}}
+      </section>
+
+      {{with .Bank}}<section class="inline-card pay-card" aria-labelledby="pay-h">
+        <h2 id="pay-h" class="card-title">{{t "public.pay_title"}}</h2>
+        <figure class="qr-box">{{.QR}}</figure>
+        <dl class="pay-details">
+          <div><dt>{{t "public.bank"}}</dt><dd>{{.Name}}</dd></div>
+          <div><dt>{{t "public.account"}}</dt><dd><span class="copy-value" id="pay-account" data-bank-account="{{.Account}}">{{.Account}}</span>
+            <button class="btn btn-secondary btn-small" type="button" hidden data-copy="pay-account" data-done="{{t "public.copied"}}" aria-label="{{t "public.copy_account"}}">{{t "public.copy"}}</button></dd></div>
+          <div><dt>{{t "public.holder"}}</dt><dd>{{.Holder}}</dd></div>
+          <div><dt>{{t "public.message"}}</dt><dd><span class="copy-value" id="pay-message" data-transfer-message="{{.Message}}">{{.Message}}</span>
+            <button class="btn btn-secondary btn-small" type="button" hidden data-copy="pay-message" data-done="{{t "public.copied"}}" aria-label="{{t "public.copy_message"}}">{{t "public.copy"}}</button></dd></div>
+        </dl>
+      </section>{{else}}{{if ne .Status "paid"}}<section class="inline-card pay-card" data-no-bank>
+        <h2 class="card-title">{{t "public.pay_title_nobank"}}</h2>
+        <p>{{t "public.no_bank"}}</p>
+      </section>{{end}}{{end}}
+
+      {{if gt .Older 0}}<section class="summary-card" aria-labelledby="older-h" data-older="{{.Older}}">
+        <h2 id="older-h" class="card-title">{{t "public.older_title"}}</h2>
+        <dl><div><dt>{{t "public.older"}}</dt><dd>{{moneyKeep .Older}}</dd></div></dl>
+        <p class="muted">{{t "public.older_info"}}</p>
+      </section>{{end}}
+
+      <section class="inline-card bill-card" aria-labelledby="lines-h">
+        <h2 id="lines-h" class="card-title">{{t "public.lines_title"}}</h2>
+        {{template "bill-lines" .Lines}}
+        <p class="bill-sum"><span>{{t "bill.total"}}</span><span>{{money .Total}}</span></p>
+        {{if .Adjustments}}<ul class="bill-lines">
+          {{range .Adjustments}}<li class="bill-line"><span class="bill-line-what"><span>{{t (print "adj." .Reason)}}</span><span class="bill-line-calc">{{date .At}}</span></span><span class="bill-line-amount">{{signed .Amount}}</span></li>
+          {{end}}
+        </ul>
+        <p class="bill-sum"><span>{{t "bill.to_pay"}}</span><span>{{money .ToPay}}</span></p>{{end}}
+        {{if gt .Pay.Paid 0}}<p class="bill-sum bill-paid"><span>{{t "public.paid_so_far"}}</span><span>{{money .Pay.Paid}}</span></p>{{end}}
+      </section>
+    </main>
+  </div>
+</div>
+</body>
+</html>

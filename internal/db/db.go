@@ -70,3 +70,14 @@ func InTx(ctx context.Context, pool *pgxpool.Pool, landlordID, userID string, fn
 func InLandlordTx(ctx context.Context, pool *pgxpool.Pool, landlordID string, fn func(pgx.Tx) error) error {
 	return InTx(ctx, pool, landlordID, "", fn)
 }
+
+// InReadTx runs fn in one read-only REPEATABLE READ transaction with no landlord or user set, so everything fn reads is one
+// snapshot (SPEC-09: the public bill page resolves its token, then reads the bill, as one consistent view).
+func InReadTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
+	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.landlord_id', '', true), set_config('app.user_id', '', true)`); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
