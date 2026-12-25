@@ -948,7 +948,12 @@ func TestRefund(t *testing.T) {
 	receive(t, tx, m.id, 5_000_000)
 	_, err := moveouts.Refund(t.Context(), tx, refundOf(m.id, 1))
 	wantMO(t, "refund before the move-out", err, moveouts.NotMovedOut)
+	extra := receive(t, tx, m.id, 1_000)
+	plain := newUUID(t, tx) // a plain deposit reversal's request id, replayed below as a refund reversal
+	must[string](t, "reverse a received deposit")(rental.ReverseDeposit(t.Context(), tx, plain, m.id, extra, day(2027, 1, 6)))
 	moveOutNow(t, tx, l, moInput(m.id, moDay))
+	_, err = moveouts.ReverseRefund(t.Context(), tx, plain, m.id, extra, moToday)
+	wantMO(t, "a deposit reversal's request id as a refund reversal", err, moveouts.RequestReused)
 	early := refundOf(m.id, 1_000)
 	early.On = day(2027, 2, 15)
 	_, err = moveouts.Refund(t.Context(), tx, early)
@@ -1012,6 +1017,9 @@ func TestCreditReturn(t *testing.T) {
 	payCredit(t, tx, cash(m.id, 2_300_000)) // 120.000 for January, 2.180.000 ahead
 	_, err := moveouts.ReturnCredit(t.Context(), tx, refundOf(m.id, 1))
 	wantMO(t, "credit return before the move-out", err, moveouts.NotMovedOut)
+	small := payCredit(t, tx, cash(m.id, 1_000))
+	plain := newUUID(t, tx) // a payment reversal's request id, replayed below as a credit-return reversal
+	must[string](t, "reverse a payment")(payments.Reverse(t.Context(), tx, plain, small, moToday))
 	s := moPreview(t, tx, moInput(m.id, moDay))
 	if s.Credit != 300_000 || s.Balance != -300_000 {
 		t.Errorf("preview credit %d, balance %d; want 300.000, −300.000", s.Credit, s.Balance)
@@ -1028,6 +1036,8 @@ func TestCreditReturn(t *testing.T) {
 	wantBalance(t, "after the reversal", acctOf(t, tx, m.id), -300_000)
 	_, err = moveouts.ReverseCreditReturn(t.Context(), tx, newUUID(t, tx), m.id, id, moToday)
 	wantMO(t, "reverse twice", err, moveouts.Reversed)
+	_, err = moveouts.ReverseCreditReturn(t.Context(), tx, plain, m.id, small, moToday)
+	wantMO(t, "a payment reversal's request id as a credit-return reversal", err, moveouts.RequestReused)
 	_, err = moveouts.ReturnCredit(t.Context(), tx, refundOf(h.a.id, 1))
 	wantMO(t, "credit return on an open contract", err, moveouts.NotMovedOut)
 }
@@ -1092,6 +1102,21 @@ func TestMovedOutGo(t *testing.T) {
 	if err != nil || (res.Status != readings.ReadOnlyCell && res.Status != readings.LockedCell) {
 		t.Errorf("reading save on a moved-out contract: %v %+v; want read_only or locked", err, res)
 	}
+}
+
+// FR-12: a move-out is history, so a contract with nothing else is not deletable while moved out, nor after the undo.
+func TestMoveOutKeepsContract(t *testing.T) {
+	tx, l, h := payHouse(t, leaseQ2) // Q2 has no readings, bills, deposits or payments
+	q := h.extra["Q2"].id
+	mo := movedOutRow(t, tx, l, q, "2027-03-01")
+	if must[bool](t, "deletable")(rental.Deletable(t.Context(), tx, q)) {
+		t.Error("deletable while moved out")
+	}
+	ok(t, "undo", moveouts.Undo(t.Context(), tx, newUUID(t, tx), q, mo, moToday))
+	if must[bool](t, "deletable")(rental.Deletable(t.Context(), tx, q)) {
+		t.Error("deletable after the undo")
+	}
+	wantRental(t, "delete after the undo", inSavepoint(t, tx, func(sp pgx.Tx) error { return rental.DeleteContract(t.Context(), sp, q) }), rental.HasHistory)
 }
 
 // AC-13, FR-18: refunds and credit returns are logged with their reversals.

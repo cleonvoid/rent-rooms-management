@@ -28,6 +28,7 @@ const (
 	AboveHeld       Reason = "above_held"       // more than the deposit held in the app (FR-9)
 	AboveBalance    Reason = "above_balance"    // more than the balance owed (FR-9)
 	Changed         Reason = "changed"          // held or balance changed since the form was shown (FR-9)
+	CreditReturned  Reason = "credit_returned"  // the reversal would leave net paid below 0: the credit was returned (row 10 FR-14)
 )
 
 // Methods a payment can have; MethodDeposit is written only by ApplyDeposit.
@@ -35,6 +36,12 @@ const (
 	MethodCash     = "cash"
 	MethodTransfer = "transfer"
 	MethodDeposit  = "deposit"
+)
+
+// Kinds of payment row (row 10 DEC-2): a credit return is money handed back, written only by moveouts.
+const (
+	KindPayment      = "payment"
+	KindCreditReturn = "credit_return"
 )
 
 // MaxAmount is the largest payment or application (FR-3).
@@ -83,8 +90,9 @@ func (a Account) Credit() int64 { return max(-a.Balance, 0) }
 const liveBills = `SELECT b.id, b.period, b.total + coalesce((SELECT sum(a.amount) FROM adjustments a WHERE a.bill_id = b.id), 0)::bigint
 	FROM bills b WHERE b.contract_id = $1 AND b.voided_at IS NULL ORDER BY b.period, b.issued_at, b.id`
 
-// netPaid is payments less their reversals; Owes repeats it in SQL.
-const netPaid = `coalesce(sum(CASE WHEN p.reverses_id IS NULL THEN p.amount ELSE -p.amount END), 0)::bigint`
+// netPaid is payments less their reversals, less credit returned plus its reversals (row 10 DEC-2); Owes repeats it in SQL, and
+// migration 13's payments trigger keeps it at 0 or more.
+const netPaid = `coalesce(sum(CASE WHEN (p.kind = 'payment') = (p.reverses_id IS NULL) THEN p.amount ELSE -p.amount END), 0)::bigint`
 
 // Load gives a contract's account. The balance and spread are worked out every time; nothing stores them (FR-1, FR-2).
 func Load(ctx context.Context, tx pgx.Tx, contractID string) (Account, error) {
@@ -114,7 +122,7 @@ func Load(ctx context.Context, tx pgx.Tx, contractID string) (Account, error) {
 		return a, err
 	}
 	a.Balance = -paid
-	left := paid // what the payments still cover, spread oldest first
+	left := max(paid, 0) // what the payments still cover, spread oldest first; never below 0 (row 10 FR-14)
 	for i := range a.Bills {
 		b := &a.Bills[i]
 		b.Paid = min(left, max(b.Due, 0))
@@ -168,15 +176,15 @@ func lockContract(ctx context.Context, tx pgx.Tx, id string) (contract, error) {
 
 // stored is a payment row as the replay check needs it.
 type stored struct {
-	id, contractID, method, reverses string
-	amount                           int64
-	on                               time.Time
+	id, contractID, method, reverses, kind string
+	amount                                 int64
+	on                                     time.Time
 }
 
 // replayed finds the payment already written with requestID; found is false when there is none.
 func replayed(ctx context.Context, tx pgx.Tx, requestID string) (p stored, found bool, err error) {
-	err = tx.QueryRow(ctx, `SELECT id, contract_id, method, coalesce(reverses_id::text, ''), amount, received_on
-		FROM payments WHERE request_id = $1`, requestID).Scan(&p.id, &p.contractID, &p.method, &p.reverses, &p.amount, &p.on)
+	err = tx.QueryRow(ctx, `SELECT id, contract_id, method, coalesce(reverses_id::text, ''), kind, amount, received_on
+		FROM payments WHERE request_id = $1`, requestID).Scan(&p.id, &p.contractID, &p.method, &p.reverses, &p.kind, &p.amount, &p.on)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return p, false, nil
@@ -205,6 +213,7 @@ func insert(ctx context.Context, tx pgx.Tx, requestID, contractID, method string
 // Payment is a stored payment or reversal.
 type Payment struct {
 	ID, ContractID, Method string
+	Kind                   string // KindPayment or KindCreditReturn (row 10)
 	Amount                 int64
 	ReceivedOn             time.Time
 	ReversesID             string // a reversal names its payment
@@ -215,7 +224,7 @@ type Payment struct {
 
 // List gives a contract's payments and reversals, newest first.
 func List(ctx context.Context, tx pgx.Tx, contractID string) ([]Payment, error) {
-	rows, err := tx.Query(ctx, `SELECT p.id, p.contract_id, p.method, p.amount, p.received_on, coalesce(p.reverses_id::text, ''),
+	rows, err := tx.Query(ctx, `SELECT p.id, p.contract_id, p.method, p.kind, p.amount, p.received_on, coalesce(p.reverses_id::text, ''),
 			coalesce((SELECT r.id::text FROM payments r WHERE r.reverses_id = p.id), ''), coalesce(p.deposit_entry_id::text, ''), p.at
 		FROM payments p WHERE p.contract_id = $1 ORDER BY p.id DESC`, contractID)
 	if err != nil {
@@ -223,7 +232,7 @@ func List(ctx context.Context, tx pgx.Tx, contractID string) ([]Payment, error) 
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Payment, error) {
 		var p Payment
-		err := r.Scan(&p.ID, &p.ContractID, &p.Method, &p.Amount, &p.ReceivedOn, &p.ReversesID, &p.ReversedBy, &p.DepositEntryID, &p.At)
+		err := r.Scan(&p.ID, &p.ContractID, &p.Method, &p.Kind, &p.Amount, &p.ReceivedOn, &p.ReversesID, &p.ReversedBy, &p.DepositEntryID, &p.At)
 		p.ReceivedOn = fromDB(p.ReceivedOn)
 		return p, err
 	})
@@ -256,7 +265,7 @@ func Record(ctx context.Context, tx pgx.Tx, p NewPayment) (string, error) {
 	// The replay check comes first, before the credit confirmation, so a retry never asks again (FR-7).
 	if old, found, err := replayed(ctx, tx, p.RequestID); err != nil || found {
 		if err == nil && (old.contractID != p.ContractID || old.method != p.Method || old.amount != p.Amount ||
-			!old.on.Equal(p.ReceivedOn) || old.reverses != "") {
+			!old.on.Equal(p.ReceivedOn) || old.reverses != "" || old.kind != KindPayment) {
 			return "", &Error{Reason: RequestReused}
 		}
 		return old.id, err
@@ -313,7 +322,23 @@ func Reverse(ctx context.Context, tx pgx.Tx, requestID, paymentID string, today 
 	if err != nil {
 		return "", err
 	}
+	if err := keepsPaid(ctx, tx, contractID, t.amount); err != nil {
+		return "", err
+	}
 	return insert(ctx, tx, requestID, contractID, t.method, t.amount, today, paymentID, nil)
+}
+
+// keepsPaid refuses a payment reversal of amount that would leave net paid below 0: credit it made was returned (row 10
+// FR-14). The payments trigger refuses it too; this gives the reason.
+func keepsPaid(ctx context.Context, tx pgx.Tx, contractID string, amount int64) error {
+	var paid int64
+	if err := tx.QueryRow(ctx, `SELECT `+netPaid+` FROM payments p WHERE p.contract_id = $1`, contractID).Scan(&paid); err != nil {
+		return err
+	}
+	if paid-amount < 0 {
+		return &Error{Reason: CreditReturned}
+	}
+	return nil
 }
 
 // target is a payment that can still be reversed: not a reversal, not reversed yet.
@@ -321,12 +346,12 @@ func target(ctx context.Context, tx pgx.Tx, paymentID string) (stored, error) {
 	var p stored
 	var reversed bool
 	err := tx.QueryRow(ctx, `SELECT p.method, p.amount, coalesce(p.reverses_id::text, ''), coalesce(p.deposit_entry_id::text, ''),
-			EXISTS (SELECT 1 FROM payments r WHERE r.reverses_id = p.id)
-		FROM payments p WHERE p.id = $1`, paymentID).Scan(&p.method, &p.amount, &p.reverses, &p.id, &reversed)
+			EXISTS (SELECT 1 FROM payments r WHERE r.reverses_id = p.id), p.kind
+		FROM payments p WHERE p.id = $1`, paymentID).Scan(&p.method, &p.amount, &p.reverses, &p.id, &reversed, &p.kind)
 	switch {
 	case err != nil:
 		return p, missing(err)
-	case p.reverses != "":
+	case p.reverses != "" || p.kind != KindPayment: // a credit return is reversed by moveouts
 		return p, &Error{Reason: NotReversible}
 	case reversed:
 		return p, &Error{Reason: AlreadyReversed}
@@ -383,7 +408,8 @@ func ApplyDeposit(ctx context.Context, tx pgx.Tx, a Application) (string, error)
 	}
 	// Replay first, before the seen figures, which the first attempt changed (FR-7).
 	if old, found, err := replayed(ctx, tx, a.RequestID); err != nil || found {
-		if err == nil && (old.contractID != a.ContractID || old.method != MethodDeposit || old.amount != a.Amount || old.reverses != "") {
+		if err == nil && (old.contractID != a.ContractID || old.method != MethodDeposit || old.amount != a.Amount || old.reverses != "" ||
+			old.kind != KindPayment) {
 			return "", &Error{Reason: RequestReused}
 		}
 		return old.id, err
@@ -446,6 +472,9 @@ func ReverseApplication(ctx context.Context, tx pgx.Tx, requestID, contractID, e
 	if err != nil {
 		return "", err
 	}
+	if err := keepsPaid(ctx, tx, contractID, t.amount); err != nil {
+		return "", err
+	}
 	// Both reversals, linked, with the form's one request id; the pairing trigger checks them at commit.
 	rev, err := insertEntry(ctx, tx, requestID, contractID, "reversal", t.amount, today, entryID)
 	if err != nil {
@@ -476,8 +505,9 @@ func Owes(ctx context.Context, tx pgx.Tx, today time.Time) ([]Owing, error) {
 			FROM due d LEFT JOIN paid p USING (contract_id) GROUP BY d.contract_id)
 		SELECT c.id, r.id, r.name, bl.id, bl.name, coalesce(t.full_name, ''), a.balance::bigint, a.oldest
 		FROM acct a JOIN contracts c ON c.id = a.contract_id JOIN rooms r ON r.id = c.room_id JOIN buildings bl ON bl.id = r.building_id
-		LEFT JOIN contract_occupants o ON o.contract_id = c.id AND o.representative AND o.valid_from <= $1::date
-			AND (o.valid_to IS NULL OR o.valid_to > $1::date)
+		CROSS JOIN LATERAL (SELECT least($1::date, c.moved_out_on - 1) AS on_day) d -- a moved-out contract's last day (row 10 FR-12)
+		LEFT JOIN contract_occupants o ON o.contract_id = c.id AND o.representative AND o.valid_from <= d.on_day
+			AND (o.valid_to IS NULL OR o.valid_to > d.on_day)
 		LEFT JOIN tenants t ON t.id = o.tenant_id
 		WHERE a.balance > 0 AND c.cancelled_at IS NULL AND NOT contract_settled(c.id)
 		ORDER BY bl.name, a.oldest, r.name, c.id`, today.Format(time.DateOnly))

@@ -135,7 +135,7 @@ func LoadDeposit(ctx context.Context, tx pgx.Tx, contractID string) (DepositStat
 	return s, nil
 }
 
-// open refuses any change to a cancelled or settled contract.
+// open refuses any change to a cancelled, settled or moved-out contract.
 func open(ctx context.Context, tx pgx.Tx, id string, c contract) error {
 	if c.cancelled {
 		return &Error{Reason: ContractClosed}
@@ -146,6 +146,19 @@ func open(ctx context.Context, tx pgx.Tx, id string, c contract) error {
 	}
 	if s != "" {
 		return &Error{Reason: ContractClosed}
+	}
+	return notMovedOut(ctx, tx, id)
+}
+
+// notMovedOut refuses a contract with a live move-out in the app (SPEC-10 FR-12). Called after the contract lock, in a new
+// statement, so a move-out that committed first is seen.
+func notMovedOut(ctx context.Context, tx pgx.Tx, id string) error {
+	var out bool
+	if err := tx.QueryRow(ctx, `SELECT contract_moved_out($1)`, id).Scan(&out); err != nil {
+		return err
+	}
+	if out {
+		return &Error{Reason: MovedOut}
 	}
 	return nil
 }
@@ -349,6 +362,9 @@ func Settle(ctx context.Context, tx pgx.Tx, s Settlement) (string, error) {
 		}
 		return "", err
 	}
+	if err := notMovedOut(ctx, tx, s.ContractID); err != nil {
+		return "", err
+	}
 	if !s.MoveOut.After(c.start) {
 		return "", &Error{Reason: InvalidInput, Field: "moved_out_on"}
 	}
@@ -476,6 +492,9 @@ func CancelContract(ctx context.Context, tx pgx.Tx, contractID, reason string) e
 		}
 		return err
 	}
+	if err := notMovedOut(ctx, tx, contractID); err != nil {
+		return err
+	}
 	n, _, err := held(ctx, tx, contractID)
 	if err != nil {
 		return err
@@ -502,8 +521,8 @@ func CancelContract(ctx context.Context, tx pgx.Tx, contractID, reason string) e
 	return err
 }
 
-// Deletable reports whether a contract has no deposit entry, no settlement (undone ones count), no bill, no payment (reversed
-// ones count) and no reading but its start readings.
+// Deletable reports whether a contract has no deposit entry, no settlement or move-out (undone ones count), no bill, no payment
+// (reversed ones count) and no reading but its start readings.
 func Deletable(ctx context.Context, tx pgx.Tx, contractID string) (bool, error) {
 	var history bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deposit_entries WHERE contract_id = $1)
@@ -511,13 +530,17 @@ func Deletable(ctx context.Context, tx pgx.Tx, contractID string) (bool, error) 
 		OR EXISTS (SELECT 1 FROM readings WHERE contract_id = $1 AND type <> 'start')
 		OR EXISTS (SELECT 1 FROM bills WHERE contract_id = $1)
 		OR EXISTS (SELECT 1 FROM payments WHERE contract_id = $1)
-		OR EXISTS (SELECT 1 FROM invoice_review_items WHERE contract_id = $1)`, contractID).Scan(&history) // a bill, voided too (SPEC-06 FR-22); a review item restricts the delete
+		OR EXISTS (SELECT 1 FROM invoice_review_items WHERE contract_id = $1)
+		OR EXISTS (SELECT 1 FROM move_outs WHERE contract_id = $1)`, contractID).Scan(&history) // a bill, voided too (SPEC-06 FR-22); a review item restricts the delete
 	return !history, err
 }
 
 // DeleteContract deletes a contract with no deposit entry, no settlement and no reading but its start readings.
 func DeleteContract(ctx context.Context, tx pgx.Tx, contractID string) error {
 	if _, err := lockContract(ctx, tx, contractID); err != nil {
+		return err
+	}
+	if err := notMovedOut(ctx, tx, contractID); err != nil {
 		return err
 	}
 	ok, err := Deletable(ctx, tx, contractID)

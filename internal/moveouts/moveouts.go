@@ -75,8 +75,6 @@ func (e *Error) Error() string {
 	return "moveouts: " + string(e.Reason)
 }
 
-var errNotImplemented = errors.New("moveouts: not implemented")
-
 var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // Deductions are at most one amount per fixed reason; 0 is none (FR-5, DEC-3).
@@ -574,20 +572,196 @@ type Money struct {
 	On, Today                     time.Time
 }
 
-// Refund records a refunded deposit entry and returns its id (FR-13).
-func Refund(ctx context.Context, tx pgx.Tx, m Money) (string, error) { return "", errNotImplemented }
+// check refuses a refund or credit return no contract may have: amount 1 to MaxAmount (DEC-6), cash or transfer, a day not
+// after today. The move-out bounds are checked under the lock.
+func (m Money) check() error {
+	switch {
+	case !uuidRE.MatchString(m.RequestID):
+		return &Error{Reason: InvalidInput, Field: "request_id"}
+	case m.Amount < 1 || m.Amount > MaxAmount:
+		return &Error{Reason: InvalidInput, Field: "amount"}
+	case m.Method != MethodCash && m.Method != MethodTransfer:
+		return &Error{Reason: InvalidInput, Field: "method"}
+	case !isDate(m.On) || !isDate(m.Today) || m.On.After(m.Today):
+		return &Error{Reason: InvalidInput, Field: "on"}
+	}
+	return nil
+}
+
+// movedOutSince refuses a contract that hasn't moved out, and a day before its move-out (FR-13, FR-14).
+func movedOutSince(ctx context.Context, tx pgx.Tx, contractID string, on time.Time) error {
+	cur, found, err := Load(ctx, tx, contractID)
+	switch {
+	case err != nil:
+		return err
+	case !found:
+		return &Error{Reason: NotMovedOut}
+	case on.Before(cur.On):
+		return &Error{Reason: InvalidInput, Field: "on"}
+	}
+	return nil
+}
+
+// Refund records a refunded deposit entry and returns its id (FR-13). A retry with the same request id and details returns it.
+func Refund(ctx context.Context, tx pgx.Tx, m Money) (string, error) {
+	if err := m.check(); err != nil {
+		return "", err
+	}
+	if _, err := lockContract(ctx, tx, m.ContractID); err != nil {
+		return "", err
+	}
+	var id, contractID, typ string
+	var method *string
+	var amount int64
+	var on time.Time
+	err := tx.QueryRow(ctx, `SELECT id::text, contract_id::text, type, method, amount, entry_date FROM deposit_entries WHERE request_id = $1`,
+		m.RequestID).Scan(&id, &contractID, &typ, &method, &amount, &on)
+	if err == nil {
+		if contractID != m.ContractID || typ != "refunded" || method == nil || *method != m.Method || amount != m.Amount ||
+			!billing.Date(on.Year(), on.Month(), on.Day()).Equal(m.On) {
+			return "", &Error{Reason: RequestReused}
+		}
+		return id, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	if err := movedOutSince(ctx, tx, m.ContractID, m.On); err != nil {
+		return "", err
+	}
+	var held int64
+	if err := tx.QueryRow(ctx, `SELECT deposit_held($1)`, m.ContractID).Scan(&held); err != nil {
+		return "", err
+	}
+	if m.Amount > held {
+		return "", &Error{Reason: AboveHeld}
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO deposit_entries (landlord_id, contract_id, type, method, amount, entry_date, request_id)
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, 'refunded', $2, $3, $4::date, $5) RETURNING id::text`,
+		m.ContractID, m.Method, m.Amount, m.On.Format(time.DateOnly), m.RequestID).Scan(&id)
+	if pgCode(err) == "23505" {
+		return "", &Error{Reason: RequestReused}
+	}
+	return id, err
+}
 
 // ReverseRefund reverses a refund once, dated today, and returns the reversal's id.
 func ReverseRefund(ctx context.Context, tx pgx.Tx, requestID, contractID, entryID string, today time.Time) (string, error) {
-	return "", errNotImplemented
+	if !uuidRE.MatchString(requestID) || !isDate(today) {
+		return "", &Error{Reason: InvalidInput, Field: "request_id"}
+	}
+	if _, err := lockContract(ctx, tx, contractID); err != nil {
+		return "", err
+	}
+	var id, other, reverses string
+	var refund bool // the replayed row must reverse a refund, not another deposit entry
+	err := tx.QueryRow(ctx, `SELECT e.id::text, e.contract_id::text, coalesce(e.reverses_id::text, ''), coalesce(t.type = 'refunded', false)
+		FROM deposit_entries e LEFT JOIN deposit_entries t ON t.id = e.reverses_id WHERE e.request_id = $1`,
+		requestID).Scan(&id, &other, &reverses, &refund)
+	if err == nil {
+		if other != contractID || reverses != entryID || !refund {
+			return "", &Error{Reason: RequestReused}
+		}
+		return id, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	var amount int64
+	var reversed bool
+	if err := tx.QueryRow(ctx, `SELECT amount, EXISTS (SELECT 1 FROM deposit_entries x WHERE x.reverses_id = e.id) FROM deposit_entries e
+		WHERE e.id = $1 AND e.contract_id = $2 AND e.type = 'refunded'`, entryID, contractID).Scan(&amount, &reversed); err != nil {
+		return "", missing(err)
+	}
+	if reversed {
+		return "", &Error{Reason: Reversed}
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, reverses_id, request_id)
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, 'reversal', $2, $3::date, $4, $5) RETURNING id::text`,
+		contractID, amount, today.Format(time.DateOnly), entryID, requestID).Scan(&id)
+	if pgCode(err) == "23505" {
+		return "", &Error{Reason: RequestReused}
+	}
+	return id, err
 }
 
-// ReturnCredit records a credit return and returns its payment id (FR-14).
+// ReturnCredit records a credit return and returns its payment id (FR-14). A retry with the same request id and details returns
+// it.
 func ReturnCredit(ctx context.Context, tx pgx.Tx, m Money) (string, error) {
-	return "", errNotImplemented
+	if err := m.check(); err != nil {
+		return "", err
+	}
+	if _, err := lockContract(ctx, tx, m.ContractID); err != nil {
+		return "", err
+	}
+	var id, contractID, kind, method, reverses string
+	var amount int64
+	var on time.Time
+	err := tx.QueryRow(ctx, `SELECT id::text, contract_id::text, kind, method, coalesce(reverses_id::text, ''), amount, received_on
+		FROM payments WHERE request_id = $1`, m.RequestID).Scan(&id, &contractID, &kind, &method, &reverses, &amount, &on)
+	if err == nil {
+		if contractID != m.ContractID || kind != payments.KindCreditReturn || reverses != "" || method != m.Method || amount != m.Amount ||
+			!billing.Date(on.Year(), on.Month(), on.Day()).Equal(m.On) {
+			return "", &Error{Reason: RequestReused}
+		}
+		return id, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	if err := movedOutSince(ctx, tx, m.ContractID, m.On); err != nil {
+		return "", err
+	}
+	a, err := payments.Load(ctx, tx, m.ContractID)
+	if err != nil {
+		return "", err
+	}
+	if m.Amount > a.Credit() {
+		return "", &Error{Reason: AboveCredit}
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO payments (landlord_id, contract_id, kind, amount, method, received_on, request_id, recorded_by)
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, 'credit_return', $2, $3, $4::date, $5,
+			nullif(current_setting('app.user_id', true), '')::uuid) RETURNING id::text`,
+		m.ContractID, m.Amount, m.Method, m.On.Format(time.DateOnly), m.RequestID).Scan(&id)
+	if pgCode(err) == "23505" {
+		return "", &Error{Reason: RequestReused}
+	}
+	return id, err
 }
 
 // ReverseCreditReturn reverses a credit return once, dated today, and returns the reversal's id.
 func ReverseCreditReturn(ctx context.Context, tx pgx.Tx, requestID, contractID, paymentID string, today time.Time) (string, error) {
-	return "", errNotImplemented
+	if !uuidRE.MatchString(requestID) || !isDate(today) {
+		return "", &Error{Reason: InvalidInput, Field: "request_id"}
+	}
+	if _, err := lockContract(ctx, tx, contractID); err != nil {
+		return "", err
+	}
+	var id, other, kind, reverses string
+	err := tx.QueryRow(ctx, `SELECT id::text, contract_id::text, kind, coalesce(reverses_id::text, '') FROM payments WHERE request_id = $1`,
+		requestID).Scan(&id, &other, &kind, &reverses)
+	if err == nil {
+		if other != contractID || kind != payments.KindCreditReturn || reverses != paymentID {
+			return "", &Error{Reason: RequestReused}
+		}
+		return id, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	var method string
+	var amount int64
+	var reversed bool
+	if err := tx.QueryRow(ctx, `SELECT method, amount, EXISTS (SELECT 1 FROM payments x WHERE x.reverses_id = p.id) FROM payments p
+		WHERE p.id = $1 AND p.contract_id = $2 AND p.kind = 'credit_return' AND p.reverses_id IS NULL`, paymentID, contractID).
+		Scan(&method, &amount, &reversed); err != nil {
+		return "", missing(err)
+	}
+	if reversed {
+		return "", &Error{Reason: Reversed}
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO payments (landlord_id, contract_id, kind, amount, method, received_on, reverses_id, request_id, recorded_by)
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, 'credit_return', $2, $3, $4::date, $5, $6,
+			nullif(current_setting('app.user_id', true), '')::uuid) RETURNING id::text`,
+		contractID, amount, method, today.Format(time.DateOnly), paymentID, requestID).Scan(&id)
+	if pgCode(err) == "23505" {
+		return "", &Error{Reason: RequestReused}
+	}
+	return id, err
 }
