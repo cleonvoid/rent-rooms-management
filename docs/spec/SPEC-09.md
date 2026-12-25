@@ -1,6 +1,6 @@
 # SPEC-09: Bill page, VietQR, sharing
 
-Status: Approved 2026-12-25
+Status: Approved 2026-12-25 (revision 2: corrections C1–C6 approved with PLAN-09)
 Approved by the owner on 2026-12-25: DEC-1 (b), DEC-2 (a), DEC-3 (a) with the api.vietqr.io list, DEC-4 (a); §4 as proposed.
 Intent: docs/intent/INTENT-09.md (approved 2026-12-25; Q-11, Q-59 to Q-62 as the defaults)
 
@@ -41,7 +41,8 @@ Intent: docs/intent/INTENT-09.md (approved 2026-12-25; Q-11, Q-59 to Q-62 as the
 
 - [FR-1] **Bank details per building** (Q-59): bank (chosen from a list, DEC-3), account number (1 to 19 digits) and account holder
   name (1 to 50 characters, shown as she types it). All three or none. Set and changed on the building page, and logged with
-  `log_change()`. → OUT-2
+  `log_change()` **without the account number or holder name**: the log records which of the three changed, and who and when
+  (C2: no names in logs, as INTENT-07 OUT-6). → OUT-2
 - [FR-2] A building without bank details still shares links. Its public page shows no QR code and no bank section, but the text
   "Pay in cash or ask the landlord for transfer details". → OUT-2
 
@@ -59,10 +60,11 @@ Intent: docs/intent/INTENT-09.md (approved 2026-12-25; Q-11, Q-59 to Q-62 as the
 
 ### The public page
 
-- [FR-8] `GET /b/{token}` with a valid, unrevoked link of a live bill shows, in this order:
+- [FR-8] `GET /b/{token}` with a valid, unrevoked link of a live bill shows, in this order (C1: payment first, FR-17):
   - The building name, room name and month (no address).
-  - The bill's lines and adjustments as on her bill page, with "To pay".
-  - Its status: Paid, X đ left, or Unpaid. → OUT-2, OUT-5
+  - Its status and amount: Paid, X đ left, or Unpaid with "To pay".
+  - The payment section of FR-9.
+  - The bill's lines and adjustments as on her bill page. → OUT-2, OUT-5
 - [FR-9] If anything is left (Q-60): the VietQR code for **what is left on this bill**, the bank name, account number, account
   holder and transfer message as text, each with Copy. Paid (0 đ left) → "Paid", and no QR code or bank section. → OUT-2
 - [FR-10] Below, as information and never in the QR amount: "Older bills still unpaid: X đ" when above 0, as on her bill page.
@@ -75,10 +77,12 @@ Intent: docs/intent/INTENT-09.md (approved 2026-12-25; Q-11, Q-59 to Q-62 as the
 - [FR-13] The QR code is an inline SVG made on our server, error correction level M, with a 4-module quiet zone. The page loads
   nothing from another host. → OUT-4
 - [FR-14] It opens in the language of the device's `lang` cookie, otherwise Vietnamese, and has the language switch (Q-11). It
-  ignores her session: signed in or not, the same page. → OUT-2
+  never reads a session (so a signed-in user's saved language doesn't apply, and an Admin session isn't extended): signed in or
+  not, the same page for the same cookie. → OUT-2
 - [FR-15] A wrong, malformed, revoked or voided bill's token gets one page, "This bill is not available", with status 404 and no
   detail of the cause. → OUT-4
-- [FR-16] Every `/b/` response sends `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer` and `Cache-Control:
+- [FR-16] Every `/b/` response, the "not available" page and a database failure's 503 included, and the language switch's redirect
+  back to a `/b/` page, sends `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer` and `Cache-Control:
   no-store`, and the page has `<meta name="robots" content="noindex, nofollow">`. → OUT-4
 - [FR-17] On a 360 px phone, the room, month, what is left, the QR code and the bank details fit on the first screen. The lines
   follow below. → OUT-3
@@ -87,20 +91,24 @@ Intent: docs/intent/INTENT-09.md (approved 2026-12-25; Q-11, Q-59 to Q-62 as the
 
 ### Logs
 
-- [FR-19] No token, name, phone or account number in the server log. The activity log stores link rows but no token: the token is
-  kept out of `log_change()`'s row image. → OUT-4
+- [FR-19] No token, name, phone or account number in the server log or the activity log. `log_change()` strips `token`,
+  `bank_account` and `bank_holder` from its row images and records which of them changed (C2). → OUT-4
 
 ## 3. Design
 
 ### Data (migration 12)
 
-- `banks` (reference table, like `vat_rates`): `bin` (6 digits, key), `short_name`, `name`. `app` reads; `owner` writes it in
-  migrations only. Seeded per DEC-3.
-- `buildings` gains `bank_bin` (→ `banks`), `bank_account` (1–19 digits), `bank_holder` (1–50 characters, trimmed): all three or all
+- `banks` (reference table, like `vat_rates`): `code` (key), `bin` (6 digits, **not unique**: BAOKIM and VICASSO share 971022),
+  `short_name`, `name`. `app` reads; `owner` writes it in migrations only. Seeded per DEC-3 with the 50 entries the list marks
+  `transferSupported: 1`; the 28 marked 0 (for example HSBC, UOB, Standard Chartered) are left out, because the list says a VietQR
+  transfer to them isn't supported (C3).
+- `buildings` gains `bank_code` (→ `banks`; the QR uses its `bin`), `bank_account` (1–19 digits), `bank_holder` (1–50 characters, trimmed): all three or all
   null (a CHECK).
 - `bill_links` L: `id`, `landlord_id`, `bill_id`, `token` (text, unique), `created_at`, `revoked_at`, `request_id`. Forced RLS, composite
-  key to `bills`. At most one unrevoked link per bill (partial unique index). `app` may insert, and may update `revoked_at` from null
-  only (trigger). No deletes. Logged by `log_change()` without the token (FR-19).
+  key to `bills`. At most one unrevoked link per bill (partial unique index). Unique (landlord_id, request_id): a delayed retry of a
+  Share tap returns its own link, even if revoked since, and never makes a second one. Insert only for a live bill of a contract
+  neither cancelled nor paper-settled (trigger, as `adjustments` and `payments`); `app` may update `revoked_at` from null only, on
+  any contract (trigger). No deletes. Logged by `log_change()` without the token (FR-19).
 - The token lookup is the one exception to the landlord policy, `database.md` §1 exception 3 (DEC-1).
 
 ### Screens and flow
@@ -118,13 +126,14 @@ Intent: docs/intent/INTENT-09.md (approved 2026-12-25; Q-11, Q-59 to Q-62 as the
 
 | Method + path | What | Errors |
 |---|---|---|
-| `POST /buildings/{id}/bank` | Save or clear bank details (FR-1) | 400 field errors re-render; 404 other landlord's |
+| `POST /buildings/{id}/bank` | Save or clear bank details (FR-1) | 422 field errors re-render, typed values kept (C4, as every form); 404 other landlord's |
 | `POST /bills/{id}/link` | Create the link, or return the existing one (FR-3); redirect to `/bills/{id}#share` | 404 other landlord's; 409 voided bill or closed contract with no link |
 | `POST /bills/{id}/link/revoke` | Revoke it (FR-5); redirect to `/bills/{id}#share` | 404 other landlord's; revoking when none is live is a no-op |
 | `GET /b/{token}` | The public page (FR-8 to FR-16), no session needed | 404 "not available" page (FR-15) |
 
 `PUBLIC_URL` is a new setting in `server.env` (for example `https://192.168.1.5` through Caddy, or `http://localhost:8080`). It is
-never taken from the request's Host header. Empty → the Share card says links need `PUBLIC_URL` and offers nothing.
+never taken from the request's Host header. Empty → the Share card says links need `PUBLIC_URL` and offers nothing. Not an absolute
+`http`/`https` URL → the server refuses to start. A trailing `/` is removed, so links never hold `//b/`.
 
 ## 4. Edge cases (my proposal in brackets; mark each now · later · n/a)
 
@@ -177,7 +186,8 @@ never taken from the request's Host header. Empty → the Share card says links 
 - [DEC-3] **Where the bank list comes from** (a fact) · options: (a) a `banks` table seeded by a migration from a list you approve:
   the third-party `api.vietqr.io` list, checked by you, or only the banks you name; (b) she types the 6-digit BIN herself ·
   recommended: (a) with the full list, so a wrong BIN can't be typed. I need you to approve the source. ·
-  decided: (a), the full `api.vietqr.io/v2/banks` list, snapshotted into the migration with its fetch date (owner, 2026-12-25)
+  decided: (a), the `api.vietqr.io/v2/banks` list, snapshotted into the migration with its fetch date (owner, 2026-12-25); its
+  `transferSupported: 1` entries only (C3, revision 2)
 - [DEC-4] **Proving the QR payload without the official spec** · options: (a) a golden test against a real VietQR string: the
   "receive money" QR from your or her bank app, decoded once (I read it from a screenshot you put outside the repo; the account
   number in the test is replaced and the CRC recomputed), plus a human check: two different bank apps scan our code and show the
@@ -186,16 +196,18 @@ never taken from the request's Host header. Empty → the Share card says links 
 
 ## 7. Acceptance
 
-- [AC-1] Building with bank details → a live bill with 1.500.000 đ left → Create link → `/b/{token}` shows room, month, lines,
+- [AC-1] (C6: the page holds exactly `vietqr.SVG(expected payload)`, so no QR decoder is needed) Building with bank details → a live bill with 1.500.000 đ left → Create link → `/b/{token}` shows room, month, lines,
   "1.500.000 đ left", the bank details and an SVG QR whose payload is exactly the expected TLV string with a valid CRC — FR-3, FR-8,
   FR-9, FR-13
 - [AC-2] The payload builder against DEC-4's real string (golden test): same layout, our CRC equals the bank's — FR-9, DEC-4
 - [AC-3] Create link twice, and twice concurrently → one row, the same URL — FR-3
 - [AC-4] Revoke → the old URL is a 404 "not available", the same bytes as a made-up token and a malformed one; Create link again →
   a new token — FR-5, FR-15
-- [AC-5] Void the bill → its URL is a 404 "not available"; the reissued bill has no link — FR-6
-- [AC-6] Record a partial payment of 500.000 → reopening shows 1.000.000 đ left and a QR for 1.000.000; pay the rest → "Paid", no QR
-  and no bank section — FR-9, FR-18
+- [AC-5] Void the bill → `links.Resolve` finds no live bill and its URL is a 404 "not available"; the reissued bill has no link;
+  a void racing a Create never leaves a live link on a voided bill — FR-6
+- [AC-6] Record a partial payment of 500.000 → reopening shows 1.000.000 đ left and a QR for 1.000.000; an adjustment of −100.000
+  → 900.000; changed bank details → the new account; pay the rest → "Paid", no QR and no bank section — FR-9, FR-18, §4 bank
+  changes
 - [AC-7] December bill with November unpaid → "Older bills still unpaid" shows November's amount; the QR amount is December's only —
   FR-10
 - [AC-8] Building without bank details → the page has no QR and shows the cash text — FR-2
@@ -203,12 +215,16 @@ never taken from the request's Host header. Empty → the Share card says links 
   ending `T12 2026` — FR-11
 - [AC-10] The public HTML contains none of: the representative's and occupants' names, phones and ID numbers, the landlord's phone, the
   building address, any `http` URL of another host — FR-12, FR-13
-- [AC-11] `/b/` responses (found and not found) carry the noindex, no-referrer and no-store headers and the meta tag — FR-16
+- [AC-11] `/b/` responses (found, not found, a 503 with the database down, the language switch's redirect) carry the noindex, no-referrer and no-store headers and the meta tag — FR-16
 - [AC-12] Opened signed in as the landlord, as another landlord and signed out → the same page, except the language — FR-14
-- [AC-13] Isolation: landlord A on B's `POST /bills/{id}/link`, `/link/revoke` and `POST /buildings/{id}/bank` → 404, nothing changed
-  — §5
-- [AC-14] After all the above, the server log and `activity_log` contain no token, name or account number — FR-19
+- [AC-13] Isolation: landlord A on B's `POST /bills/{id}/link`, `/link/revoke` and `POST /buildings/{id}/bank` → 404, nothing changed.
+  The same routes signed out → `/login`, as Admin → 404, cross-site → 403. `app` can't read another landlord's `bill_links` row;
+  the lookup returns two columns and only `app` may execute it — §5
+- [AC-14] After all the above, the server log and `activity_log` contain no token, name or account number; a bank change's log entry
+  says which fields changed — FR-1, FR-19
 - [AC-15] Bank details: all three or none; a 20-digit account → field error; a saved change is in the activity log — FR-1
+- [AC-18] `PUBLIC_URL` empty → no Create button and the explanation; `https://x/` → links start `https://x/b/`; a request with a forged
+  `Host` header still gets `PUBLIC_URL` links; `PUBLIC_URL=foo` → the server won't start — §3 Routes, §5
 - [AC-17] Contract settled on paper: a bill with a link keeps it working; a bill without one → Create link is 409 — FR-7
 - [AC-16] Every new text exists in both languages (the existing i18n test) — hard rules
 - Human checks (PLAN): two real bank apps scan the code and fill account, amount and message (DEC-4); the page on a 360 px phone and
@@ -216,5 +232,9 @@ never taken from the request's Host header. Empty → the Share card says links 
 
 ## 8. Trace check
 
+- Corrections in revision 2 (from the PLAN-09 review, 2026-12-25): C1 payment section before the lines (FR-8, FR-17 agreed);
+  C2 no account number or holder name in the activity log (FR-1, FR-19, AC-14); C3 `banks` keyed by code, transfer-capable entries
+  only; C4 422 for field errors; C5 `bill_links` request id and insert trigger; C6 AC-1 compares the SVG, AC-5, AC-6, AC-11, AC-13
+  widened, AC-18 added.
 - [x] every FR points to an OUT · every AC proves an FR, a "now" edge case, or a DEC · every "now" edge case has an AC or is covered by
   one (concurrency → AC-3; bank changes → AC-1, AC-8; closed contract → AC-17)
