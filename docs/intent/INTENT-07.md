@@ -1,6 +1,6 @@
 # INTENT-07: Payments and who owes
 
-Status: Approved 2026-12-25
+Status: Done 2026-12-25
 Roadmap: ROADMAP-01 row 7
 Asked by: the owner · Written: 2026-12-25 · Approved: 2026-12-25 (revision 2, after one review; §5 answered by the owner, all as the defaults)
 

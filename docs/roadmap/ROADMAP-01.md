@@ -15,7 +15,7 @@ Drafted from: `docs/RENT_ROOM_KICKOFF.md` and the owner's answers of 2026-12-22
 | 4 | Tenants, contracts, deposits | Debt belongs to the right person | needs: 3 · Q-15 and Q-16 answered | Existing contracts start without old debt or credit. One deposit choice covers the landlord's account. Overlapping contracts are refused | Done 2026-12-24 (human checks to do) |
 | 5 | Monthly readings | Faster than paper | needs: 4, Q-6 | She beats her paper time with the same rooms. A lost signal or a delayed save never loses her correction | Done 2026-12-24 (human checks and her timing to do) |
 | 6 | Bills: check, issue, adjust, void | Correct totals | needs: 2, 5 · Q-3, Q-17 answered | One tap issues ready bills once. Block charges above the applicable cap. Review and recheck excess charges in mixed buildings | Done 2026-12-24 (human checks to do) |
-| 7 | Payments and who owes | Who owes, in one tap | needs: 6 | A partial payment shows the right remaining debt | todo |
+| 7 | Payments and who owes | Who owes, in one tap | needs: 6 | A partial payment shows the right remaining debt | Done 2026-12-25 (human checks to do) |
 | 8 | Deploy, backup, tested restore | Real use can start | needs: 7, Q-2, Q-5 · **before any real data goes in** | A backup is restored on another machine and the numbers match | todo |
 | | **First user starts here, beside her notebook** | | | | |
 | 9 | Bill page, VietQR, sharing | Easier to collect | needs: 6 | A tenant opens the link, scans, and sees the right amount | todo |

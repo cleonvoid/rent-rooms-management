@@ -1,6 +1,6 @@
 # PLAN-07: Payments and who owes
 
-Status: Building (C-07-007) — all cards done; next: PROOF-07
+Status: Done 2026-12-25 — PROOF approved; human checks 1–4 on her iPad and phone still to do
 Spec: docs/spec/SPEC-07.md (approved 2026-12-25, revision 2)
 Branch: `feat/07-payments`
 
@@ -73,7 +73,7 @@ text missing (8), message keys missing (1, `TestEveryPaymentReasonHasText`). The
 | `internal/rental/deposits.go`, `contracts.go`, `rental.go` | Modify (005, 006) | `held()` calls `deposit_held()`; `ReverseDeposit` refuses an `applied` entry (the handler sends it to `payments`) and a reversal below held; cancel and delete with payments; `FirstMonth` exported for FR-4; new `Reason` constants (`PaymentLive`, `ApplicationEntry`, `BelowApplied`) |
 | `acceptance/bills_test.go` | Modify (006) | `TestMigration10` builds its house on the latest migration (§1) |
 | `docs/mockups/payments.html`, `docs/mockups/app.css` | New, Modify (002) | Who owes, payment form and credit confirmation, Contract payments and apply form, bill status, Home line (DEC-1) |
-| `internal/web/payments.go`, `templates/owes.html`, `payment_new.html` | New (007) | the routes of SPEC-07 §3 |
+| `internal/web/payments.go`, `templates/owes.html`, `pay.html` | New (007) | the routes of SPEC-07 §3 |
 | `internal/web/web.go`, `session.go`, `contracts.go`, `bills.go`, `templates/home.html`, `room.html`, `contract.html`, `bill.html`, `move_out.html` | Modify (007) | routes, Home line, balance and payments on Room, Contract and Bill, move-out balance and guard |
 | `internal/web/messages/vi.json`, `en.json`, `static/app.css` | Modify (007) | every new text; styles from the mock-up |
 | `docs/database.md`, `docs/domain.md`, `docs/ux.md` | Modify (003, 007) | SPEC-07 "For the PLAN" |
@@ -132,4 +132,73 @@ Rough time for the whole build: 9–13 hours of agent time, plus the waits at si
 
 ## 6. PROOF log (step 5)
 
-[filled at PROOF]
+Run on 2026-12-25 on `bf41a97` (no code changed since).
+
+- Page review: done in C-07-007, two subagent rounds at 360 px against the C-07-002 mock-up, both languages; fixes and what is
+  left are in its card. Captures in `/tmp/realpages` and `/tmp/review` (not committed). They predate the "Không còn nợ" text and
+  the four review fixes (wording and one hidden button; no layout change).
+- Checks:
+  - `go vet ./...` and `gofmt -l .` → no output.
+  - `go test -shuffle=on -count=1 ./...` → `ok` for acceptance (40.4 s), internal/auth and internal/web.
+  - `go test -race -shuffle=on -count=1 ./...` → `ok` (acceptance 185.9 s), internal/auth and internal/web.
+  - Migration 11 on the development database (`cmd/admin migrate`, as owner): version 10 → 11; RLS forced on `payments`.
+- Real calls (development server, real clock 25/12/2026; two new landlords made with `cmd/admin create-landlord`, invented names
+  and numbers; landlord A's house seeded with row 6's PROOF script, as owner; Q1's December bill, 2.030.000 đ, issued through
+  `POST /bills/issue`):
+  - Home → `data-owes-rooms="1" data-owes-total="2030000"`; Who owes lists Q1 (oldest 2026-12) and links to the payment page,
+    whose amount is filled with 2.030.000 and the date with today.
+  - Payment 30.000 cash → 303 to Who owes; the same request again → 303, one row; same id with 40.000 → 409 `request_reused`,
+    40.000 kept. 26/12 and 30/11 → 422 `date`; `0`, `12abc`, `-5.000` → 422 `amount`, typed value kept; `method=deposit` → 422.
+    `from=https://evil.example` → saved, 303 to the contract page; a stranger bill id → the page falls back to `from=contract`.
+  - Bill page after 31.000 paid: `partly`, left 1.999.000; Home total 1.999.000.
+  - Deposit 3.000.000 received; the apply form offers 1.999.000. Stale `seen_balance` → 409 "Tiền cọc hoặc số còn nợ vừa thay
+    đổi"; 3.000.001 and 2.000.000 → 409; 1.999.000 → 303, the same request again → 303: one `applied` entry and one `deposit`
+    payment; balance 0, held 1.001.000, Home "none". With the form gone, a stale apply shows its message on top (review fix 1).
+  - Undoing the deposit payment from the payments list → 303 and writes both reversals; undoing its entry after → 409
+    "Lần thu này đã hủy rồi".
+  - 5.000.000 transfer → 200 asking to confirm 3.001.000 credit; confirmed → 303, balance −3.001.000, Who owes empty. Undo → 303;
+    again → 409.
+  - Apply 1.000.000, then undo the received deposit → 409 `below_applied`; cancel → 409 (deposit held, row 4's rule, checked first).
+  - Move-out page opened, then a 1.000 payment, then the old page sent → 409 "Vừa có phiếu mới hoặc tiền thu mới"; not settled.
+  - `activity_log` for landlord A: payments 8 and deposit entries 4, one per row; refused calls wrote none.
+- Attack (access and personal data):
+  - Landlord B's session with A's ids: payment page, contract, bill, move-out, record, reverse, apply, reverse an applied entry →
+    404 each; A's payments, deposit entries and log rows hash the same before and after. B's Who owes holds none of A's ids; B's
+    Home shows "none".
+  - Signed out: `GET /owes`, `POST /contracts/{id}/payments`, `POST /payments/{id}/reverse` → 303 `/login`. Cross-site POST with
+    A's session → 403. Admin → 404 (`TestPaymentsNeedLandlord`).
+  - `/contracts/x/payments/new`, `/payments/x/reverse`, an unknown payment → 404.
+  - Names or phone numbers in `activity_log` or `payments`: 0. Server log lines with a name or phone: 0.
+- Human checks (only a person can do them) · Result: [blank until the owner reports it]
+  1. On her iPad (portrait and landscape) and a 360 px phone, in Safari, both languages: Home → Còn nợ → a room → Ghi tiền thu
+     takes three taps and the amount is already filled in.
+  2. With text size at 200%: amounts never split from "đ", and buttons and the balance stay readable.
+  3. Record a partial payment, tap Save twice quickly → one payment. Undo it → it stays listed, struck through.
+  4. The Vietnamese words read naturally to her: "Còn nợ", "Ghi tiền thu", "Tiền dư", "Lấy tiền cọc trả nợ", "Không còn nợ",
+     "Còn nợ lúc trả phòng".
+- Every AC:
+
+| AC | Result | Evidence |
+|---|---|---|
+| AC-1 balance and spread | pass | TestBalanceSpread; real calls (partly, left 1.999.000) |
+| AC-2 after a void | pass | TestSpreadAfterVoid |
+| AC-3 credit confirmation | pass | TestCreditConfirmation; real calls (3.001.000 asked, confirmed) |
+| AC-4 dates | pass | TestPaymentDates; real calls (tomorrow, before the first month) |
+| AC-5 input | pass | TestPaymentInput, TestPaymentRoutes; real calls (typed value kept, `from` and `bill` fallback) |
+| AC-6 exactly once | pass | TestPaymentOnce (concurrent sessions), race detector; real calls (retry, reused id) |
+| AC-7 reversal | pass | TestPaymentReversal; real calls (undo, again 409) |
+| AC-8 apply deposit | pass | TestApplyDeposit, TestApplyRaces, TestContractPayments; real calls (offer, stale, above, retry) |
+| AC-9 reverse an application | pass | TestReverseApplication, TestPairingTrigger; real calls (from the payment side writes both) |
+| AC-10 held guard | pass | TestHeldGuard, TestDepositHeldTrigger; real calls (`below_applied`) |
+| AC-11 void after application | pass | TestVoidAfterApplication |
+| AC-12 closed contract | pass | TestClosedContractPayments, TestClosedContractApply, TestPaymentRoutes |
+| AC-13 contract rules | pass | TestContractRulesWithPayments; real calls (cancel refused) |
+| AC-14 move-out | pass | TestMoveOutPagePayments; real calls (stale page 409) |
+| AC-15 who owes, Home | pass | TestOwes, TestOwesPage; real calls |
+| AC-16 bill page | pass | TestBillPagePayments; real calls |
+| AC-17 contract and room | pass | TestContractPayments; real calls |
+| AC-18 log, no personal data, texts | pass | TestPaymentsLog, TestApplyLog, TestPaymentsNoPersonalData, TestEveryPaymentReasonHasText, i18n tests; real calls (one log row per row, 0 names) |
+| AC-19 isolation, guards | pass | TestPaymentsIsolation, TestPaymentsNeedLandlord, TestLoginTableGrants, TestNoContextNoRows, TestMigration11; attack above |
+| AC-20 pages match the mock-up | pass (two review rounds) · human checks 1–4 pending | C-07-007 card |
+
+- Result: every automated AC passes; the human checks 1–4 are open.

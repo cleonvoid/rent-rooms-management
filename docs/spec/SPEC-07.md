@@ -1,6 +1,6 @@
 # SPEC-07: Payments and who owes
 
-Status: Approved 2026-12-25 (revision 2, after one review)
+Status: Done 2026-12-25 (revision 2, after one review)
 Approved by the owner on 2026-12-25: DEC-1 (a), DEC-2 (a), DEC-3 (a); §4 as proposed.
 Intent: docs/intent/INTENT-07.md (approved 2026-12-25; Q-45 to Q-51 as the defaults)
 
