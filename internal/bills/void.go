@@ -44,10 +44,48 @@ func Void(ctx context.Context, tx pgx.Tx, billID, reason string) error {
 	if err != nil {
 		return err
 	}
+	if settlement, out, err := kind(ctx, tx, billID); err != nil {
+		return err
+	} else if settlement {
+		return &Error{Reason: SettlementBill}
+	} else if out {
+		return &Error{Reason: MovedOut}
+	}
 	if voided {
 		return &Error{Reason: Voided}
 	}
-	_, err = tx.Exec(ctx, `UPDATE bills SET voided_at = now(), voided_by = nullif(current_setting('app.user_id', true), '')::uuid,
+	return void(ctx, tx, billID, reason)
+}
+
+// VoidSettlementBill voids a live settlement bill; only moveouts calls it, under the contract lock, as it undoes the move-out
+// (row 10 FR-16).
+func VoidSettlementBill(ctx context.Context, tx pgx.Tx, billID, reason string) error {
+	if !slices.Contains([]string{VoidWrongReading, VoidWrongTerms, VoidIssuedByMistake}, reason) {
+		return &Error{Reason: InvalidInput, Field: "reason"}
+	}
+	_, _, voided, err := lockBill(ctx, tx, billID)
+	if err != nil {
+		return err
+	}
+	if settlement, _, err := kind(ctx, tx, billID); err != nil {
+		return err
+	} else if !settlement {
+		return &Error{Reason: InvalidInput}
+	}
+	if voided {
+		return &Error{Reason: Voided}
+	}
+	return void(ctx, tx, billID, reason)
+}
+
+// kind says whether a bill is a settlement, and whether its contract has moved out.
+func kind(ctx context.Context, tx pgx.Tx, billID string) (settlement, movedOut bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT type = 'settlement', contract_moved_out(contract_id) FROM bills WHERE id = $1`, billID).Scan(&settlement, &movedOut)
+	return settlement, movedOut, err
+}
+
+func void(ctx context.Context, tx pgx.Tx, billID, reason string) error {
+	_, err := tx.Exec(ctx, `UPDATE bills SET voided_at = now(), voided_by = nullif(current_setting('app.user_id', true), '')::uuid,
 		void_reason = $2 WHERE id = $1`, billID, reason)
 	return err
 }
@@ -85,6 +123,11 @@ func Adjust(ctx context.Context, tx pgx.Tx, a AdjustInput) (string, error) {
 	}
 	if settled {
 		return "", e
+	}
+	if settlement, out, err := kind(ctx, tx, a.BillID); err != nil {
+		return "", err
+	} else if out && !settlement { // the settlement itself takes adjustments (row 10 FR-12)
+		return "", &Error{Reason: MovedOut}
 	}
 	if voided {
 		return "", &Error{Reason: Voided}

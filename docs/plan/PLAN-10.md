@@ -1,6 +1,6 @@
 # PLAN-10: Move-out settlement
 
-Status: Building (C-10-005) — next: move out once and undo it, then stop before its commit
+Status: Building (C-10-006) — next: refund, credit return, payments kind, rental refusals, then stop before its commit
 Approved by the owner on 2026-12-25 (revision 2): §0 as recommended, SPEC-10 revision 3, DEC-6 (a).
 Spec: docs/spec/SPEC-10.md (approved 2026-12-25, revision 2; revision 3 asked here)
 Branch: `feat/10-move-out`

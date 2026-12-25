@@ -327,6 +327,13 @@ func (b *Bill) finish(ctx context.Context, tx pgx.Tx, c contract, month time.Tim
 // needs a review go to Unchecked instead of Problems; a covered excess still stops it. Saves nothing.
 func Settlement(ctx context.Context, tx pgx.Tx, contractID string, month, moveOut time.Time, ded []Deduction) (Bill, error) {
 	c := contract{moveOut: moveOut, deductions: ded}
+	b, err := settlementBill(ctx, tx, c, contractID, month)
+	b.settlement = true
+	return b, err
+}
+
+func settlementBill(ctx context.Context, tx pgx.Tx, c contract, contractID string, month time.Time) (Bill, error) {
+	moveOut := c.moveOut
 	err := tx.QueryRow(ctx, `SELECT c.id::text, c.room_id::text, r.name, c.building_id::text, b.name, c.start_date
 		FROM contracts c JOIN rooms r ON r.id = c.room_id JOIN buildings b ON b.id = c.building_id WHERE c.id = $1`, contractID).
 		Scan(&c.id, &c.roomID, &c.roomName, &c.buildingID, &c.buildingName, &c.start)
@@ -368,6 +375,7 @@ func Settlement(ctx context.Context, tx pgx.Tx, contractID string, month, moveOu
 		return Bill{}, err
 	}
 	flat := slices.ContainsFunc(b.Lines, func(l Line) bool { return l.Electricity && l.Code == billing.CodeMeteredFlat })
+	b.cap = &cp
 	switch {
 	case cp.Status == "":
 	case cp.Status != InvoiceExcess && flat: // missing, or a mixed excess waiting for a review (DEC-5)

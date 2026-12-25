@@ -14,6 +14,7 @@ import (
 const (
 	ReasonCancelled = "cancelled"
 	ReasonSettled   = "settled"
+	ReasonMovedOut  = "moved_out"
 	ReasonBilled    = "billed"
 )
 
@@ -93,6 +94,8 @@ func save(ctx context.Context, tx pgx.Tx, first time.Time, e Edit) (Result, erro
 		return Result{Status: ReadOnlyCell, Reason: ReasonCancelled}, nil
 	case c.settled:
 		return Result{Status: ReadOnlyCell, Reason: ReasonSettled}, nil
+	case c.movedOut:
+		return Result{Status: ReadOnlyCell, Reason: ReasonMovedOut}, nil
 	}
 	needsStart, err := k.needsStart(c, e.Kind, e.Month)
 	if err != nil {

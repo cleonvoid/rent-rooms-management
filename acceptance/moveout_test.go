@@ -822,7 +822,12 @@ func TestUndoMoveOut(t *testing.T) {
 	t.Run("archived room", func(t *testing.T) {
 		tx, l, _, m := moHouse(t)
 		res := moveOutNow(t, tx, l, moInput(m.id, moDay))
+		// The archive rule reads the real clock, to which a 2027 move-out is still to come: set it past that rule, as setup.
+		fixture(t, tx, `RESET ROLE`)
+		fixture(t, tx, `SET LOCAL session_replication_role = replica`)
 		fixture(t, tx, `UPDATE rooms SET archived_at = now() WHERE id = $1`, m.room)
+		fixture(t, tx, `SET LOCAL session_replication_role = origin`)
+		setRole(t, tx, "app")
 		wantMO(t, "undo after archiving", moveouts.VoidSettlement(t.Context(), tx, res.BillID, bills.VoidWrongReading, newUUID(t, tx), moToday), moveouts.RoomArchived)
 	})
 	t.Run("no bill", func(t *testing.T) {
@@ -839,6 +844,37 @@ func TestUndoMoveOut(t *testing.T) {
 			t.Error("still moved out after the undo")
 		}
 		wantMO(t, "undo again", moveouts.Undo(t.Context(), tx, newUUID(t, tx), m.id, res.MoveOutID, in.Today), moveouts.NotCurrent)
+	})
+}
+
+// FR-16: an undo's request id replays only the undo of the move-out it named; on the next move-out it is RequestReused.
+func TestUndoRequestReuse(t *testing.T) {
+	t.Run("void", func(t *testing.T) {
+		tx, l, _, m := moHouse(t)
+		first := moveOutNow(t, tx, l, moInput(m.id, moDay))
+		r1 := newUUID(t, tx)
+		ok(t, "void", moveouts.VoidSettlement(t.Context(), tx, first.BillID, bills.VoidWrongReading, r1, moToday))
+		second := moveOutNow(t, tx, l, moInput(m.id, moDay))
+		wantMO(t, "R1 on the second settlement", moveouts.VoidSettlement(t.Context(), tx, second.BillID, bills.VoidWrongReading, r1, moToday), moveouts.RequestReused)
+		ok(t, "R1 retried on the first", moveouts.VoidSettlement(t.Context(), tx, first.BillID, bills.VoidWrongReading, r1, moToday))
+		if movedOutOn(t, tx, m.id) != "2027-02-16" {
+			t.Error("the second move-out was undone")
+		}
+	})
+	t.Run("no bill", func(t *testing.T) {
+		tx, l, _, m := moHouse(t)
+		seedBill(t, tx, l, m.id, "2027-02-01", rentLine(2_800_000))
+		in := moInput(m.id, day(2027, 3, 1))
+		in.Today = day(2027, 3, 1)
+		first := moveOutNow(t, tx, l, in)
+		r1 := newUUID(t, tx)
+		ok(t, "undo", moveouts.Undo(t.Context(), tx, r1, m.id, first.MoveOutID, in.Today))
+		second := moveOutNow(t, tx, l, in)
+		wantMO(t, "R1 on the second move-out", moveouts.Undo(t.Context(), tx, r1, m.id, second.MoveOutID, in.Today), moveouts.RequestReused)
+		ok(t, "R1 retried on the first", moveouts.Undo(t.Context(), tx, r1, m.id, first.MoveOutID, in.Today))
+		if movedOutOn(t, tx, m.id) != "2027-03-01" {
+			t.Error("the second move-out was undone")
+		}
 	})
 }
 
@@ -881,13 +917,13 @@ func TestMoveOutLog(t *testing.T) {
 	tx, l, _, m := moHouse(t)
 	receive(t, tx, m.id, 3_000_000)
 	res := moveOutNow(t, tx, l, moInput(m.id, moDay))
-	for what, sql := range map[string]string{
-		"move-out":    `SELECT count(*) FROM activity_log WHERE entity = 'move_outs' AND entity_id = $1`,
-		"settlement":  `SELECT count(*) FROM activity_log WHERE entity = 'bills' AND entity_id = $2`,
-		"application": `SELECT count(*) FROM activity_log WHERE entity = 'deposit_entries' AND after->>'type' = 'applied'`,
-		"payment":     `SELECT count(*) FROM activity_log WHERE entity = 'payments' AND entity_id = $3`,
+	for what, q := range map[string]struct{ sql, arg string }{
+		"move-out":    {`SELECT count(*) FROM activity_log WHERE entity = 'move_outs' AND entity_id = $1`, res.MoveOutID},
+		"settlement":  {`SELECT count(*) FROM activity_log WHERE entity = 'bills' AND entity_id = $1`, res.BillID},
+		"application": {`SELECT count(*) FROM activity_log WHERE entity = 'deposit_entries' AND entity_id = (SELECT id FROM deposit_entries WHERE move_out_id = $1)`, res.MoveOutID},
+		"payment":     {`SELECT count(*) FROM activity_log WHERE entity = 'payments' AND entity_id = $1`, res.PaymentID},
 	} {
-		if n := count(t, tx, sql, res.MoveOutID, res.BillID, res.PaymentID); n == 0 {
+		if n := count(t, tx, q.sql, q.arg); n == 0 {
 			t.Errorf("no log entry for the %s", what)
 		}
 	}

@@ -36,17 +36,19 @@ const (
 
 // Refusals of a change.
 const (
-	NotFound      Reason = "not_found"
-	InvalidInput  Reason = "invalid_input"  // Error.Field names the field
-	Stale         Reason = "stale"          // the invoice version she saw is not the current one
-	Changed       Reason = "changed"        // what she saw is no longer what would be stored: check again
-	RequestReused Reason = "request_reused" // a request id with other details, or another month
-	Voided        Reason = "voided"         // the bill is voided
-	BelowZero     Reason = "below_zero"     // the bill plus its adjustments would go below 0
-	BillLive      Reason = "bill_live"      // the month already has a live bill
-	Settled       Reason = "settled"        // the contract is settled on paper (DEC-6) or cancelled
-	NotCovered    Reason = "not_unclear"    // a review tried to judge a charge that isn't unclear, or one outside the invoice
-	OutsideWindow Reason = "outside_window" // a reconciliation date outside the VAT window
+	NotFound       Reason = "not_found"
+	InvalidInput   Reason = "invalid_input"   // Error.Field names the field
+	Stale          Reason = "stale"           // the invoice version she saw is not the current one
+	Changed        Reason = "changed"         // what she saw is no longer what would be stored: check again
+	RequestReused  Reason = "request_reused"  // a request id with other details, or another month
+	Voided         Reason = "voided"          // the bill is voided
+	BelowZero      Reason = "below_zero"      // the bill plus its adjustments would go below 0
+	BillLive       Reason = "bill_live"       // the month already has a live bill
+	Settled        Reason = "settled"         // the contract is settled on paper (DEC-6) or cancelled
+	MovedOut       Reason = "moved_out"       // a moved-out contract's monthly bills never change (row 10 FR-12)
+	SettlementBill Reason = "settlement_bill" // a settlement is voided with its move-out (moveouts.VoidSettlement)
+	NotCovered     Reason = "not_unclear"     // a review tried to judge a charge that isn't unclear, or one outside the invoice
+	OutsideWindow  Reason = "outside_window"  // a reconciliation date outside the VAT window
 )
 
 // Error is a refusal; Field names the form field for InvalidInput.
@@ -146,6 +148,8 @@ type Bill struct {
 	overrideID, overrideReason string
 	ackID                      string          // the acknowledgement that released the room check
 	comparison                 *billing.Priced // the room check's comparison, for the snapshot
+	settlement                 bool            // made by Settlement (row 10)
+	cap                        *Cap            // a settlement's invoice check, for the snapshot
 }
 
 // used is one metered kind's readings and usage.

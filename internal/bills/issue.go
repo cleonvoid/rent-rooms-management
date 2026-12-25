@@ -212,6 +212,7 @@ type snapshot struct {
 	Comparison  []snapLine     `json:"comparison,omitempty"` // the room check's EVN comparison, line by line
 	OverrideID  string         `json:"override_id,omitempty"`
 	Override    string         `json:"override_reason,omitempty"`
+	Unchecked   []Problem      `json:"unchecked,omitempty"` // a settlement's flat electricity issued "not checked", and why (row 10 FR-6)
 	InvoiceID   string         `json:"invoice_id,omitempty"`
 	InvoiceVer  int            `json:"invoice_version,omitempty"`
 	InvoiceAmt  int64          `json:"invoice_amount,omitempty"`
@@ -265,13 +266,17 @@ func snapOf(l Line) snapLine {
 // insertBill stores one bill with its lines and reading links in the transaction that created it (FR-17 to FR-19).
 func insertBill(ctx context.Context, tx pgx.Tx, userID string, r IssueRequest, b Bill, c *Cap, issuedAt time.Time) (string, error) {
 	month := r.Month.Format(time.DateOnly)
+	typ := "monthly"
 	var replaces *string
-	if err := tx.QueryRow(ctx, `SELECT id::text FROM bills x WHERE contract_id = $1 AND period = $2::date AND voided_at IS NOT NULL
-		AND NOT EXISTS (SELECT 1 FROM bills y WHERE y.replaces_id = x.id) ORDER BY voided_at DESC, id DESC LIMIT 1`,
+	if b.settlement {
+		typ, c = "settlement", b.cap // a settlement replaces nothing (SPEC-10 §3)
+	} else if err := tx.QueryRow(ctx, `SELECT id::text FROM bills x WHERE contract_id = $1 AND period = $2::date AND type = 'monthly'
+		AND voided_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM bills y WHERE y.replaces_id = x.id) ORDER BY voided_at DESC, id DESC LIMIT 1`,
 		b.ContractID, month).Scan(&replaces); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	s := snapshot{Period: b.Period, RoomCheck: b.RoomCheck, OverrideID: b.overrideID, Override: b.overrideReason, Fingerprint: b.Fingerprint}
+	s := snapshot{Period: b.Period, RoomCheck: b.RoomCheck, OverrideID: b.overrideID, Override: b.overrideReason, Fingerprint: b.Fingerprint,
+		Unchecked: b.Unchecked}
 	if replaces != nil {
 		s.ReplacesID = *replaces
 	}
@@ -297,8 +302,8 @@ func insertBill(ctx context.Context, tx pgx.Tx, userID string, r IssueRequest, b
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `INSERT INTO bills (landlord_id, contract_id, period, type, total, snapshot, issued_at, issued_by, request_id, replaces_id)
-		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2::date, 'monthly', $3, $4, $5, $6, $7, $8) RETURNING id::text`,
-		b.ContractID, month, b.Total, snap, issuedAt, userID, r.RequestID, replaces).Scan(&id); err != nil {
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2::date, $9, $3, $4, $5, $6, $7, $8) RETURNING id::text`,
+		b.ContractID, month, b.Total, snap, issuedAt, userID, r.RequestID, replaces, typ).Scan(&id); err != nil {
 		return "", err
 	}
 	for i, l := range b.Lines {
@@ -329,6 +334,16 @@ func insertBill(ctx context.Context, tx pgx.Tx, userID string, r IssueRequest, b
 		}
 	}
 	return id, nil
+}
+
+// IssueSettlement stores a bill made by Settlement with the move-out's request id; only moveouts calls it, under its locks,
+// after it rechecked the fingerprint (row 10 FR-8).
+func IssueSettlement(ctx context.Context, tx pgx.Tx, userID, requestID string, b Bill) (string, error) {
+	if !b.settlement {
+		return "", &Error{Reason: InvalidInput}
+	}
+	m := billing.Date(b.Period.From.Year(), b.Period.From.Month(), 1)
+	return insertBill(ctx, tx, userID, IssueRequest{RequestID: requestID, Month: m}, b, nil, time.Now())
 }
 
 // pending finds the bill of a contract for month, with the contract row locked first; NotFound when it has none to make, BillLive

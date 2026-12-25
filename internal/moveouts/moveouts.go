@@ -8,6 +8,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -73,6 +76,8 @@ func (e *Error) Error() string {
 }
 
 var errNotImplemented = errors.New("moveouts: not implemented")
+
+var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // Deductions are at most one amount per fixed reason; 0 is none (FR-5, DEC-3).
 type Deductions struct {
@@ -281,9 +286,124 @@ type Result struct {
 	MoveOutID, BillID, PaymentID string
 }
 
-// MoveOut records the move-out, issues the settlement and applies the deposit, once per request id (FR-8, FR-11).
+// MoveOut records the move-out, issues the settlement and applies the deposit, once per request id (FR-8, FR-11). Locks: the
+// building's invoice for the settlement month, then the contract (PLAN-06 §4).
 func MoveOut(ctx context.Context, tx pgx.Tx, r Request) (Result, error) {
-	return Result{}, errNotImplemented
+	if !uuidRE.MatchString(r.RequestID) {
+		return Result{}, &Error{Reason: InvalidInput, Field: "request_id"}
+	}
+	if !uuidRE.MatchString(r.ContractID) {
+		return Result{}, &Error{Reason: NotFound}
+	}
+	var building string
+	if err := tx.QueryRow(ctx, `SELECT building_id::text FROM contracts WHERE id = $1`, r.ContractID).Scan(&building); err != nil {
+		return Result{}, missing(err)
+	}
+	if isDate(r.MoveOut) && r.MoveOut.Day() != 1 { // no row yet is fine: either order with a first invoice save is valid
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM evn_invoices WHERE building_id = $1 AND period = date_trunc('month', $2::date)::date FOR UPDATE`,
+			building, r.MoveOut.Format(time.DateOnly)); err != nil {
+			return Result{}, err
+		}
+	}
+	if _, err := lockContract(ctx, tx, r.ContractID); err != nil {
+		return Result{}, err
+	}
+	// Under the lock, so a concurrent tap with the same id waits and then returns what the first one did.
+	if res, found, err := replay(ctx, tx, r); err != nil || found {
+		return res, err
+	}
+	s, err := Preview(ctx, tx, r.Input)
+	if err != nil {
+		return Result{}, err
+	}
+	if s.Fingerprint != r.Fingerprint {
+		return Result{}, &Error{Reason: Changed}
+	}
+	if !s.Ready() {
+		return Result{}, &Error{Reason: NotReady}
+	}
+	var res Result
+	d := r.MoveOut.Format(time.DateOnly)
+	err = tx.QueryRow(ctx, `INSERT INTO move_outs (landlord_id, contract_id, moved_out_on, notebook_checked, electricity_unchecked,
+			deductions, request_id, recorded_by)
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2::date, $3, $4, $5, $6, $7) RETURNING id::text`,
+		r.ContractID, d, r.NotebookChecked, r.ElectricityUnchecked, r.Deductions.stored(), r.RequestID, r.UserID).Scan(&res.MoveOutID)
+	if pgCode(err) == "23505" { // the id is taken by an undo or another contract's move-out
+		return Result{}, &Error{Reason: RequestReused}
+	} else if err != nil {
+		return Result{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE contracts SET moved_out_on = $2::date WHERE id = $1`, r.ContractID, d); err != nil {
+		return Result{}, err
+	}
+	if s.Bill != nil {
+		if res.BillID, err = bills.IssueSettlement(ctx, tx, r.UserID, r.RequestID, *s.Bill); err != nil {
+			return Result{}, err
+		}
+	}
+	if s.Apply > 0 { // the application and its deposit payment, as payments.ApplyDeposit writes them, naming the move-out (C2)
+		err = tx.QueryRow(ctx, `WITH e AS (INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, move_out_id, request_id)
+				VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, 'applied', $2, $3::date, $4, $5) RETURNING id)
+			INSERT INTO payments (landlord_id, contract_id, amount, method, received_on, deposit_entry_id, request_id, recorded_by)
+			SELECT nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, 'deposit', $3::date, e.id, $5, $6 FROM e RETURNING id::text`,
+			r.ContractID, s.Apply, r.Today.Format(time.DateOnly), res.MoveOutID, r.RequestID, r.UserID).Scan(&res.PaymentID)
+		if err != nil {
+			return Result{}, err
+		}
+	}
+	return res, nil
+}
+
+// stored is the deductions as move_outs keeps them for the replay check: reason codes and amounts only.
+func (d Deductions) stored() map[string]int64 {
+	m := map[string]int64{}
+	for k, v := range map[string]int64{"damage": d.Damage, "cleaning": d.Cleaning, "other_fee": d.OtherFee} {
+		if v != 0 {
+			m[k] = v
+		}
+	}
+	return m
+}
+
+// replay returns what an earlier tap with r's request id stored, even if that move-out was undone since (FR-11); any other
+// input with the id is RequestReused.
+func replay(ctx context.Context, tx pgx.Tx, r Request) (Result, bool, error) {
+	var res Result
+	var contractID string
+	var on time.Time
+	var notebook, unchecked bool
+	var ded map[string]int64
+	err := tx.QueryRow(ctx, `SELECT id::text, contract_id::text, moved_out_on, notebook_checked, electricity_unchecked, deductions
+		FROM move_outs WHERE request_id = $1 AND undoes_id IS NULL`, r.RequestID).Scan(&res.MoveOutID, &contractID, &on, &notebook, &unchecked, &ded)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Result{}, false, nil
+	} else if err != nil {
+		return Result{}, false, err
+	}
+	if contractID != r.ContractID || !billing.Date(on.Year(), on.Month(), on.Day()).Equal(r.MoveOut) || notebook != r.NotebookChecked ||
+		unchecked != r.ElectricityUnchecked || !maps.Equal(ded, r.Deductions.stored()) {
+		return Result{}, false, &Error{Reason: RequestReused}
+	}
+	err = tx.QueryRow(ctx, `SELECT coalesce((SELECT id::text FROM bills WHERE request_id = $1 AND contract_id = $2 AND type = 'settlement'), ''),
+		coalesce((SELECT id::text FROM payments WHERE request_id = $1 AND reverses_id IS NULL), '')`, r.RequestID, r.ContractID).
+		Scan(&res.BillID, &res.PaymentID)
+	return res, true, err
+}
+
+// lockContract takes the contract row FOR UPDATE, the lock every money change of the contract takes (PLAN-06 §4).
+func lockContract(ctx context.Context, tx pgx.Tx, id string) (roomID string, err error) {
+	if !uuidRE.MatchString(id) {
+		return "", &Error{Reason: NotFound}
+	}
+	err = tx.QueryRow(ctx, `SELECT room_id::text FROM contracts WHERE id = $1 FOR UPDATE`, id).Scan(&roomID)
+	return roomID, missing(err)
+}
+
+func missing(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) || pgCode(err) == "22P02" {
+		return &Error{Reason: NotFound}
+	}
+	return err
 }
 
 // Current is a contract's live move-out.
@@ -295,17 +415,150 @@ type Current struct {
 
 // Load returns the contract's live move-out, false when it has none.
 func Load(ctx context.Context, tx pgx.Tx, contractID string) (Current, bool, error) {
-	return Current{}, false, errNotImplemented
+	if !uuidRE.MatchString(contractID) {
+		return Current{}, false, nil
+	}
+	var c Current
+	err := tx.QueryRow(ctx, `SELECT m.id::text, m.moved_out_on, m.notebook_checked,
+			coalesce((SELECT b.id::text FROM bills b WHERE b.contract_id = m.contract_id AND b.type = 'settlement' AND b.voided_at IS NULL), '')
+		FROM move_outs m WHERE m.contract_id = $1 AND m.undoes_id IS NULL AND NOT EXISTS (SELECT 1 FROM move_outs u WHERE u.undoes_id = m.id)`,
+		contractID).Scan(&c.ID, &c.On, &c.NotebookChecked, &c.BillID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Current{}, false, nil
+	} else if err != nil {
+		return Current{}, false, err
+	}
+	c.On = billing.Date(c.On.Year(), c.On.Month(), c.On.Day())
+	return c, true, nil
 }
 
 // Undo undoes a move-out that made no bill (FR-16).
 func Undo(ctx context.Context, tx pgx.Tx, requestID, contractID, moveOutID string, today time.Time) error {
-	return errNotImplemented
+	if !uuidRE.MatchString(requestID) || !isDate(today) {
+		return &Error{Reason: InvalidInput, Field: "request_id"}
+	}
+	if _, err := lockContract(ctx, tx, contractID); err != nil {
+		return err
+	}
+	cur, done, err := current(ctx, tx, requestID, contractID, moveOutID)
+	if err != nil || done {
+		return err
+	}
+	if cur.ID == "" || cur.ID != moveOutID {
+		return &Error{Reason: NotCurrent}
+	}
+	if cur.BillID != "" { // undone by voiding its settlement
+		return &Error{Reason: BillLive}
+	}
+	return undo(ctx, tx, requestID, contractID, cur.ID, today, nil)
 }
 
 // VoidSettlement voids a settlement bill with a row 6 void reason and undoes its move-out (FR-16).
 func VoidSettlement(ctx context.Context, tx pgx.Tx, billID, reason, requestID string, today time.Time) error {
-	return errNotImplemented
+	if !slices.Contains([]string{bills.VoidWrongReading, bills.VoidWrongTerms, bills.VoidIssuedByMistake}, reason) {
+		return &Error{Reason: InvalidInput, Field: "reason"}
+	}
+	if !uuidRE.MatchString(requestID) || !isDate(today) {
+		return &Error{Reason: InvalidInput, Field: "request_id"}
+	}
+	if !uuidRE.MatchString(billID) {
+		return &Error{Reason: NotFound}
+	}
+	// The settlement carries its move-out's request id (MoveOut), which names the move-out it undoes.
+	var contractID, moveOutID string
+	if err := tx.QueryRow(ctx, `SELECT b.contract_id::text, m.id::text FROM bills b
+		JOIN move_outs m ON m.request_id = b.request_id AND m.contract_id = b.contract_id AND m.undoes_id IS NULL
+		WHERE b.id = $1 AND b.type = 'settlement'`, billID).Scan(&contractID, &moveOutID); err != nil {
+		return missing(err)
+	}
+	if _, err := lockContract(ctx, tx, contractID); err != nil {
+		return err
+	}
+	cur, done, err := current(ctx, tx, requestID, contractID, moveOutID)
+	if err != nil || done {
+		return err
+	}
+	if cur.BillID != billID {
+		return &Error{Reason: NotCurrent}
+	}
+	return undo(ctx, tx, requestID, contractID, cur.ID, today, func() error { return bills.VoidSettlementBill(ctx, tx, billID, reason) })
+}
+
+// current is the contract's live move-out. done is true when requestID already undid moveOutID (a retry: nothing more to do);
+// the id used for anything else (another move-out's undo, a move-out, another contract) is RequestReused.
+func current(ctx context.Context, tx pgx.Tx, requestID, contractID, moveOutID string) (Current, bool, error) {
+	var undoes *string
+	err := tx.QueryRow(ctx, `SELECT undoes_id::text FROM move_outs WHERE request_id = $1`, requestID).Scan(&undoes)
+	switch {
+	case err == nil && undoes != nil && *undoes == moveOutID:
+		return Current{}, true, nil
+	case err == nil:
+		return Current{}, false, &Error{Reason: RequestReused}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return Current{}, false, err
+	}
+	cur, _, err := Load(ctx, tx, contractID)
+	return cur, false, err
+}
+
+// undo reverses what the move-out did, under the contract lock: the refusals, the deposit application with its payment, the
+// settlement's void when there is one, then the undo entry and the open contract (FR-16).
+func undo(ctx context.Context, tx pgx.Tx, requestID, contractID, moveOutID string, today time.Time, void func() error) error {
+	var returned, later, archived bool
+	if err := tx.QueryRow(ctx, `SELECT
+			EXISTS (SELECT 1 FROM deposit_entries e WHERE e.contract_id = c.id AND e.type = 'refunded'
+				AND NOT EXISTS (SELECT 1 FROM deposit_entries x WHERE x.reverses_id = e.id))
+			OR EXISTS (SELECT 1 FROM payments p WHERE p.contract_id = c.id AND p.kind = 'credit_return' AND p.reverses_id IS NULL
+				AND NOT EXISTS (SELECT 1 FROM payments x WHERE x.reverses_id = p.id)),
+			EXISTS (SELECT 1 FROM contracts o WHERE o.room_id = c.room_id AND o.id <> c.id AND o.cancelled_at IS NULL
+				AND o.start_date >= c.moved_out_on)
+		FROM contracts c WHERE c.id = $1`, contractID).Scan(&returned, &later); err != nil {
+		return err
+	}
+	// FOR SHARE waits for an archive in progress and keeps one from starting (PLAN-04 §3), as rental.UndoSettlement does.
+	if err := tx.QueryRow(ctx, `SELECT archived_at IS NOT NULL FROM rooms WHERE id = (SELECT room_id FROM contracts WHERE id = $1) FOR SHARE`,
+		contractID).Scan(&archived); err != nil {
+		return err
+	}
+	switch {
+	case returned:
+		return &Error{Reason: ReturnLive}
+	case later:
+		return &Error{Reason: LaterContract}
+	case archived:
+		return &Error{Reason: RoomArchived}
+	}
+	var entry, derived string
+	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT e.id::text FROM deposit_entries e WHERE e.move_out_id = $1
+			AND NOT EXISTS (SELECT 1 FROM deposit_entries x WHERE x.reverses_id = e.id)), ''), md5($2 || ':application')::uuid::text`,
+		moveOutID, requestID).Scan(&entry, &derived); err != nil {
+		return err
+	}
+	if entry != "" { // a request id derived from the form's, so a retry reverses nothing twice
+		if _, err := payments.ReverseApplication(ctx, tx, derived, contractID, entry, today); err != nil {
+			return err
+		}
+	}
+	if void != nil {
+		if err := void(); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO move_outs (landlord_id, contract_id, undoes_id, request_id, recorded_by)
+		VALUES (nullif(current_setting('app.landlord_id', true), '')::uuid, $1, $2, $3, nullif(current_setting('app.user_id', true), '')::uuid)`,
+		contractID, moveOutID, requestID); err != nil {
+		if pgCode(err) == "23505" { // the request id taken meanwhile, under another contract's lock
+			return &Error{Reason: RequestReused}
+		}
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE contracts SET moved_out_on = NULL WHERE id = $1`, contractID); err != nil {
+		if pgCode(err) == "23P01" { // a contract created meanwhile after the move-out; the room's FOR SHARE doesn't stop that
+			return &Error{Reason: LaterContract}
+		}
+		return err
+	}
+	return nil
 }
 
 // Methods of a refund or credit return.

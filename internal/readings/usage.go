@@ -15,10 +15,10 @@ type contract struct {
 	id, roomID, roomName, buildingID, buildingName string
 	start                                          time.Time
 	out                                            *time.Time // moved_out_on, exclusive
-	cancelled, settled                             bool
+	cancelled, settled, movedOut                   bool       // movedOut: a live move-out in the app (row 10 FR-12)
 }
 
-func (c contract) readOnly() bool { return c.cancelled || c.settled }
+func (c contract) readOnly() bool { return c.cancelled || c.settled || c.movedOut }
 
 // row is one stored reading of a contract and meter kind.
 type row struct {
@@ -221,12 +221,12 @@ func (k *calc) cell(c contract, kind string, m time.Time) (Cell, error) {
 }
 
 const contractColumns = `SELECT c.id::text, c.room_id::text, r.name, b.id::text, b.name, c.start_date, c.moved_out_on,
-	c.cancelled_at IS NOT NULL, contract_settled(c.id)
+	c.cancelled_at IS NOT NULL, contract_settled(c.id), contract_moved_out(c.id)
 	FROM contracts c JOIN rooms r ON r.id = c.room_id JOIN buildings b ON b.id = c.building_id `
 
 func scanContract(r pgx.CollectableRow) (contract, error) {
 	var c contract
-	err := r.Scan(&c.id, &c.roomID, &c.roomName, &c.buildingID, &c.buildingName, &c.start, &c.out, &c.cancelled, &c.settled)
+	err := r.Scan(&c.id, &c.roomID, &c.roomName, &c.buildingID, &c.buildingName, &c.start, &c.out, &c.cancelled, &c.settled, &c.movedOut)
 	c.start = dateOf(c.start)
 	if c.out != nil {
 		o := dateOf(*c.out)

@@ -490,12 +490,17 @@ func TestMigration10(t *testing.T) {
 	if err := db.MigrateTo(ctx, env.Owner, 9); err != nil {
 		t.Fatalf("down to 9 with no bill: %v", err)
 	}
+	// Plain SQL: the restored migration 9 trigger bodies are under test, and today's Go code expects the bills tables and,
+	// since row 10, contract_moved_out().
 	ok(t, "save on 9", inTx(t, env, l, func(tx pgx.Tx) error {
-		_, err := readings.Save(ctx, tx, readings.Edit{ContractID: h.a.id, Kind: "electricity", Month: jan, Version: 1,
-			EditID: newUUID(t, tx), Value: i64(1121), Today: day(2027, 2, 3)})
+		tag, err := tx.Exec(ctx, `UPDATE readings r SET value = 1121, version = r.version + 1, edit_id = gen_random_uuid()
+			FROM meters m WHERE m.id = r.meter_id AND m.kind = 'electricity' AND r.contract_id = $1 AND r.type = 'monthly'
+			AND r.period = '2027-01-01' AND r.version = 1`, h.a.id)
+		if err == nil && tag.RowsAffected() != 1 {
+			err = fmt.Errorf("%d readings saved, want 1", tag.RowsAffected())
+		}
 		return err
 	}))
-	// Plain SQL: the restored migration 9 trigger bodies are under test, and today's Go code expects the bills tables.
 	ok(t, "cancel on 9", inTx(t, env, l, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE contracts SET cancelled_at = now(), cancel_reason = 'entered_by_mistake' WHERE id = $1`, h.c.id)
 		return err
