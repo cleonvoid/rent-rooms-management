@@ -2,6 +2,7 @@
 
 Status: Approved 2026-12-25 (revision 2: the owner's review of revision 1 applied)
 Approved by the owner on 2026-12-25: DEC-1 (a), DEC-2 (a), DEC-3 (a), DEC-4 (a), DEC-5 (a); §4 as proposed.
+Revision 3 (corrections C1–C5 from the PLAN-10 review, approved with PLAN-10 on 2026-12-25; DEC-6 (a)): see §9.
 Intent: docs/intent/INTENT-10.md (approved 2026-12-25, revision 2; Q-63 (c), Q-64 to Q-72 as the defaults)
 
 ## 1. Research (sources + date, all checked 2026-12-25)
@@ -83,14 +84,16 @@ Intent: docs/intent/INTENT-10.md (approved 2026-12-25, revision 2; Q-63 (c), Q-6
 ### Issue, deposit, refund
 
 - [FR-8] **Move out** (one tap, `POST /contracts/{id}/move-out`): the form carries a request id, D, the deductions, the boxes and a
-  fingerprint of what she saw: the lines, the readings, the deposit held and the balance. In one transaction, under the invoice
+  fingerprint of what she saw: the lines, the readings, the deposit held and the balance. The button is disabled while a final
+  reading cell is unsaved, saving or in conflict, and the preview reloads after each save, so the fingerprint is the saved one (C5). In one transaction, under the invoice
   row lock (when there is electricity) and then the contract row lock, the server:
   1. Rechecks D (FR-10), the problems and the fingerprint. Anything changed → nothing saved, the page again with the new state (409).
   2. Records the move-out: a `move_outs` entry and `contracts.moved_out_on = D`.
   3. Issues the settlement bill (type `settlement`, period = day 1 of the settlement month, or of D's month with no settlement month),
      with lines, snapshot and reading links, unless nothing is left to charge (FR-9).
   4. Applies the deposit held to the balance, up to the smaller of the two (Q-67), with an `applied` entry and its deposit payment
-     (SPEC-07 FR-9), dated today. The `move_outs` entry names that application.
+     (SPEC-07 FR-9), dated today, at most 1,000,000,000 (DEC-6). The entry names the move-out
+     (`deposit_entries.move_out_id`, C2).
 
   The result is the contract page in its moved-out state (FR-12). → OUT-1, OUT-2
 - [FR-9] **Nothing to charge** (Q-70): no settlement month and no deduction → no bill. The move-out, the deposit application and,
@@ -119,11 +122,12 @@ Intent: docs/intent/INTENT-10.md (approved 2026-12-25, revision 2; Q-63 (c), Q-6
     rows; Who owes and the pages look up the representative on the earlier of today and D − 1;
   - the contract and room pages say "Moved out on <date>" and link the settlement bill. → OUT-2, OUT-5
 - [FR-13] **Deposit refund** (Q-67): on a moved-out contract with deposit held above 0, a `refunded` deposit entry: amount from 1 to
-  the deposit held (filled with it), cash or transfer, the day she paid it (not before D, not after today), a request id. Held =
+  the smaller of the deposit held and 1,000,000,000 (filled with it; DEC-6), cash or transfer, the day she paid it (not before D, not after today), a request id. Held =
   previous formula − refunded + reversals of refunded (`deposit_held`). Reversed once by a linked reversal dated today. Not on a
   contract that isn't moved out. → OUT-2, OUT-4
 - [FR-14] **Credit return** (Q-68, DEC-2): on a moved-out contract with credit (balance below 0), a `payments` row of kind
-  `credit_return`: amount from 1 to the credit (filled with it), method cash or transfer, the day she paid it (not before D, not
+  `credit_return`: amount from 1 to the smaller of the credit and 1,000,000,000 (filled with it;
+  DEC-6), method cash or transfer, the day she paid it (not before D, not
   after today), a request id. Net paid counts it as −amount, so the balance rises by it. Reversed once by a linked reversal dated
   today, which counts +amount. Not on a contract that isn't moved out.
   **Guard**: reversing a payment is refused when it would leave net paid below 0 (credit already returned), in Go and in the
@@ -158,14 +162,14 @@ Intent: docs/intent/INTENT-10.md (approved 2026-12-25, revision 2; Q-63 (c), Q-6
 
 | Table / change | Columns | Rules |
 |---|---|---|
-| `move_outs` L (new) | contract_id, moved_out_on (empty on an undo), undoes_id, notebook_checked, electricity_unchecked, application_entry_id, request_id, by, at | insert only for every role; an undo names one move-out (not an undo) of the same contract, once; one live move-out per contract; none on a cancelled or paper-settled contract, and no paper settlement on a moved-out one; unique (landlord_id, request_id); `contract_id` `ON DELETE RESTRICT`, so a moved-out contract with no bill can't be deleted |
+| `move_outs` L (new) | contract_id, moved_out_on (empty on an undo), undoes_id, notebook_checked, electricity_unchecked, deductions (jsonb: reason codes and amounts only, for the replay check, C1), request_id, by, at | insert only for every role; an undo names one move-out (not an undo) of the same contract, once; one live move-out per contract; none on a cancelled or paper-settled contract, and no paper settlement on a moved-out one; unique (landlord_id, request_id); `contract_id` `ON DELETE RESTRICT`, so a moved-out contract with no bill can't be deleted |
 | `contracts` | `contracts_rules()` | refuses cancelling a moved-out contract |
 | `contract_rents`, `contract_vehicles`, `contract_occupants`, `contract_evn_facts` | their triggers | refuse every insert, update and delete while the contract is moved out |
 | `contracts` | `moved_out_on` | the deferred check (migration 5) becomes: equals the live paper settlement's date or the live move-out's date, or is empty with neither |
 | `bills` | `type` | `monthly` or `settlement`; one live settlement per contract (partial unique index); a monthly bill for D's month or later, and a settlement on a contract without a live move-out, are refused; a monthly bill of a moved-out contract can't be voided, and `adjustments_rules()` refuses an adjustment on it. A settlement leaves `replaces_id` empty: its composite key includes `period`, and a reissued settlement may fall in another month; `move_outs` keeps the history |
 | `bill_lines` | `code` | adds `deduction_damage`, `deduction_cleaning`, `deduction_other_fee` (no fee or rule) |
-| `deposit_entries` | `type`, new `method` | adds `refunded` (method cash or transfer, only on a moved-out contract, ≤ held); a reversal may name a refunded entry; `method` only on refunded; `received` and `opening` refused once moved out |
-| `payments` | new `kind` | `payment` (default) or `credit_return`; `method` stays cash, transfer or deposit (a credit return is cash or transfer); a reversal copies kind and method; `credit_return` only on a moved-out contract, ≤ the credit; a reversal never leaves net paid below 0. `netPaid` (Go, used by `Load` and `Owes`) signs by kind and reversal |
+| `deposit_entries` | `type`, new `method`, new `move_out_id` | adds `refunded` (method cash or transfer, only on a moved-out contract, ≤ held); a reversal may name a refunded entry; `method` only on refunded; `received` and `opening` refused once moved out; `move_out_id` (composite key, same contract) only on the `applied` entry a move-out makes, which the undo reverses (C2) |
+| `payments` | new `kind` | `payment` (default) or `credit_return`; `method` stays cash, transfer or deposit (a credit return is cash or transfer); a reversal copies kind and method; `credit_return` only on a moved-out contract, ≤ the credit, and only with method cash or transfer (a CHECK, so it never meets `deposit_payment_pairs`, C4); a reversal never leaves net paid below 0. `netPaid` (Go, used by `Load` and `Owes`) signs by kind and reversal |
 | `readings` | `readings_rules()` | refuses every insert and update while the contract is moved out, as for a paper-settled one |
 
 - A contract is **moved out** while it has a live move-out (a new SQL function `contract_moved_out(id)`, beside `contract_settled`).
@@ -241,6 +245,11 @@ The paper move-out route (`POST /contracts/{id}/move-out` today) is replaced (FR
   recommended: (a): a confirmed covered excess is the legal cap (Q-3), and an unclear one is what Q-63 (c) lets her release ·
   decided: (a) (owner, 2026-12-25)
 
+- [DEC-6] **Amounts above 1,000,000,000 đ** (C3) · every payment, application and deposit entry is capped at 1,000,000,000 · options:
+  (a) keep the cap per entry: the move-out applies at most that much, and the rest is applied with the existing apply form; refunds and
+  credit returns above it are recorded as several entries; (b) refuse a move-out whose amounts exceed it; (c) raise the caps ·
+  recommended: (a): no new rule and no refusal, and her amounts are a few million · decided: (a) (owner, 2026-12-25)
+
 ## 7. Acceptance
 
 - [AC-1] A contract with rent 3,100,000, flat electricity, metered water, a per-room fee, two people and one vehicle moves out on
@@ -299,3 +308,13 @@ The paper move-out route (`POST /contracts/{id}/move-out` today) is replaced (FR
   rules, the balance, and the deferred `moved_out_on` check (migration 5's `shortcut:`). Prove them under `app` and RLS first.
 - `bills.calculate` gains the settlement mode (move-out date, deductions, the relaxed electricity reasons). The cap check's issued
   charges must count a settlement's line (FR-7); verify, don't assume.
+
+## 9. Revision 3 (from the PLAN-10 review, 2026-12-25)
+
+- C1: `move_outs.deductions` stores the deductions (codes and amounts), so a replay compares them (FR-11).
+- C2: the move-out's deposit application names the move-out (`deposit_entries.move_out_id`), instead of `move_outs` naming the
+  application: `move_outs` is insert-only and is written before the application.
+- C3: DEC-6 on amounts above the 1,000,000,000 cap.
+- C4: a credit return's method is cash or transfer, by a CHECK.
+- C5: Move out is disabled while a final reading is unsaved, saving or in conflict, and the preview reloads after a save.
+
