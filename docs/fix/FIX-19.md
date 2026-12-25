@@ -18,3 +18,7 @@ Status: Fixed 2026-12-25, approved by the owner 2026-12-26
 - Added 2026-12-26: a press on a warning's button took the focus from the field, so the page reloaded before she let go and the tap was
   lost. `TestMoveOutKeepsHerTap` → failed with: `the page reloaded under her finger`. The reload now also waits for the press to end,
   and a link she taps wins over it.
+- Added 2026-12-26, after `f4f6bba`, found by Gemini: the deductions stand outside their form, so the reload still came under them; and
+  Enter in the last reading went on into Damage. `TestMoveOutKeepsHerDeduction` → failed with: `the page reloaded under the damage
+  field` and `Enter in the last reading went on to the damage field`. The script now asks the field for its form, and Enter stays among the
+  readings, so in the last one it recalculates. Approved by the owner 2026-12-26.

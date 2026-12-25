@@ -23,7 +23,8 @@
   document.addEventListener("readings:state", function (e) { busy = e.detail.busy; update(); });
   // A saved reading recalculates, which reloads the page: not under a field she is in or a button she is pressing, but after.
   function recalculate() {
-    if (!due || busy || pressed || document.activeElement.matches("[data-cell] input, #mo-preview input")) return;
+    const el = document.activeElement; // the deductions stand outside their form, so ask the field for it
+    if (!due || busy || pressed || (el && (el.matches("[data-cell] input") || el.form === preview))) return;
     due = false;
     if (preview.requestSubmit) preview.requestSubmit(); else preview.submit();
   }

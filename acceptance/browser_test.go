@@ -407,3 +407,40 @@ func TestMoveOutKeepsHerTap(t *testing.T) {
 		t.Errorf("after tapping the back link she is on %s", got)
 	}
 }
+
+// FIX-19: the deductions stand outside the form they belong to; the reload waits while she is in one, and Enter in the last reading
+// ends there and recalculates.
+func TestMoveOutKeepsHerDeduction(t *testing.T) {
+	b := openTab(t)
+	s, _, x, c := moWebHouse(t)
+	open, input := scriptPage(b, s, x, "/contracts/"+c+"/move-out?date=2027-02-16", c)
+	water := strings.Replace(input, " electricity", " water", 1)
+	typeIn := func(field, text string) {
+		b.eval(field + ".focus()")
+		b.eval(field + ".select()")
+		b.call("Input.insertText", map[string]any{"text": text}, nil)
+	}
+	const damage = `document.querySelector("#mo-damage")`
+	open()
+	b.eval(`window.beforeReload = true`)
+	typeIn(water, "115")
+	b.eval(damage + ".focus()")
+	b.until("water saved", `!!`+water+`.closest("[data-cell]").querySelector(".state-saved")`, "true")
+	time.Sleep(600 * time.Millisecond) // time for a reload
+	if b.eval(`!!window.beforeReload && document.activeElement === `+damage) != "true" {
+		t.Error("the page reloaded under the damage field")
+	}
+	typeIn(damage, "50000")
+	b.eval(damage + ".blur()")
+	b.until("recalculated with the deduction", `!window.beforeReload && document.readyState + location.search.includes("damage=50000")`, "completetrue")
+
+	b.eval(`window.beforeReload = true`)
+	typeIn(water, "116")
+	for _, k := range []string{"keyDown", "keyUp"} {
+		b.call("Input.dispatchKeyEvent", map[string]any{"type": k, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r"}, nil)
+	}
+	if b.eval(`document.activeElement === `+damage) == "true" {
+		t.Fatal("Enter in the last reading went on to the damage field")
+	}
+	b.until("Enter in the last reading recalculates", `!window.beforeReload && document.readyState + " " + `+water+`.value`, "complete 116")
+}

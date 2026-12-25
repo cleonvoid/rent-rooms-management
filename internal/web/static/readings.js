@@ -324,7 +324,7 @@
   main.addEventListener("keydown", function (ev) {
     if (ev.key !== "Enter" || !ev.target.matches("[data-cell] input")) return; // on the move-out page, Enter in a deduction recalculates
     ev.preventDefault();
-    const seq = Array.from(main.querySelectorAll("input:not([disabled])")).filter(function (el) { return el.offsetParent !== null; });
+    const seq = Array.from(main.querySelectorAll("[data-cell] input:not([disabled])")).filter(function (el) { return el.offsetParent !== null; });
     const next = seq[seq.indexOf(ev.target) + 1];
     if (next) next.focus(); else ev.target.blur();
   });
