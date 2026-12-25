@@ -1237,3 +1237,36 @@ details.inline-card > summary { font-weight: 700; min-height: 48px; display: fle
 .bill-mini li > details { flex: 1; min-width: 0; }
 .bill-mini summary { justify-content: space-between; gap: var(--space-3); color: var(--ink); }
 .bill-mini summary > span:last-child { white-space: nowrap; }
+
+/* ---- Row 9 (SPEC-09): the renter's bill page, the share card and the bank card ---- */
+.amount-card {
+  background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius); padding: var(--space-4);
+  display: flex; flex-direction: column; gap: var(--space-1);
+}
+.amount-card p { margin: 0; }
+.amount-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
+.amount-label { color: var(--ink-muted); font-weight: 600; }
+.amount-big {
+  font-size: clamp(1.5rem, 9vw, 2rem); /* grows with text size, never wider than a 360 px screen */ font-weight: 800; line-height: 1.15; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.pay-card { display: flex; flex-direction: column; gap: var(--space-2); }
+.qr-box { margin: 0; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); text-align: center; }
+.qr-box svg {
+  width: min(192px, 55vw); height: auto; aspect-ratio: 1; background: #fff; /* the code's own quiet zone frames it */
+}
+.qr-box figcaption { color: var(--ink-muted); line-height: 1.35; }
+.pay-details { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.pay-details > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.pay-details dt { flex: 0 0 auto; }
+.pay-details dt { color: var(--ink-muted); }
+.pay-details dd {
+  margin: 0 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2);
+  font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.copy-value { user-select: all; white-space: nowrap; }
+.pay-details .btn { width: auto; flex-shrink: 0; white-space: nowrap; min-height: 48px; padding: 0 var(--space-2); font-size: 1rem; } /* ux.md: 48 px phone */
+@media (min-width: 640px) { .pay-details .btn { min-height: 56px; } } /* 56 px iPad */
+.share-card { display: flex; flex-direction: column; gap: var(--space-3); }
+.share-card input[readonly] { font-size: 1rem; }
+.btn-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.btn-row .btn { flex: 1 1 10em; }

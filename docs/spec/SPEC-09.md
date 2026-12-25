@@ -66,7 +66,8 @@ Intent: docs/intent/INTENT-09.md (approved 2026-12-25; Q-11, Q-59 to Q-62 as the
   - The payment section of FR-9.
   - The bill's lines and adjustments as on her bill page. → OUT-2, OUT-5
 - [FR-9] If anything is left (Q-60): the VietQR code for **what is left on this bill**, the bank name, account number, account
-  holder and transfer message as text, each with Copy. Paid (0 đ left) → "Paid", and no QR code or bank section. → OUT-2
+  holder and transfer message as text; the account number and the message each have Copy (C7: the renter picks the bank and the
+  holder fills in by itself; the amount is shown large above). Paid (0 đ left) → "Paid", and no QR code or bank section. → OUT-2
 - [FR-10] Below, as information and never in the QR amount: "Older bills still unpaid: X đ" when above 0, as on her bill page.
   Credit is not shown (it is already counted in what is left). → OUT-2
 - [FR-11] The transfer message (Q-61) is the room name and month, `<room> T<MM> <YYYY>`: accents removed, đ→d, characters other
@@ -236,5 +237,6 @@ never taken from the request's Host header. Empty → the Share card says links 
   C2 no account number or holder name in the activity log (FR-1, FR-19, AC-14); C3 `banks` keyed by code, transfer-capable entries
   only; C4 422 for field errors; C5 `bill_links` request id and insert trigger; C6 AC-1 compares the SVG, AC-5, AC-6, AC-11, AC-13
   widened, AC-18 added.
+- C7 (from the C-09-003 review, approved 2026-12-25): Copy only on the account number and the message (FR-9).
 - [x] every FR points to an OUT · every AC proves an FR, a "now" edge case, or a DEC · every "now" edge case has an AC or is covered by
   one (concurrency → AC-3; bank changes → AC-1, AC-8; closed contract → AC-17)

@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Phiếu tiền phòng · Q1 · 01/2027</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    /* Preview controls stay outside the application screens (same as payments.html). */
+    .mockup-shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+    .mockup-shell .page { flex: 1 0 auto; min-height: auto; }
+    .mockup-bar {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 6px;
+      background: #171a19; color: #ffffff; font-size: 1rem;
+    }
+    .mockup-bar button {
+      border: 1px solid #a9b3bb; border-radius: 8px; background: #262a2e; color: inherit; font: inherit;
+      min-height: 44px; padding: 4px 10px; cursor: pointer;
+    }
+    .mockup-bar button[aria-pressed="true"] { background: #ffffff; color: #171a19; font-weight: 700; text-decoration: underline; }
+    .shot-mode .mockup-bar, [data-show-in][hidden] { display: none; }
+  </style>
+</head>
+<body class="mockup-shell">
+  <!-- SPEC-09 C-09-003. Invented building "Nhà trọ Hoa Mai", room Q1, January 2027, invented account. The QR picture is a
+       placeholder pattern, not a scannable code, so nobody pays an invented account by mistake.
+       ?state=unpaid|partly|paid|nobank|older|gone|share-none|share-live|share-nourl|bank-empty|bank-saved|bank-error
+       &lang=en&shot=1&text=200&check=1 -->
+  <nav class="mockup-bar" aria-label="Mock-up">
+    <button type="button" data-pick-state="unpaid">Người thuê: chưa trả</button>
+    <button type="button" data-pick-state="partly">… trả một phần</button>
+    <button type="button" data-pick-state="paid">… đã trả</button>
+    <button type="button" data-pick-state="nobank">… chưa có tài khoản</button>
+    <button type="button" data-pick-state="older">… còn nợ tháng trước</button>
+    <button type="button" data-pick-state="gone">… liên kết hết hiệu lực</button>
+    <button type="button" data-pick-state="share-none">Chủ trọ: phiếu, chưa có liên kết</button>
+    <button type="button" data-pick-state="share-live">… có liên kết</button>
+    <button type="button" data-pick-state="share-nourl">… chưa có PUBLIC_URL</button>
+    <button type="button" data-pick-state="bank-empty">Nhà trọ: tài khoản trống</button>
+    <button type="button" data-pick-state="bank-saved">… đã lưu</button>
+    <button type="button" data-pick-state="bank-error">… lỗi số tài khoản</button>
+  </nav>
+
+  <div class="page">
+    <!-- The renter's page has no navigation: only the brand and the language switch (SPEC-09 §3 Screens). -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <span class="brand" data-show-in="unpaid partly paid nobank older gone">
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M8.5 13h7"></path><path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="public.brand">Phiếu tiền phòng</span>
+        </span>
+        <a class="brand brand-link" href="?state=share-none" data-show-in="share-none share-live share-nourl bank-empty bank-saved bank-error">
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M8.5 13h7"></path><path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="app.name">Quản lý nhà trọ</span>
+        </a>
+        <form class="lang-form" method="post" action="/lang" data-lang-form>
+          <input type="hidden" name="lang" value="en" data-lang-input>
+          <button class="lang-btn" type="submit" data-lang-btn aria-label="Chuyển sang tiếng Anh (English)">
+            <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle><path d="M2.5 12h19"></path><path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+            </svg>
+            <span data-i18n="lang.switch" data-lang-switch-label lang="en">English</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <div class="page-body">
+
+      <!-- ==================== GET /b/{token}: the renter's page (FR-8 to FR-17) ==================== -->
+      <main class="main public-bill" data-show-in="unpaid partly paid nobank older">
+        <div class="page-header">
+          <p class="eyebrow">Nhà trọ Hoa Mai</p>
+          <h1 class="page-title">Q1 · 01/2027</h1>
+        </div>
+
+        <!-- Status and amount first (FR-8, C1). Never colour alone: an icon and a word. -->
+        <section class="amount-card">
+          <p class="status status-warn" data-show-in="unpaid nobank older">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7v5l3 2"></path></svg>
+            <span data-i18n="public.unpaid">Chưa trả</span>
+          </p>
+          <p class="status status-warn" data-show-in="partly">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7v5l3 2"></path></svg>
+            <span data-i18n="public.partly">Đã trả một phần</span>
+          </p>
+          <p class="status status-on" data-show-in="paid">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="m7.5 12.5 3 3 6-6.5"></path></svg>
+            <span data-i18n="public.paid">Đã trả đủ</span>
+          </p>
+          <p class="amount-line" data-show-in="unpaid nobank older"><span class="amount-label" data-i18n="public.left">Còn phải trả</span> <span class="amount-big">2.030.000&nbsp;đ</span></p>
+          <p class="amount-line" data-show-in="partly"><span class="amount-label" data-i18n="public.left">Còn phải trả</span> <span class="amount-big">1.500.000&nbsp;đ</span></p>
+          <p class="muted" data-show-in="partly"><span data-i18n="public.paid_so_far">Đã trả</span> 530.000&nbsp;đ</p>
+          <p class="muted" data-show-in="paid"><span data-i18n="public.paid_body">Phiếu này đã trả xong. Cảm ơn bạn.</span></p>
+        </section>
+
+        <!-- Payment section (FR-9): QR for what is left on this bill, and the same details as text to copy. -->
+        <section class="inline-card pay-card" aria-labelledby="pay-h" data-show-in="unpaid partly older">
+          <h2 id="pay-h" class="card-title" data-i18n="public.pay_title">Quét mã để chuyển khoản</h2>
+          <figure class="qr-box">
+            <!-- Placeholder pattern, NOT a scannable code. The real page draws vietqr.SVG(payload) here. -->
+            <svg viewBox="0 0 29 29" shape-rendering="crispEdges" aria-hidden="true"><rect width="29" height="29" fill="#fff"/><path fill="#000" d="M4 4h7v7h-7zM5 5v5h5v-5zM6 6h3v3h-3zM18 4h7v7h-7zM19 5v5h5v-5zM20 6h3v3h-3zM4 18h7v7h-7zM5 19v5h5v-5zM6 20h3v3h-3zM13 4h1v1h-1zM15 5h1v2h-1zM12 7h2v1h-2zM13 9h3v1h-3zM4 13h2v1h-2zM8 12h2v2h-2zM12 12h5v1h-5zM18 13h2v2h-2zM22 12h3v1h-3zM13 15h1v3h-1zM15 16h3v1h-3zM20 17h2v2h-2zM14 20h2v2h-2zM18 20h1v4h-1zM21 21h4v1h-4zM13 23h3v2h-3zM20 23h2v2h-2zM23 24h2v1h-2z"/></svg>
+          </figure>
+          <dl class="pay-details">
+            <div><dt data-i18n="public.bank">Ngân hàng</dt><dd>Vietcombank</dd></div>
+            <div><dt data-i18n="public.account">Số tài khoản</dt><dd><span class="copy-value">0123456789</span>
+              <button class="btn btn-secondary btn-small" type="button" aria-label="Chép số tài khoản" data-aria-i18n="public.copy_account" data-i18n="public.copy">Chép</button></dd></div>
+            <div><dt data-i18n="public.holder">Chủ tài khoản</dt><dd>NGUYEN THU NGAN</dd></div>
+            <div><dt data-i18n="public.message">Nội dung</dt><dd><span class="copy-value">Q1 T01 2027</span>
+              <button class="btn btn-secondary btn-small" type="button" aria-label="Chép nội dung chuyển khoản" data-aria-i18n="public.copy_message" data-i18n="public.copy">Chép</button></dd></div>
+          </dl>
+        </section>
+
+        <!-- FR-2: a building without bank details. -->
+        <section class="inline-card pay-card" data-show-in="nobank">
+          <h2 class="card-title" data-i18n="public.pay_title_nobank">Cách trả tiền</h2>
+          <p data-i18n="public.no_bank">Trả tiền mặt cho chủ trọ, hoặc hỏi chủ trọ số tài khoản để chuyển khoản.</p>
+        </section>
+
+        <!-- FR-10: earlier debt, for information, never in the QR amount. -->
+        <section class="summary-card" data-show-in="older" aria-labelledby="older-h">
+          <h2 id="older-h" class="card-title" data-i18n="public.older_title">Tháng trước còn nợ</h2>
+          <dl><div><dt data-i18n="public.older">Phiếu tháng trước chưa trả</dt><dd>1.030.000&nbsp;đ</dd></div></dl>
+          <p class="muted" data-i18n="public.older_info">Không tính vào mã QR ở trên. Hỏi chủ trọ liên kết của phiếu đó.</p>
+        </section>
+
+        <!-- The lines, below the payment (FR-8, FR-17). -->
+        <section class="inline-card bill-card" aria-labelledby="lines-h">
+          <h2 id="lines-h" class="card-title" data-i18n="public.lines_title">Chi tiết phiếu</h2>
+          <ul class="bill-lines">
+            <li class="bill-line"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span></span><span class="bill-line-amount">2.000.000 đ</span></li>
+            <li class="bill-line"><span class="bill-line-what">Rác<span class="bill-line-calc" data-i18n="line.per_room">theo phòng</span></span><span class="bill-line-amount">30.000 đ</span></li>
+          </ul>
+          <p class="bill-sum"><span data-i18n="bill.total">Tổng phiếu</span><span>2.030.000 đ</span></p>
+        </section>
+      </main>
+
+      <!-- ==================== GET /b/{anything else}: 404 (FR-15) ==================== -->
+      <main class="main" data-show-in="gone">
+        <section class="inline-card">
+          <h1 class="page-title" data-i18n="public.gone_title">Phiếu này không xem được</h1>
+          <p data-i18n="public.gone_body">Liên kết không đúng, hoặc chủ trọ đã thu hồi hay sửa phiếu. Hãy hỏi chủ trọ liên kết mới.</p>
+        </section>
+      </main>
+
+      <!-- ==================== The landlord's bill page: the share card (FR-3 to FR-5) ==================== -->
+      <main class="main" data-show-in="share-none share-live share-nourl">
+        <a class="back-link" href="?state=share-none">‹ <span data-i18n="bills.title">Phiếu tháng 01/2027</span></a>
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="bill.eyebrow">Phiếu tiền phòng</p>
+          <h1 class="page-title">Q1 · 01/2027</h1>
+          <p class="row-detail"><span data-i18n="bill.rep">Người nhận phiếu:</span> Phạm Thị Ví Dụ</p>
+        </div>
+        <p class="muted"><span data-i18n="mock.bill_above">… các dòng phiếu và tiền thu như hiện nay …</span></p>
+        <section class="inline-card share-card" id="share" aria-labelledby="share-h">
+          <h2 id="share-h" class="card-title" data-i18n="share.title">Gửi phiếu cho người thuê</h2>
+          <div data-show-in="share-none">
+            <p data-i18n="share.none_body">Tạo một liên kết riêng. Người thuê mở được mà không cần đăng nhập, thấy phiếu và mã QR chuyển khoản.</p>
+            <form method="post" action="/bills/x/link" data-go="share-live">
+              <input type="hidden" name="request_id" value="…">
+              <button class="btn btn-primary" type="submit" data-i18n="share.create">Tạo liên kết</button>
+            </form>
+          </div>
+          <div data-show-in="share-live">
+            <div class="field"><label for="share-link" data-i18n="share.link">Liên kết của phiếu</label>
+              <input id="share-link" type="text" readonly value="https://nhatro.example/b/q7Xk2mP9vR4tL8wZ1nB5cH3jF6gD0sA2eY4uI7oKpQx"></div>
+            <div class="btn-row">
+              <button class="btn btn-primary" type="button" data-i18n="share.share">Chia sẻ (Zalo…)</button>
+              <button class="btn btn-secondary" type="button" data-i18n="share.copy">Sao chép liên kết</button>
+            </div>
+            <p class="field-hint" data-i18n="share.hint">Ai có liên kết này đều xem được phiếu. Không có tên hay số điện thoại người thuê.</p>
+            <form method="post" action="/bills/x/link/revoke" data-go="share-none">
+              <button class="btn btn-secondary" type="submit" data-i18n="share.revoke">Thu hồi liên kết</button>
+            </form>
+          </div>
+          <p data-show-in="share-nourl" data-i18n="share.no_url">Chưa tạo được liên kết: máy chủ chưa có địa chỉ công khai.</p>
+        </section>
+      </main>
+
+      <!-- ==================== The building page: bank details (FR-1) ==================== -->
+      <main class="main" data-show-in="bank-empty bank-saved bank-error">
+        <a class="back-link" href="?state=bank-empty">‹ <span data-i18n="buildings.title">Nhà trọ</span></a>
+        <h1 class="page-title">Nhà trọ Hoa Mai</h1>
+        <p class="muted"><span data-i18n="mock.building_above">… phòng và các khoản phí như hiện nay …</span></p>
+        <section class="inline-card" aria-labelledby="bank-h">
+          <h2 id="bank-h" class="card-title" data-i18n="bank.title">Tài khoản nhận tiền (mã QR)</h2>
+          <div data-show-in="bank-saved">
+            <dl class="pay-details">
+              <div><dt data-i18n="public.bank">Ngân hàng</dt><dd>Vietcombank</dd></div>
+              <div><dt data-i18n="public.account">Số tài khoản</dt><dd>0123456789</dd></div>
+              <div><dt data-i18n="public.holder">Chủ tài khoản</dt><dd>NGUYEN THU NGAN</dd></div>
+            </dl>
+            <a class="btn btn-secondary" href="?state=bank-empty" data-i18n="bank.change">Sửa tài khoản</a>
+          </div>
+          <form class="stack-form" method="post" action="/buildings/x/bank" data-go="bank-saved" novalidate data-show-in="bank-empty bank-error">
+            <div class="alert alert-error" role="alert" data-show-in="bank-error">
+              <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+              <p data-i18n="form.not_saved">Chưa lưu. Sửa chỗ được đánh dấu rồi bấm lại.</p>
+            </div>
+            <p class="field-hint" data-i18n="bank.hint">Hiện trên phiếu gửi người thuê, để họ quét mã chuyển khoản. Để trống cả ba nếu chỉ thu tiền mặt.</p>
+            <div class="field"><label for="bank-code" data-i18n="bank.bank">Ngân hàng</label>
+              <select id="bank-code" name="bank_code"><option value="" data-i18n="bank.pick">Chọn ngân hàng</option><option value="VCB" selected>Vietcombank (VCB)</option><option value="TCB">Techcombank (TCB)</option><option value="MB">MBBank (MB)</option></select></div>
+            <div class="field"><label for="bank-acct" data-i18n="bank.account">Số tài khoản</label>
+              <input id="bank-acct" name="bank_account" type="text" inputmode="numeric" autocomplete="off" data-value-in='{"bank-error":"0123 45a 789","*":"0123456789"}'>
+              <p class="field-error" id="bank-acct-err" role="alert" data-show-in="bank-error" data-i18n="bank.error_account">Số tài khoản chỉ gồm chữ số, tối đa 19 số.</p></div>
+            <div class="field"><label for="bank-holder" data-i18n="bank.holder">Chủ tài khoản</label>
+              <input id="bank-holder" name="bank_holder" type="text" autocomplete="off" value="NGUYEN THU NGAN">
+              <p class="field-hint" data-i18n="bank.holder_hint">Viết như ứng dụng ngân hàng hiện, ví dụ NGUYEN THU NGAN.</p></div>
+            <button class="btn btn-primary" type="submit" data-i18n="bank.save">Lưu tài khoản</button>
+          </form>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const messages = {
+        en: {
+          "app.name": "Rental rooms", "lang.switch": "Tiếng Việt", "lang.switch_aria": "Switch to Vietnamese (Tiếng Việt)",
+          "public.brand": "Room bill", "public.unpaid": "Not paid yet", "public.partly": "Partly paid", "public.paid": "Paid in full",
+          "public.left": "Left to pay", "public.paid_so_far": "Paid so far", "public.paid_body": "This bill is paid. Thank you.",
+          "public.pay_title": "Scan to pay by transfer",
+          
+          "public.bank": "Bank", "public.account": "Account number", "public.holder": "Account holder", "public.amount": "Amount",
+          "public.message": "Message", "public.copy": "Copy", "public.copy_account": "Copy the account number", "public.copy_message": "Copy the transfer message", "public.pay_title_nobank": "How to pay",
+          "public.no_bank": "Pay the landlord in cash, or ask the landlord for the account to transfer to.",
+          "public.older_title": "Unpaid from earlier months", "public.older": "Earlier bills not paid yet",
+          "public.older_info": "Not included in the QR code above. Ask the landlord for that bill's link.",
+          "public.lines_title": "Bill details", "line.rent": "Rent", "line.per_room": "per room", "bill.total": "Bill total",
+          "public.gone_title": "This bill can't be shown",
+          "public.gone_body": "The link is wrong, or the landlord took it back or corrected the bill. Ask the landlord for a new link.",
+          "bills.title": "Bills for 01/2027", "bill.eyebrow": "Room bill", "bill.rep": "Bill goes to:",
+          "mock.bill_above": "… the bill lines and payments as today …", "share.title": "Send the bill to the renter",
+          "share.none_body": "Make a private link. The renter opens it without signing in and sees the bill and a QR code to pay.",
+          "share.create": "Create link", "share.link": "The bill's link", "share.share": "Share (Zalo…)", "share.copy": "Copy link",
+          "share.hint": "Anyone with this link can see the bill. It shows no renter's name or phone number.",
+          "share.revoke": "Take the link back", "share.no_url": "A link can't be made yet: the server has no public address.",
+          "buildings.title": "Buildings", "mock.building_above": "… rooms and fees as today …",
+          "bank.title": "Account for payments (QR code)",
+          "bank.hint": "Shown on the bill you send, so renters can scan and pay. Leave all three empty if you only take cash.",
+          "bank.bank": "Bank", "bank.pick": "Choose a bank", "bank.account": "Account number",
+          "bank.error_account": "The account number is digits only, at most 19.", "bank.holder": "Account holder",
+          "bank.holder_hint": "As your banking app shows it, for example NGUYEN THU NGAN.", "bank.save": "Save the account",
+          "bank.change": "Change the account", "form.not_saved": "Not saved. Fix the marked field and try again."
+        }
+      };
+      messages.vi = {};
+      document.querySelectorAll("[data-i18n]").forEach(function (el) { messages.vi[el.dataset.i18n] = el.textContent; });
+      messages.vi["lang.switch_aria"] = "Chuyển sang tiếng Anh (English)";
+      messages.vi["lang.switch"] = "English";
+      const params = new URLSearchParams(window.location.search);
+      let state = params.get("state") || "unpaid";
+      let lang = params.get("lang") === "en" ? "en" : "vi";
+      if (params.get("shot") === "1") {
+        document.body.classList.remove("mockup-shell");
+        document.body.classList.add("shot-mode");
+      }
+      if (params.get("text") === "200") document.documentElement.style.fontSize = "200%";
+      function render() {
+        const dict = messages[lang];
+        document.documentElement.lang = lang;
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.querySelectorAll("[data-show-in]").forEach(function (el) {
+          el.hidden = !el.getAttribute("data-show-in").split(" ").includes(state);
+        });
+        document.querySelectorAll("[data-value-in]").forEach(function (i) {
+          const v = JSON.parse(i.dataset.valueIn);
+          i.value = v[state] !== undefined ? v[state] : (v["*"] || "");
+        });
+        const acct = document.getElementById("bank-acct");
+        acct.setAttribute("aria-invalid", state === "bank-error" ? "true" : "false");
+        if (state === "bank-error") acct.setAttribute("aria-describedby", "bank-acct-err"); else acct.removeAttribute("aria-describedby");
+        const other = lang === "vi" ? "en" : "vi";
+        document.querySelectorAll("[data-aria-i18n]").forEach(function (el) {
+          const k = el.dataset.ariaI18n;
+          if (!messages.vi[k]) messages.vi[k] = el.getAttribute("aria-label");
+          el.setAttribute("aria-label", dict[k] || messages.vi[k]);
+        });
+        document.querySelectorAll("[data-lang-input]").forEach(function (i) { i.value = other; });
+        document.querySelectorAll("[data-lang-btn]").forEach(function (b) { b.setAttribute("aria-label", dict["lang.switch_aria"]); });
+        document.querySelectorAll("[data-lang-switch-label]").forEach(function (el) { el.setAttribute("lang", other); });
+        document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+          b.setAttribute("aria-pressed", b.dataset.pickState === state ? "true" : "false");
+        });
+      }
+      function go(next) { state = next; render(); window.scrollTo(0, 0); }
+      document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+        b.addEventListener("click", function () { go(b.dataset.pickState); });
+      });
+      document.querySelectorAll("a[href^='?state=']").forEach(function (a) {
+        a.addEventListener("click", function (e) { e.preventDefault(); go(new URLSearchParams(a.getAttribute("href")).get("state")); });
+      });
+      document.querySelectorAll("form").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+          e.preventDefault(); // the preview sends nothing
+          if (form.hasAttribute("data-lang-form")) { lang = lang === "vi" ? "en" : "vi"; render(); }
+          else if (form.dataset.go) go(form.dataset.go);
+        });
+      });
+      render();
+      if (params.get("check") === "1") {
+        const de = document.documentElement;
+        const clipped = Array.from(document.querySelectorAll("main:not([hidden]) *")).filter(function (el) {
+          return el.offsetParent && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible";
+        }).length;
+        document.body.setAttribute("data-check", "sideways=" + (de.scrollWidth > de.clientWidth) + " clipped=" + clipped);
+      }
+    })();
+  </script>
+</body>
+</html>
