@@ -2,7 +2,7 @@
 
 Status: Approved 2026-12-25 (revision 2: the owner's review of revision 1 applied)
 Approved by the owner on 2026-12-25: DEC-1 (a), DEC-2 (a), DEC-3 (a), DEC-4 (a), DEC-5 (a); §4 as proposed.
-Revision 3 (corrections C1–C5 from the PLAN-10 review, approved with PLAN-10 on 2026-12-25; DEC-6 (a)): see §9.
+Revision 3 (corrections C1–C5 from the PLAN-10 review, approved with PLAN-10 on 2026-12-25; DEC-6 (a); C6 approved with C-10-003): see §9.
 Intent: docs/intent/INTENT-10.md (approved 2026-12-25, revision 2; Q-63 (c), Q-64 to Q-72 as the defaults)
 
 ## 1. Research (sources + date, all checked 2026-12-25)
@@ -183,7 +183,7 @@ approved mock-up (DEC-4).
 
 | Route | What | Errors |
 |---|---|---|
-| `GET /contracts/{id}/move-out?date=` | Date, final reading cells, deductions, the settlement preview (lines, problems, "Not checked"), balance, deposit held, refund or debt remaining, boxes. No date → today | 404; a settled, cancelled or moved-out contract → the contract page |
+| `GET /contracts/{id}/move-out?date=&damage=&cleaning=&other_fee=` | Date, deductions as typed (C6), final reading cells, deductions, the settlement preview (lines, problems, "Not checked"), balance, deposit held, refund or debt remaining, boxes. No date → today | 404; a settled, cancelled or moved-out contract → the contract page |
 | `POST /contracts/{id}/move-out` | `date`, `request_id`, deductions, `notebook_checked`, `electricity_unchecked`, fingerprint (FR-8) | 409 changed, problem, request reused; 422 date or amount |
 | `POST /contracts/{id}/move-out/undo` | `move_out` id, `request_id` (FR-16, no bill) | 409 refund or return live, later contract, archived room, not current |
 | `POST /bills/{id}/void` | unchanged route; a settlement bill's form adds `request_id` and the void also undoes the move-out (FR-16) | as above, plus row 6's |
@@ -317,4 +317,6 @@ The paper move-out route (`POST /contracts/{id}/move-out` today) is replaced (FR
 - C3: DEC-6 on amounts above the 1,000,000,000 cap.
 - C4: a credit return's method is cash or transfer, by a CHECK.
 - C5: Move out is disabled while a final reading is unsaved, saving or in conflict, and the preview reloads after a save.
+- C6 (owner, 2026-12-25, from the C-10-003 review): the move-out page takes the deductions in its query too, so "Recalculate"
+  shows them in the preview before Move out; a changed date or deduction disables Move out until recalculated.
 

@@ -407,6 +407,14 @@ body {
   border-color: var(--primary-active);
 }
 
+/* Row 10: the move-out button waits for a box or a fix; muted, not hidden, so she sees what it waits for. */
+.btn:disabled, .btn:disabled:hover {
+  background-color: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
 .btn-secondary {
   background-color: var(--surface);
   color: var(--ink);

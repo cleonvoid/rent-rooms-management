@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trả phòng · Quản lý nhà trọ</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    /* Preview controls stay outside the application screens (same as payments.html). */
+    .mockup-shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+    .mockup-shell .page { flex: 1 0 auto; min-height: auto; }
+    .mockup-bar {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 6px;
+      background: #171a19; color: #ffffff; font-size: 1rem;
+    }
+    .mockup-bar button {
+      border: 1px solid #a9b3bb; border-radius: 8px; background: #262a2e; color: inherit; font: inherit;
+      min-height: 44px; padding: 4px 10px; cursor: pointer;
+    }
+    .mockup-bar button[aria-pressed="true"] { background: #ffffff; color: #171a19; font-weight: 700; text-decoration: underline; }
+    .shot-mode .mockup-bar, [data-show-in][hidden] { display: none; }
+  </style>
+</head>
+<body class="mockup-shell">
+  <!-- SPEC-10 DEC-4, C-10-003. Invented people and numbers: room P105 of "Nhà trọ Hoa Mai", Trần Thị Mẫu, rent 2.800.000 đ,
+       2 people, 1 vehicle, electricity 3.500 đ/kWh flat, water 15.000 đ/m³, today 20/02/2027.
+       ?state=refund|debt|day1|notebook|unchecked|unbilled|moved|moved-credit|moved-none&lang=en&shot=1&text=200&check=1 -->
+  <nav class="mockup-bar" aria-label="Mock-up">
+    <button type="button" data-pick-state="refund">Trả phòng: hoàn cọc</button>
+    <button type="button" data-pick-state="debt">… còn nợ</button>
+    <button type="button" data-pick-state="day1">… ngày 1, chỉ khoản trừ</button>
+    <button type="button" data-pick-state="notebook">… cọc trong sổ</button>
+    <button type="button" data-pick-state="unchecked">… điện chưa kiểm tra</button>
+    <button type="button" data-pick-state="unbilled">… còn tháng chưa chốt</button>
+    <button type="button" data-pick-state="moved">Đã trả phòng: hoàn cọc</button>
+    <button type="button" data-pick-state="moved-credit">… trả lại tiền dư</button>
+    <button type="button" data-pick-state="moved-none">… không có phiếu</button>
+  </nav>
+
+  <div class="page">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand brand-link" href="?state=moved">
+          <svg class="brand-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path><path d="M8.5 13h7"></path><path d="M8.5 16.5h4.5"></path>
+          </svg>
+          <span data-i18n="app.name">Quản lý nhà trọ</span>
+        </a>
+        <form class="lang-form" method="post" action="/lang" data-lang-form>
+          <input type="hidden" name="lang" value="en" data-lang-input>
+          <button class="lang-btn" type="submit" data-lang-btn aria-label="Chuyển sang tiếng Anh (English)">
+            <svg class="lang-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle><path d="M2.5 12h19"></path><path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19"></path>
+            </svg>
+            <span data-i18n="lang.switch" data-lang-switch-label lang="en">English</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <div class="page-body">
+
+      <!-- ==================== GET /contracts/{id}/move-out?date= (FR-1 to FR-8, FR-15) ==================== -->
+      <main class="main" data-show-in="refund debt day1 notebook unchecked unbilled">
+        <a class="back-link" href="?state=moved">‹ P105</a>
+        <div class="page-header">
+          <p class="eyebrow">P105 · Trần Thị Mẫu</p>
+          <h1 class="page-title" data-i18n="mo.title">Trả phòng</h1>
+        </div>
+
+        <!-- 1. What the preview is for: the date, the final readings and the deductions. Saving a reading reloads the preview
+             (readings.js, FR-8); a changed date or deduction is shown by "Recalculate", and Move out waits for it. -->
+        <form class="stack-form" id="mo-preview" method="get" action="/contracts/c5/move-out" data-go="same">
+          <div class="field"><label for="mo-date" data-i18n="mo.date">Ngày trả phòng</label>
+            <input id="mo-date" name="date" type="date" max="2027-02-20" aria-describedby="mo-date-hint" data-value-in='{"*": "2027-02-16", "day1": "2027-02-01", "unbilled": "2027-02-16"}'>
+            <p class="field-hint" id="mo-date-hint" data-i18n="mo.date_hint">Ngày khách dọn đi. Ngày này không tính tiền phòng.</p></div>
+
+        <!-- 2. Final readings (FR-3): the settlement month's cells, saved by readings.js. None on day 1. -->
+        <section class="section" aria-labelledby="mo-read-h" data-show-in="refund debt notebook unchecked unbilled">
+          <h2 id="mo-read-h" class="section-title" data-i18n="mo.readings">Số điện nước lúc trả phòng</h2>
+          <div class="reading-row">
+            <div class="reading-cells">
+              <div class="reading-cell">
+                <div class="reading-cell-head"><label class="reading-label" for="mo-e" data-i18n="mo.electricity">Điện</label><p class="reading-prev"><span data-i18n="mo.previous">Số trước</span>: 1.100</p></div>
+                <input class="reading-input" id="mo-e" type="text" inputmode="numeric" value="1.150">
+                <p class="reading-state state-saved"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span data-i18n="mo.saved">Đã lưu · dùng 50 kWh</span></p>
+              </div>
+              <div class="reading-cell">
+                <div class="reading-cell-head"><label class="reading-label" for="mo-w" data-i18n="mo.water">Nước</label><p class="reading-prev"><span data-i18n="mo.previous">Số trước</span>: 108</p></div>
+                <input class="reading-input" id="mo-w" type="text" inputmode="numeric" value="112">
+                <p class="reading-state state-saved"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span data-i18n="mo.saved_w">Đã lưu · dùng 4 m³</span></p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <p class="field-hint" data-show-in="day1" data-i18n="mo.day1">Trả phòng ngày 1: tháng 01/2027 đã có phiếu với số điện nước cuối, nên tháng 02 không tính tiền phòng, điện, nước. Chỉ còn khoản trừ, nếu có.</p>
+
+          <!-- 3. Deductions (FR-5): one amount per fixed reason. -->
+          <section class="section" aria-labelledby="mo-ded-h">
+            <h2 id="mo-ded-h" class="section-title" data-i18n="mo.deductions">Khoản trừ</h2>
+            <p class="field-hint" data-i18n="mo.deductions_hint">Để trống nếu không có. Mỗi khoản thành một dòng trên phiếu.</p>
+            <div class="field"><label for="mo-damage" data-i18n="mo.damage">Hư hỏng, sửa chữa</label>
+              <div class="money-input"><input id="mo-damage" name="damage" type="text" inputmode="numeric" autocomplete="off" data-value-in='{"*": "", "debt": "500.000", "day1": "300.000"}'><span aria-hidden="true">đ</span></div></div>
+            <div class="field"><label for="mo-cleaning" data-i18n="mo.cleaning">Dọn dẹp</label>
+              <div class="money-input"><input id="mo-cleaning" name="cleaning" type="text" inputmode="numeric" autocomplete="off" data-value-in='{"*": "200.000", "day1": ""}'><span aria-hidden="true">đ</span></div></div>
+            <div class="field"><label for="mo-other" data-i18n="mo.other_fee">Phí khác còn nợ</label>
+              <div class="money-input"><input id="mo-other" name="other_fee" type="text" inputmode="numeric" autocomplete="off"><span aria-hidden="true">đ</span></div></div>
+          </section>
+          <p class="field-hint" data-stale hidden data-i18n="mo.stale">Ngày hoặc khoản trừ đã đổi: bấm “Xem lại số tiền” trước khi trả phòng.</p>
+          <button class="btn btn-secondary" type="submit" data-i18n="mo.recalc">Xem lại số tiền</button>
+        </form>
+
+        <!-- 2. Move out: what the preview showed travels with the tap (FR-8); the server refuses it if anything changed (409). -->
+        <form class="stack-form" method="post" action="/contracts/c5/move-out" data-go="moved">
+          <input type="hidden" name="request_id" value="r-1">
+          <input type="hidden" name="fingerprint" value="f-1">
+          <input type="hidden" name="date" data-value-in='{"*": "2027-02-16", "day1": "2027-02-01"}'>
+          <input type="hidden" name="damage" data-value-in='{"*": "", "debt": "500000", "day1": "300000"}'>
+          <input type="hidden" name="cleaning" data-value-in='{"*": "200000", "day1": ""}'>
+          <input type="hidden" name="other_fee" value="">
+
+
+          <!-- What stops it (FR-4). -->
+          <p class="bill-problem" data-show-in="unbilled"><strong data-i18n="p.months_unbilled">Còn tháng chưa chốt phiếu: 01/2027.</strong> <span data-i18n="p.months_unbilled_body">Chốt phiếu các tháng trước rồi mới trả phòng.</span> <a href="bills.html" data-i18n="p.months_unbilled_fix">Chốt phiếu tháng 01/2027</a></p>
+          <p class="bill-problem" data-show-in="notebook"><strong data-i18n="p.notebook_unchecked">Chưa xác nhận tiền cọc cũ.</strong> <span data-i18n="p.notebook_unchecked_body">Đánh dấu ô bên dưới sau khi đã tính tiền cọc cũ trong sổ.</span></p>
+          <p class="bill-problem" data-show-in="unchecked"><strong data-i18n="p.electricity_unconfirmed">Tiền điện chưa kiểm tra.</strong> <span data-i18n="p.electricity_unconfirmed_body">Chưa có hóa đơn EVN tháng 02/2027. Đánh dấu ô bên dưới nếu vẫn chốt với tiền điện này.</span></p>
+
+          <!-- The settlement (FR-2). -->
+          <section class="section" aria-labelledby="mo-bill-h">
+            <h2 id="mo-bill-h" class="section-title" data-i18n="mo.settlement">Phiếu quyết toán trả phòng</h2>
+            <div class="inline-card bill-card">
+              <p class="row-detail" data-show-in="refund debt notebook unchecked unbilled"><span data-i18n="mo.period">Từ 01/02 đến hết 15/02/2027 (15 ngày)</span></p>
+              <p class="row-detail" data-show-in="day1" data-i18n="mo.period_day1">Không tính ngày nào của tháng 02/2027.</p>
+              <ul class="bill-lines">
+                <li class="bill-line" data-show-in="refund debt notebook unchecked unbilled"><span class="bill-line-what"><span data-i18n="line.rent">Tiền phòng</span><span class="bill-line-calc">2.800.000 đ × 15/28</span></span><span class="bill-line-amount">1.500.000 đ</span></li>
+                <li class="bill-line" data-show-in="refund debt notebook unchecked unbilled"><span class="bill-line-what"><span data-i18n="line.electricity">Điện</span><span class="bill-line-calc">50 kWh × 3.500 đ</span><span class="bill-line-calc status-warn" data-show-in="unchecked"><strong data-i18n="line.unchecked">Chưa kiểm tra</strong>: <span data-i18n="line.unchecked_why">chưa có hóa đơn EVN</span></span></span><span class="bill-line-amount">175.000 đ</span></li>
+                <li class="bill-line" data-show-in="refund debt notebook unchecked unbilled"><span class="bill-line-what"><span data-i18n="line.water">Nước</span><span class="bill-line-calc">4 m³ × 15.000 đ</span></span><span class="bill-line-amount">60.000 đ</span></li>
+                <li class="bill-line" data-show-in="refund debt notebook unchecked unbilled"><span class="bill-line-what">Rác<span class="bill-line-calc" data-i18n="line.per_room">theo phòng</span></span><span class="bill-line-amount">20.000 đ</span></li>
+                <li class="bill-line" data-show-in="refund debt notebook unchecked unbilled"><span class="bill-line-what">Wifi<span class="bill-line-calc">2 <span data-i18n="line.people">người</span> × 50.000 đ</span></span><span class="bill-line-amount">100.000 đ</span></li>
+                <li class="bill-line" data-show-in="refund debt notebook unchecked unbilled"><span class="bill-line-what">Xe<span class="bill-line-calc">1 <span data-i18n="line.vehicles">xe</span> × 100.000 đ</span></span><span class="bill-line-amount">100.000 đ</span></li>
+                <li class="bill-line" data-show-in="debt day1"><span class="bill-line-what"><span data-i18n="mo.damage">Hư hỏng, sửa chữa</span></span><span class="bill-line-amount" data-show-in="debt">500.000 đ</span><span class="bill-line-amount" data-show-in="day1">300.000 đ</span></li>
+                <li class="bill-line" data-show-in="refund debt notebook unchecked unbilled"><span class="bill-line-what"><span data-i18n="mo.cleaning">Dọn dẹp</span></span><span class="bill-line-amount">200.000 đ</span></li>
+              </ul>
+              <p class="bill-sum"><span data-i18n="bill.total">Tổng phiếu</span><span data-show-in="refund notebook unchecked unbilled">2.155.000 đ</span><span data-show-in="debt">2.655.000 đ</span><span data-show-in="day1">300.000 đ</span></p>
+            </div>
+          </section>
+
+          <!-- Money (FR-8, FR-13, FR-15). The notebook deposit is a warning, never a 0 (ux.md). -->
+          <div class="alert alert-warn" role="note" data-show-in="notebook">
+            <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.5h.01"></path></svg>
+            <p><strong data-i18n="mo.notebook_title">Tiền cọc cũ ghi trong sổ.</strong> <span data-i18n="mo.notebook">Tự tính và trả lại cho khách theo sổ. Ứng dụng chỉ giữ tiền cọc nhận sau khi dùng ứng dụng, nên số 0 đ bên dưới không phải toàn bộ tiền cọc.</span></p>
+          </div>
+          <section class="inline-card bill-card" aria-labelledby="mo-money-h">
+            <h2 id="mo-money-h" class="card-title" data-i18n="mo.money">Tiền khi trả phòng</h2>
+            <ul class="bill-lines">
+              <li class="bill-line" data-show-in="debt"><span class="bill-line-what" data-i18n="mo.earlier">Phiếu trước còn nợ</span><span class="bill-line-amount">2.000.000 đ</span></li>
+              <li class="bill-line"><span class="bill-line-what" data-i18n="mo.balance">Tổng còn nợ sau phiếu này</span><span class="bill-line-amount" data-show-in="refund notebook unchecked unbilled">2.155.000 đ</span><span class="bill-line-amount" data-show-in="debt">4.655.000 đ</span><span class="bill-line-amount" data-show-in="day1">300.000 đ</span></li>
+              <li class="bill-line"><span class="bill-line-what" data-i18n="mo.held">Tiền cọc đang giữ trong ứng dụng</span><span class="bill-line-amount" data-show-in="refund debt day1 unchecked unbilled">3.000.000 đ</span><span class="bill-line-amount" data-show-in="notebook">0 đ</span></li>
+              <li class="bill-line" data-show-in="refund debt day1 unchecked unbilled"><span class="bill-line-what" data-i18n="mo.apply">Lấy từ tiền cọc trả nợ</span><span class="bill-line-amount" data-show-in="refund unchecked unbilled">− 2.155.000 đ</span><span class="bill-line-amount" data-show-in="debt">− 3.000.000 đ</span><span class="bill-line-amount" data-show-in="day1">− 300.000 đ</span></li>
+            </ul>
+            <p class="bill-sum" data-show-in="refund day1 unchecked unbilled"><span data-i18n="mo.refund">Còn phải hoàn cọc cho khách</span><span data-show-in="refund unchecked unbilled">845.000 đ</span><span data-show-in="day1">2.700.000 đ</span></p>
+            <p class="bill-sum" data-show-in="debt notebook"><span data-i18n="mo.owed">Khách còn nợ</span><span data-show-in="debt">1.655.000 đ</span><span data-show-in="notebook">2.155.000 đ</span></p>
+          </section>
+
+          <!-- Boxes and the one tap. -->
+          <label class="check-row" data-show-in="notebook"><input type="checkbox" name="notebook_checked" value="1"> <span data-i18n="mo.notebook_box">Đã tính tiền cọc cũ trong sổ</span></label>
+          <label class="check-row" data-show-in="unchecked"><input type="checkbox" name="electricity_unchecked" value="1"> <span data-i18n="mo.unchecked_box">Chốt với tiền điện chưa kiểm tra</span></label>
+          <p class="field-hint" data-i18n="mo.confirm_hint">Bấm một lần: ghi trả phòng, chốt phiếu quyết toán và lấy tiền cọc trả nợ. Phòng trống từ ngày trả phòng.</p>
+          <button class="btn btn-primary" type="submit" data-show-in="refund debt day1" data-i18n="mo.confirm">Trả phòng và chốt phiếu</button>
+          <button class="btn btn-primary" type="submit" disabled data-show-in="notebook unchecked unbilled" data-i18n="mo.confirm">Trả phòng và chốt phiếu</button>
+        </form>
+      </main>
+
+      <!-- ==================== GET /contracts/{id}: the moved-out state (FR-12 to FR-16) ==================== -->
+      <main class="main" data-show-in="moved moved-credit moved-none">
+        <a class="back-link" href="?state=refund">‹ P105</a>
+        <div class="page-header">
+          <p class="eyebrow" data-i18n="contract.eyebrow">Hợp đồng</p>
+          <h1 class="page-title">P105 · Trần Thị Mẫu</h1>
+          <p class="status status-off"><span data-i18n="moved.on">Đã trả phòng ngày</span> 16/02/2027</p>
+        </div>
+
+        <section class="section" aria-labelledby="moved-money-h">
+          <h2 id="moved-money-h" class="section-title" data-i18n="money.title">Tiền thu và còn nợ</h2>
+          <section class="summary-card">
+            <dl>
+              <div data-show-in="moved moved-none"><dt data-i18n="money.balance">Còn nợ</dt><dd><strong>0 đ</strong></dd></div>
+              <div data-show-in="moved-credit"><dt data-i18n="money.credit">Tiền dư của khách</dt><dd><strong>345.000 đ</strong></dd></div>
+            </dl>
+          </section>
+          <h3 class="card-title" data-i18n="money.bills">Phiếu</h3>
+          <ul class="admin-list" data-show-in="moved moved-credit">
+            <li class="admin-row list-link"><a class="row-link" href="bills.html"><span class="admin-row-name"><span data-i18n="moved.settlement">Quyết toán trả phòng</span> 02/2027 · 2.155.000 đ</span><span class="row-detail"><span class="status status-on" data-i18n="money.paid">đã trả đủ</span></span></a></li>
+            <li class="admin-row list-link"><a class="row-link" href="bills.html"><span class="admin-row-name">01/2027 · 3.000.000 đ</span><span class="row-detail"><span class="status status-on" data-i18n="money.paid">đã trả đủ</span></span></a></li>
+          </ul>
+          <ul class="admin-list" data-show-in="moved-none">
+            <li class="admin-row list-link"><a class="row-link" href="bills.html"><span class="admin-row-name">01/2027 · 3.000.000 đ</span><span class="row-detail"><span class="status status-on" data-i18n="money.paid">đã trả đủ</span></span></a></li>
+          </ul>
+          <p class="field-hint" data-show-in="moved moved-credit" data-i18n="moved.void_hint">Sai phiếu quyết toán? Hủy phiếu đó (mở phiếu, bấm Hủy phiếu): việc trả phòng cũng được hủy, tiền cọc đã lấy trả lại vào cọc.</p>
+
+          <!-- Credit return (FR-14, DEC-2). -->
+          <section class="inline-card" aria-labelledby="credit-h" data-show-in="moved-credit">
+            <h3 id="credit-h" class="card-title" data-i18n="credit.title">Trả lại tiền dư cho khách</h3>
+            <form class="stack-form" method="post" action="/contracts/c5/credit-return" data-go="moved">
+              <input type="hidden" name="request_id" value="r-3">
+              <div class="field"><label for="credit-amt" data-i18n="credit.amount">Số tiền trả lại</label>
+                <div class="money-input"><input id="credit-amt" name="amount" type="text" inputmode="numeric" autocomplete="off" aria-describedby="credit-hint" value="345.000"><span aria-hidden="true">đ</span></div>
+                <p class="field-hint" id="credit-hint" data-i18n="credit.hint">Tối đa bằng tiền dư (345.000 đ).</p></div>
+              <fieldset class="choice-group">
+                <legend data-i18n="pay.method">Trả bằng gì?</legend>
+                <label class="check-row"><input type="radio" name="method" value="cash" checked> <span data-i18n="pay.method_cash">Tiền mặt</span></label>
+                <label class="check-row"><input type="radio" name="method" value="transfer"> <span data-i18n="pay.method_transfer">Chuyển khoản</span></label>
+              </fieldset>
+              <div class="field"><label for="credit-date" data-i18n="credit.date">Ngày trả</label>
+                <input id="credit-date" name="date" type="date" value="2027-02-20" min="2027-02-16" max="2027-02-20"></div>
+              <button class="btn btn-primary" type="submit" data-i18n="credit.save">Lưu tiền trả lại</button>
+            </form>
+          </section>
+        </section>
+
+        <section class="section" aria-labelledby="moved-dep-h">
+          <h2 id="moved-dep-h" class="section-title" data-i18n="contract.deposit">Tiền cọc</h2>
+          <p class="admin-row-name"><span data-i18n="contract.deposit_held">Tiền cọc đang giữ</span>: <span data-show-in="moved">845.000 đ</span><span data-show-in="moved-credit">0 đ</span><span data-show-in="moved-none">2.000.000 đ</span></p>
+          <ul class="admin-list" data-show-in="moved">
+            <li class="admin-row">
+              <span class="admin-row-name"><span data-i18n="deposit.applied_mo">Lấy trả phiếu quyết toán</span> 2.155.000 đ</span>
+              <span class="row-detail">20/02/2027</span>
+            </li>
+            <li class="admin-row">
+              <span class="admin-row-name"><span data-i18n="deposit.received">Nhận cọc</span> 3.000.000 đ</span>
+              <span class="row-detail">05/03/2025</span>
+            </li>
+          </ul>
+
+          <!-- Refund (FR-13). -->
+          <section class="inline-card" aria-labelledby="refund-h" data-show-in="moved moved-none">
+            <h3 id="refund-h" class="card-title" data-i18n="refund.title">Hoàn cọc cho khách</h3>
+            <form class="stack-form" method="post" action="/contracts/c5/refund" data-go="moved">
+              <input type="hidden" name="request_id" value="r-2">
+              <div class="field"><label for="refund-amt" data-i18n="refund.amount">Số tiền hoàn</label>
+                <div class="money-input"><input id="refund-amt" name="amount" type="text" inputmode="numeric" autocomplete="off" aria-describedby="refund-hint" data-value-in='{"*": "845.000", "moved-none": "2.000.000"}'><span aria-hidden="true">đ</span></div>
+                <p class="field-hint" id="refund-hint" data-show-in="moved" data-i18n="refund.hint">Tối đa bằng tiền cọc đang giữ (845.000 đ).</p>
+                <p class="field-hint" data-show-in="moved-none" data-i18n="refund.hint_none">Tối đa bằng tiền cọc đang giữ (2.000.000 đ).</p></div>
+              <fieldset class="choice-group">
+                <legend data-i18n="pay.method">Trả bằng gì?</legend>
+                <label class="check-row"><input type="radio" name="method" value="cash" checked> <span data-i18n="pay.method_cash">Tiền mặt</span></label>
+                <label class="check-row"><input type="radio" name="method" value="transfer"> <span data-i18n="pay.method_transfer">Chuyển khoản</span></label>
+              </fieldset>
+              <div class="field"><label for="refund-date" data-i18n="refund.date">Ngày hoàn</label>
+                <input id="refund-date" name="date" type="date" value="2027-02-20" min="2027-02-16" max="2027-02-20"></div>
+              <button class="btn btn-primary" type="submit" data-i18n="refund.save">Lưu hoàn cọc</button>
+            </form>
+          </section>
+          <ul class="admin-list" data-show-in="moved-credit">
+            <li class="admin-row">
+              <span class="admin-row-name"><span data-i18n="deposit.refunded">Đã hoàn cọc</span> 500.000 đ · <span data-i18n="pay.method_transfer">Chuyển khoản</span></span>
+              <span class="row-detail">18/02/2027</span>
+              <form method="post" action="/contracts/c5/refund/e3/reverse"><button class="btn btn-secondary btn-small" type="submit" data-i18n="refund.reverse">Hủy lần hoàn cọc này (ghi nhầm)</button></form>
+            </li>
+          </ul>
+        </section>
+
+        <!-- Undo with no bill (FR-9, FR-16). -->
+        <section class="section" aria-labelledby="undo-h" data-show-in="moved-none">
+          <h2 id="undo-h" class="section-title" data-i18n="undo.title">Ghi nhầm ngày trả phòng?</h2>
+          <p class="field-hint" data-i18n="undo.hint">Không có phiếu quyết toán. Hủy trả phòng để hợp đồng mở lại.</p>
+          <form method="post" action="/contracts/c5/move-out/undo" data-go="refund">
+            <input type="hidden" name="move_out" value="m1">
+            <input type="hidden" name="request_id" value="r-4">
+            <button class="btn btn-secondary" type="submit" data-i18n="undo.save">Hủy trả phòng</button>
+          </form>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const messages = {
+        en: {
+          "app.name": "Rental rooms", "lang.switch": "Tiếng Việt", "lang.switch_aria": "Switch to Vietnamese (Tiếng Việt)",
+          "mo.title": "Move out", "mo.date": "Move-out day",
+          "mo.date_hint": "The day the tenant left. No rent is charged for this day.",
+          "mo.readings": "Final meter readings", "mo.electricity": "Electricity", "mo.water": "Water", "mo.previous": "Previous",
+          "mo.saved": "Saved · 50 kWh used", "mo.saved_w": "Saved · 4 m³ used",
+          "mo.day1": "Moving out on day 1: January 2027 is already billed with the final readings, so February has no rent, electricity or water. Only deductions are left, if any.",
+          "mo.deductions": "Deductions", "mo.deductions_hint": "Leave empty if none. Each one becomes a line on the bill.",
+          "mo.damage": "Damage or repairs", "mo.cleaning": "Cleaning", "mo.other_fee": "Other unpaid fee",
+          "p.months_unbilled": "Months not billed yet: 01/2027.", "p.months_unbilled_body": "Issue the earlier months' bills before moving out.",
+          "p.months_unbilled_fix": "Issue the bill for 01/2027",
+          "p.notebook_unchecked": "The old deposit isn't confirmed.", "p.notebook_unchecked_body": "Tick the box below once you have settled the old deposit in the notebook.",
+          "p.electricity_unconfirmed": "Electricity not checked.", "p.electricity_unconfirmed_body": "No EVN invoice for 02/2027 yet. Tick the box below to issue with this electricity charge anyway.",
+          "mo.settlement": "Move-out settlement bill", "mo.period": "From 01/02 to the end of 15/02/2027 (15 days)",
+          "mo.period_day1": "No day of February 2027 is charged.",
+          "line.rent": "Rent", "line.electricity": "Electricity", "line.water": "Water", "line.per_room": "per room",
+          "line.people": "people", "line.vehicles": "vehicles", "line.unchecked": "Not checked", "line.unchecked_why": "no EVN invoice yet",
+          "bill.total": "Bill total",
+          "mo.money": "Money at move-out", "mo.earlier": "Earlier bills still unpaid", "mo.balance": "Total owed after this bill",
+          "mo.held": "Deposit held in the app", "mo.apply": "Taken from the deposit", "mo.refund": "Deposit to give back",
+          "mo.owed": "Tenant still owes",
+          "mo.notebook_title": "The old deposit is in the notebook.",
+          "mo.notebook": "Settle it by hand from the notebook. The app only holds deposits received since you started using it, so the 0 đ below isn't the whole deposit.",
+          "mo.recalc": "Recalculate", "mo.stale": "The date or a deduction changed: tap “Recalculate” before moving out.",
+          "mo.notebook_box": "I settled the old deposit in the notebook", "mo.unchecked_box": "Issue with electricity not checked",
+          "mo.confirm_hint": "One tap: records the move-out, issues the settlement bill and uses the deposit to pay it. The room is free from the move-out day.",
+          "mo.confirm": "Move out and issue the bill",
+          "contract.eyebrow": "Contract", "moved.on": "Moved out on", "money.title": "Payments and debt", "money.balance": "Still owed",
+          "money.credit": "Tenant's credit", "money.bills": "Bills", "money.paid": "paid", "moved.settlement": "Move-out settlement",
+          "moved.void_hint": "Settlement bill wrong? Void it (open the bill, tap Void): the move-out is undone too, and the deposit taken goes back.",
+          "credit.title": "Give the credit back", "credit.amount": "Amount given back", "credit.hint": "At most the credit (345.000 đ).",
+          "credit.date": "Day given back", "credit.save": "Save", "pay.method": "How was it paid?", "pay.method_cash": "Cash",
+          "pay.method_transfer": "Bank transfer",
+          "contract.deposit": "Deposit", "contract.deposit_held": "Deposit held", "deposit.applied_mo": "Used for the settlement bill",
+          "deposit.received": "Deposit received", "deposit.refunded": "Deposit given back",
+          "refund.title": "Give the deposit back", "refund.amount": "Amount given back",
+          "refund.hint": "At most the deposit held (845.000 đ).", "refund.hint_none": "At most the deposit held (2.000.000 đ).",
+          "refund.date": "Day given back", "refund.save": "Save the refund", "refund.reverse": "Undo this refund (typed wrong)",
+          "undo.title": "Wrong move-out?", "undo.hint": "There is no settlement bill. Undo the move-out to open the contract again.",
+          "undo.save": "Undo the move-out"
+        }
+      };
+      // Vietnamese is what the page is written in.
+      messages.vi = {};
+      document.querySelectorAll("[data-i18n]").forEach(function (el) { messages.vi[el.dataset.i18n] = el.textContent; });
+      messages.vi["lang.switch_aria"] = "Chuyển sang tiếng Anh (English)";
+      messages.vi["lang.switch"] = "English";
+      const params = new URLSearchParams(window.location.search);
+      let state = params.get("state") || "refund";
+      let lang = params.get("lang") === "en" ? "en" : "vi";
+      if (params.get("shot") === "1") {
+        document.body.classList.remove("mockup-shell");
+        document.body.classList.add("shot-mode");
+      }
+      if (params.get("text") === "200") document.documentElement.style.fontSize = "200%";
+      function render() {
+        const dict = messages[lang];
+        document.documentElement.lang = lang;
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.querySelectorAll("[data-show-in]").forEach(function (el) {
+          el.hidden = !el.getAttribute("data-show-in").split(" ").includes(state);
+        });
+        document.querySelectorAll("[data-value-in]").forEach(function (i) {
+          const v = JSON.parse(i.dataset.valueIn);
+          i.value = v[state] !== undefined ? v[state] : (v["*"] || "");
+        });
+        const other = lang === "vi" ? "en" : "vi";
+        document.querySelectorAll("[data-lang-input]").forEach(function (i) { i.value = other; });
+        document.querySelectorAll("[data-lang-btn]").forEach(function (b) { b.setAttribute("aria-label", dict["lang.switch_aria"]); });
+        document.querySelectorAll("[data-lang-switch-label]").forEach(function (el) { el.setAttribute("lang", other); });
+        document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+          b.setAttribute("aria-pressed", b.dataset.pickState === state ? "true" : "false");
+        });
+      }
+      function go(next) {
+        state = next;
+        document.querySelectorAll("input[type=checkbox]").forEach(function (b) { b.checked = false; });
+        stale(false);
+        document.querySelectorAll("button[data-was-disabled]").forEach(function (b) { b.disabled = true; });
+        render(); window.scrollTo(0, 0);
+      }
+      document.querySelectorAll("[data-pick-state]").forEach(function (b) {
+        b.addEventListener("click", function () { go(b.dataset.pickState); });
+      });
+      document.querySelectorAll("a[href^='?state=']").forEach(function (a) {
+        a.addEventListener("click", function (e) { e.preventDefault(); go(new URLSearchParams(a.getAttribute("href")).get("state")); });
+      });
+      // A ticked box releases the move-out (FR-4): the preview shows it by enabling the button.
+      document.querySelectorAll("input[name=notebook_checked], input[name=electricity_unchecked]").forEach(function (box) {
+        box.addEventListener("change", function () {
+          document.querySelectorAll("button[disabled], button[data-was-disabled]").forEach(function (b) {
+            if (b.hidden) return;
+            b.disabled = !box.checked;
+            b.setAttribute("data-was-disabled", "");
+          });
+        });
+      });
+      // A changed date or deduction makes the preview stale: Move out waits for Recalculate (the server would answer 409).
+      const preview = document.getElementById("mo-preview");
+      function stale(on) {
+        preview.querySelector("[data-stale]").hidden = !on;
+        document.querySelectorAll("form[action$='/move-out'][method=post] button[type=submit]").forEach(function (b) {
+          if (on) { if (!b.disabled) { b.disabled = true; b.setAttribute("data-stale-off", ""); } }
+          else if (b.hasAttribute("data-stale-off")) { b.disabled = false; b.removeAttribute("data-stale-off"); }
+        });
+      }
+      preview.querySelectorAll("input[name]").forEach(function (i) { i.addEventListener("input", function () { stale(true); }); });
+      document.querySelectorAll("form").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+          e.preventDefault(); // the preview sends nothing
+          if (form.hasAttribute("data-lang-form")) { lang = lang === "vi" ? "en" : "vi"; render(); }
+          else if (form.dataset.go === "same") stale(false); // the real page reloads with the new numbers
+          else if (form.dataset.go) go(form.dataset.go);
+        });
+      });
+      render();
+      if (params.get("check") === "1") {
+        const de = document.documentElement;
+        const clipped = Array.from(document.querySelectorAll("main:not([hidden]) *")).filter(function (el) {
+          return el.offsetParent && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible";
+        }).length;
+        document.body.setAttribute("data-check", "sideways=" + (de.scrollWidth > de.clientWidth) + " clipped=" + clipped);
+      }
+    })();
+  </script>
+</body>
+</html>
