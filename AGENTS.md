@@ -8,7 +8,7 @@ A mobile-first web app for Vietnamese landlords who rent out rooms (quản lý n
 water readings, bills, and who still owes money. First user: the owner's aunt in Ho Chi Minh City, then other landlords nearby.
 **Design the data for many landlords, each with their own charging policy. Build the screens for her.**
 
-Status: rows 1 to 7 and 9 done; next is row 10 (row 8, deploy, moved last on 2026-12-25). The current state is the Status line of the latest PLAN.
+Status: rows 1 to 7, 9 and 10 done; next is row 11 (row 8, deploy, moved last on 2026-12-25). The current state is the Status line of the latest PLAN.
 
 ## Read first
 

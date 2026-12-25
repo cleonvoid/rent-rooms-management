@@ -1,6 +1,6 @@
 # INTENT-10: Move-out settlement
 
-Status: Approved 2026-12-25 (revision 2)
+Status: Done 2026-12-25 (revision 2)
 Roadmap: ROADMAP-01 row 10
 Asked by: the owner · Written: 2026-12-25 · Approved: 2026-12-25 (§5: Q-63 (c), the rest as the defaults)
 

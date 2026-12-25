@@ -1,6 +1,6 @@
 # PLAN-10: Move-out settlement
 
-Status: PROOF — all cards done; full checks, then the human checklist
+Status: Done 2026-12-25 — PROOF approved; human checks 1–2 still to do
 Approved by the owner on 2026-12-25 (revision 2): §0 as recommended, SPEC-10 revision 3, DEC-6 (a).
 Spec: docs/spec/SPEC-10.md (approved 2026-12-25, revision 2; revision 3 asked here)
 Branch: `feat/10-move-out`
@@ -146,11 +146,44 @@ Rough time: 12–16 hours of agent time, plus the waits at six stops.
 
 ## 6. PROOF log (step 5)
 
-- Checks: [ ]
+Run on 2026-12-25 on `b53196e` (no code changed since).
+
+- Page review: done in C-10-007, two subagent rounds at 360 px against the C-10-003 mock-up, both languages; fixes and what is
+  left are in its card. AC-16 sizes captured after it: move-out page (not checked, notebook) and moved-out contract at 360×680,
+  768×1024 and 1024×768, vi and en, 18 captures in `screenshots/c10-007/sizes/` (ignored, not committed). No overflow or broken
+  layout; at 768 and 1024 the page keeps the single narrow column, as the other pages.
+- Checks:
+  - `go vet ./...` and `gofmt -l .` → no output.
+  - `go test -shuffle=on -count=1 ./...` → `ok` for acceptance (54.4 s), cmd/server, internal/auth, internal/vietqr and
+    internal/web.
+  - `go test -race -shuffle=on -count=1 ./...` → `ok` (acceptance 218.1 s), the same packages; exit 0.
+  - Development database migrated to 13 with `cmd/admin migrate` (`migrated`; `goose_db_version` max 13).
+- Real calls (development server on `127.0.0.1:8095`, real clock 25/12/2026; test landlord A from row 7, invented names and
+  number, password reset with `cmd/admin reset-password`; notebook mode; P1 existing contract, rent 3.000.000, December unbilled):
+  - Final readings through `POST /readings` (the page's own call): electricity 1.000 → 1.120, water 100 → 106 → `saved` each.
+  - Preview on 25/12 with cleaning 200.000: rent `3.000.000 đ × 24/31 ngày` 2.322.581, electricity 120 × 3.500 = 420.000, water
+    6 × 18.000 = 108.000, rubbish 20.000, cleaning 200.000; total 3.070.581 = the hand sum. Problems `electricity_unconfirmed`
+    (no December invoice) and `notebook_unchecked`; the notebook line, held in the app 0 đ, no old deposit amount.
+  - Move out without the boxes → 409 `not_ready`; with both → 303 to the contract; the same request again → 303, still one
+    `move_outs` row (25/12, `notebook_checked` true) and one `settlement` bill 3.070.581; the same request id with cleaning
+    300.000 → 409 `request_reused`. Contract page: `data-moved-out`, the settlement link.
+  - Refund 1.000 with 0 held → 409 with the alert.
+  - P1 is left moved out on the development database (undo on its page puts it back).
+- Attack (access and personal data):
+  - Signed out GET move-out and POST refund → 303 `/login`; cross-site POST refund with A's session → 403; a malformed contract
+    id → 404.
+  - Landlord A with B's contract, settlement, refund entry and credit-return payment ids on all 8 new routes → 404 and B's
+    data unchanged (`TestMoveOutIsolation`); signed out → `/login`, Admin → 404, cross-site → 403 on the same routes
+    (`TestMoveOutNeedLandlord`), both over real HTTPS.
+  - Server log of the run above: one line, no phone, name or ID number. `TestMoveOutNoPersonalData` checks the server log and
+    the activity log of a full move-out.
+- ACs: AC-1 … AC-15 pass (the tests in §1, all green in the runs above, plus the real calls). AC-16 passes on the page review
+  and the size captures, with the gaps listed in C-10-007 (electricity "Not checked" sits under the bill lines, not in the
+  electricity line; the issued settlement page shows no rent working); her devices are human check 1.
+  **Open:** iOS Safari (the date picker's `change` event) is not tried on a real device; human check 1 covers it.
+
 - Human checks (only a person can do them) · Result: [blank until the owner reports it]
   1. On her iPad and a 360 px phone, both languages: a mid-month move-out with final readings, a deduction and a refund, read
      against a hand calculation.
   2. A notebook-mode contract: the move-out page never shows a deposit amount for the old deposit.
-- Attack: [ ]
-- Every AC: [ ]
-- Result: [ ]
+- Result: Approved by the owner on 2026-12-25 (human checks 1–2 still to do)

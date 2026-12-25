@@ -1,6 +1,6 @@
 # SPEC-10: Move-out settlement
 
-Status: Approved 2026-12-25 (revision 2: the owner's review of revision 1 applied)
+Status: Done 2026-12-25 (revision 2: the owner's review of revision 1 applied)
 Approved by the owner on 2026-12-25: DEC-1 (a), DEC-2 (a), DEC-3 (a), DEC-4 (a), DEC-5 (a); §4 as proposed.
 Revision 3 (corrections C1–C5 from the PLAN-10 review, approved with PLAN-10 on 2026-12-25; DEC-6 (a); C6 approved with C-10-003): see §9.
 Intent: docs/intent/INTENT-10.md (approved 2026-12-25, revision 2; Q-63 (c), Q-64 to Q-72 as the defaults)
