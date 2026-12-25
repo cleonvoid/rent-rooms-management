@@ -22,6 +22,7 @@ Status: Draft, 2026-12-22. An answered question moves to the bottom table with i
 
 | Date | Question | Answer |
 |---|---|---|
+| 2026-12-25 | Q-63 to Q-72 · Row 10 (move-out electricity, fees, deductions, unbilled months, deposit refund, credit, voiding, move-out date, paper settlements, overrides) | Q-63: (c), the settlement issues with flat electricity "not checked"; the rest as the defaults in [INTENT-10](intent/INTENT-10.md) §5 |
 | 2026-12-25 | Q-11, Q-59 to Q-62 · Row 9 (page language, bank details per building, QR amount, transfer message, link lifetime) | Defaults approved as written in [INTENT-09](intent/INTENT-09.md) §5 |
 | 2026-12-25 | Q-45 to Q-51 · Row 7 gaps (paying ahead, payment dates, no free-text note, applying deposits, adjustments below 0, who is on Who owes, earlier debt on the bill page) | Defaults approved as written in [INTENT-07](intent/INTENT-07.md) §5 |
 | 2026-12-24 | Q-44 · Fixed fees (per room, per person, per vehicle) in a move-in month? | Full price, not prorated (owner; SPEC-06 DEC-3) |
