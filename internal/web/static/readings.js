@@ -143,7 +143,7 @@
     // Refused: never retried (FR-11). A read-only, locked or gone cell can't be saved, so the copy goes and her number stays on
     // screen with the reason; a refused typo stays on the device, marked, until she corrects it.
     if (status === 409 && (j.status === "read_only" || j.status === "locked")) {
-      c.refused = T["reason" + (j.reason || "").replace(/^./, function (x) { return x.toUpperCase(); })] || T.reasonBilled;
+      c.refused = T["reason" + (j.reason || "").replace(/(^|_)(.)/g, function (_, __, x) { return x.toUpperCase(); })] || T.reasonBilled;
       drop(c.key);
     } else if (status === 404) { c.refused = T.gone; drop(c.key); }
     else if (status === 422) { c.refused = T.invalid; e.refused = "invalid"; store(c.key, e); }
@@ -166,6 +166,7 @@
     drop(c.key);
     shown(c, j);
     counts();
+    main.dispatchEvent(new CustomEvent("readings:saved", { bubbles: true })); // the move-out page recalculates (SPEC-10 C5)
   }
 
   // shown puts a confirmed reply on the cell: the state line and the warnings, from the server's numbers.
@@ -295,6 +296,7 @@
     });
     const count = document.querySelector("[data-left]");
     if (count) count.textContent = left ? plural("left", left) : T.done;
+    main.dispatchEvent(new CustomEvent("readings:state", { bubbles: true, detail: { busy: pending + torn.length } }));
   }
 
   // ---- retries: load, a timer, online, the page shown again ----

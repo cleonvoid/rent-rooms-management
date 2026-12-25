@@ -22,8 +22,7 @@ package acceptance
 //     (reason) → 303 /bills/{id}. GET /bills/{id}/void lists the adjustments with data-adjustment.
 //   - Home, after setup: data-bills-month="YYYY-MM", data-bills-ready="N" and data-bills-waiting="N"; or
 //     data-bills="all_issued" or data-bills="none". Before setup: none of these.
-//   - Room and Contract pages: each bill data-bill-link="{bill id}". The move-out page: each live bill data-live-bill="{id}"
-//     and a hidden seen_bills.
+//   - Room and Contract pages: each bill data-bill-link="{bill id}".
 //   - A refusal: 409 or 422 with data-reason="{reason}"; a refused form keeps what she typed.
 //   - Money is typed with dot grouping (1.250.000, -50.000).
 
@@ -170,36 +169,18 @@ func TestBillRoutes(t *testing.T) {
 	wantIn(t, r, `data-reason="voided"`)
 }
 
-// AC-16: the move-out page lists live bills; a bill issued after it was shown makes the settlement 409.
+// AC-16: a contract with a live bill can't be cancelled. The paper move-out page and its stale-bill guard are retired
+// (SPEC-10 FR-17); the move-out's own guard is its fingerprint (moveout_test.go).
 func TestMoveOutPageBills(t *testing.T) {
 	s := newServer(t, opts{clock: at(2027, 2, 3)})
 	h, b := webHouse(t, s)
-	path := "/contracts/" + h.c.id + "/move-out"
-	before := b.get(path)
 	ids := issuedIDs(issueOnPage(t, b, "2027-01"))
 	if len(ids) != 1 {
 		t.Fatalf("issued %v, want C", ids)
 	}
-	wantIn(t, b.get(path), `data-live-bill="`+ids[0]+`"`)
 	cancel := b.send("/contracts/"+h.c.id+"/cancel", url.Values{"reason": {"entered_by_mistake"}})
 	wantStatus(t, cancel, http.StatusConflict)
 	wantIn(t, cancel, messages(t, "vi")["contract.error_bill_live"])
-	r := b.send(path, url.Values{"request_id": {attr(t, before, `name="request_id" value`)}, "moved_out_on": {"2027-02-15"},
-		"seen_held": {attr(t, before, `name="seen_held" value`)}, "seen_entry": {attr(t, before, `name="seen_entry" value`)},
-		"seen_bills": {attr(t, before, `name="seen_bills" value`)}})
-	wantStatus(t, r, http.StatusConflict)
-	// An adjustment since the page was shown is stale too (FR-22); a fresh page settles.
-	settle := func(page resp) resp {
-		return b.send(path, url.Values{"request_id": {attr(t, page, `name="request_id" value`)}, "moved_out_on": {"2027-02-15"},
-			"seen_held": {attr(t, page, `name="seen_held" value`)}, "seen_entry": {attr(t, page, `name="seen_entry" value`)},
-			"seen_bills": {attr(t, page, `name="seen_bills" value`)}})
-	}
-	shown := b.get(path)
-	bill := b.get("/bills/" + ids[0])
-	wantRedirect(t, b.send("/bills/"+ids[0]+"/adjustments", url.Values{"request_id": {attr(t, bill, `name="request_id" value`)},
-		"amount": {"-10.000"}, "reason": {bills.AdjustDiscount}}), "/bills/"+ids[0])
-	wantStatus(t, settle(shown), http.StatusConflict)
-	wantRedirect(t, settle(b.get(path)), "/contracts/"+h.c.id)
 }
 
 // plainHouse is a building with only a per-room fee, and one existing contract, for l from first.

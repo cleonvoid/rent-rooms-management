@@ -31,18 +31,22 @@
         {{range .Adjustments}}<li class="bill-line" data-adjustment="{{.ID}}"><span class="bill-line-what"><span>{{t (print "adj." .Reason)}}</span><span class="bill-line-calc">{{date .At}}</span></span><span class="bill-line-amount">{{signed .Amount}}</span></li>
         {{end}}
       </ul>{{end}}
-      {{if .Live}}<form class="stack-form" method="post" action="/bills/{{.ID}}/void">
-        <fieldset class="choice-group">
-          <legend>{{t "void.reason"}}</legend>
-          {{$r := .Form.V "reason"}}{{range list "wrong_reading" "wrong_terms" "issued_by_mistake"}}
-          <label class="check-row"><input type="radio" name="reason" value="{{.}}"{{if eq . $r}} checked{{end}}> <span>{{t (print "void." .)}}</span></label>{{end}}
-        </fieldset>
-        <p class="field-hint">{{t "void.note"}}</p>
-        <button class="btn btn-danger" type="submit">{{t "void.confirm"}}</button>
-      </form>{{end}}
+      {{if .Live}}{{template "void-form" .}}{{end}}
       <div class="link-row"><a href="/bills/{{.ID}}">{{t "void.keep"}}</a></div>
     </main>
   </div>
 </div>
 </body>
 </html>
+
+{{/* . is a billView: the void form; a settlement's carries a request id and undoes the move-out (SPEC-10 FR-16). */}}
+{{define "void-form"}}<form class="stack-form" method="post" action="/bills/{{.ID}}/void">
+  <input type="hidden" name="request_id" value="{{rid}}">
+  <fieldset class="choice-group">
+    <legend>{{t "void.reason"}}</legend>
+    {{$r := .Form.V "reason"}}{{$known := or (eq $r "wrong_terms") (eq $r "issued_by_mistake")}}{{range list "wrong_reading" "wrong_terms" "issued_by_mistake"}}
+    <label class="check-row"><input type="radio" name="reason" value="{{.}}"{{if or (eq . $r) (and (eq . "wrong_reading") (not $known))}} checked{{end}}> <span>{{t (print "void." .)}}</span></label>{{end}}
+  </fieldset>
+  <p class="field-hint">{{if .Settlement}}{{t "void.settlement_note"}}{{else}}{{t "void.note"}}{{end}}</p>
+  <button class="btn btn-danger" type="submit">{{t "void.confirm"}}</button>
+</form>{{end}}

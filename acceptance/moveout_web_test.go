@@ -184,3 +184,17 @@ func TestMoveOutNeedLandlord(t *testing.T) {
 	payment := one(t, s.env, `SELECT id::text FROM payments WHERE contract_id = $1`, c)
 	needLandlord(t, s, b, h.l.ID, moRoutes(t, c, bill, entry, payment))
 }
+
+// C-10-007 review: a stale reverse form for a received deposit on a moved-out contract says why (409 with the message on
+// top, not a silent page); the language switch on the move-out page keeps the date and deductions she picked.
+func TestMovedOutStaleForms(t *testing.T) {
+	s, _, b, c := moWebHouse(t)
+	path := "/contracts/" + c
+	page := b.get(path + "/move-out?date=2027-02-16&cleaning=150.000")
+	wantIn(t, page, `value="/contracts/`+c+`/move-out?date=2027-02-16&amp;cleaning=150.000"`)
+	wantRedirect(t, b.send(path+"/move-out", moForm(t, b, c, "2027-02-16")), path)
+	received := one(t, s.env, `SELECT id::text FROM deposit_entries WHERE contract_id = $1 AND type = 'received'`, c)
+	r := b.send(path+"/deposits/"+received+"/reverse", url.Values{"request_id": {newUUID(t, nil)}, "on": {"2027-02-20"}})
+	wantStatus(t, r, http.StatusConflict)
+	wantIn(t, r, `role="alert"`, messages(t, "vi")["contract.error_moved_out"])
+}

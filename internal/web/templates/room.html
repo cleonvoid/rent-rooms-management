@@ -52,7 +52,7 @@
         <ul class="admin-list">
           {{range .Earlier}}<li class="admin-row list-link"><a class="row-link" href="/contracts/{{.ID}}">
             <span class="admin-row-name">{{range $i, $n := .Names}}{{if eq $i 0}}{{$n}}{{end}}{{end}}</span>
-            <span class="row-detail">{{date .Start}}{{if not .MovedOut.IsZero}} {{"–"}} {{date .MovedOut}}{{end}} {{"·"}} {{if .Cancelled}}<span>{{t "contract.cancelled_tag"}}</span>{{else if .Coming}}<span>{{t "room.status_coming"}}</span>{{else}}<span>{{t "contract.settled_tag"}}</span>{{end}}</span>
+            <span class="row-detail">{{date .Start}}{{if not .MovedOut.IsZero}} {{"–"}} {{date .MovedOut}}{{end}} {{"·"}} {{if .Cancelled}}<span>{{t "contract.cancelled_tag"}}</span>{{else if .Coming}}<span>{{t "room.status_coming"}}</span>{{else if .Paper}}<span>{{t "contract.settled_tag"}}</span>{{else}}<span>{{t "moved.tag"}}</span>{{end}}</span>
           </a></li>{{end}}
         </ul>
       </section>{{end}}

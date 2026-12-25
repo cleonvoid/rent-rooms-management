@@ -245,6 +245,8 @@ body {
   gap: var(--space-3);
 }
 
+.stack-form.no-grow { flex: none; } /* a page with several forms: none stretches to fill the screen */
+
 .field {
   display: flex;
   flex-direction: column;
@@ -406,6 +408,14 @@ body {
 .btn-primary:active {
   background-color: var(--primary-active);
   border-color: var(--primary-active);
+}
+
+/* Row 10: the move-out button waits for a box or a fix; muted, not hidden, so she sees what it waits for. */
+.btn:disabled, .btn:disabled:hover {
+  background-color: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--ink-muted);
+  cursor: not-allowed;
 }
 
 .btn-secondary {
@@ -1218,6 +1228,7 @@ form > .field-hint + .btn { margin-top: var(--space-2); }
 .bill-line-what { min-width: 0; font-weight: 600; }
 .bill-line-calc { display: block; font-weight: 400; color: var(--ink-muted); overflow-wrap: anywhere; }
 .bill-line-amount, .bill-mini li > span:last-child { white-space: nowrap; font-weight: 600; }
+.bill-sum > span:last-child { white-space: nowrap; } /* an amount never splits from its đ */
 .bill-sum { margin: 0; display: flex; justify-content: space-between; gap: var(--space-3); padding-block-start: var(--space-2); border-top: 2px solid var(--ink); font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .bill-more > summary { font-weight: 600; color: var(--primary); min-height: 48px; display: flex; align-items: center; cursor: pointer; }
 .bill-more[open] > summary { margin-block-end: var(--space-2); }

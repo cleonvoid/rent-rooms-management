@@ -595,11 +595,15 @@ type billView struct {
 	Older    int64                // what live bills of earlier months still owe
 	Balance  int64                // the contract's
 	Closed   bool                 // contract cancelled or settled on paper: no payment button (FR-13)
+	// SPEC-10 FR-12, FR-16: a settlement is voided with a request id, which undoes the move-out; a moved-out contract's
+	// monthly bill can't be voided or adjusted.
+	Settlement, MovedOut bool
 	// SPEC-09 FR-3 to FR-5, a live bill on her page: data-share none, live or no-public-url; the link; a refused share's key.
 	Share, Link, ShareAlert string
 }
 
 func (v billView) Live() bool   { return v.VoidedAt.IsZero() }
+func (v billView) Frozen() bool { return v.MovedOut && !v.Settlement } // FR-12: undo the move-out to correct it
 func (v billView) ToPay() int64 { return v.Total + v.Adjusted }
 
 var adjustReasons = []string{bills.AdjustDiscount, bills.AdjustFeeWaived, bills.AdjustRentCorrection, bills.AdjustWaterCorrection, bills.AdjustOtherFee}
@@ -637,6 +641,10 @@ func billStatus(r *http.Request, tx pgx.Tx, id string) (billView, error) {
 	v := billView{Issued: b, Month: billing.Date(b.Period.From.Year(), b.Period.From.Month(), 1)}
 	for _, x := range b.Adjustments {
 		v.Adjusted += x.Amount
+	}
+	if err := tx.QueryRow(r.Context(), `SELECT b.type = 'settlement', contract_moved_out(b.contract_id) FROM bills b WHERE b.id = $1`, id).
+		Scan(&v.Settlement, &v.MovedOut); err != nil {
+		return v, err
 	}
 	if !v.Live() {
 		return v, nil
@@ -685,7 +693,7 @@ func (a *app) showVoid(w http.ResponseWriter, r *http.Request, s session, f form
 func (a *app) voidBill(w http.ResponseWriter, r *http.Request, s session) {
 	id := r.PathValue("id")
 	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
-		return "/bills/" + id, billsError(bills.Void(r.Context(), tx, id, r.PostFormValue("reason")))
+		return "/bills/" + id, a.voidAny(r, tx, id)
 	}, a.showVoid)
 }
 
@@ -701,35 +709,4 @@ func (a *app) adjustBill(w http.ResponseWriter, r *http.Request, s session) {
 			Reason: r.PostFormValue("reason"), Amount: amount})
 		return "/bills/" + id, billsError(err)
 	}, a.showBill)
-}
-
-// liveBills is a contract's live bills with what each still asks, for the move-out page (FR-22).
-func liveBills(r *http.Request, tx pgx.Tx, contractID string) ([]billView, error) {
-	list, err := bills.ForContract(r.Context(), tx, contractID)
-	if err != nil {
-		return nil, err
-	}
-	var out []billView
-	for _, b := range list {
-		if !b.VoidedAt.IsZero() {
-			continue
-		}
-		v := billView{Issued: b, Month: b.Period.From}
-		if err := tx.QueryRow(r.Context(), `SELECT coalesce(sum(amount), 0)::bigint, count(*)::int FROM adjustments WHERE bill_id = $1`, b.ID).Scan(&v.Adjusted, &v.Count); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, nil
-}
-
-// seenBills is the move-out page's guard: each live bill with its total, adjustments' sum and count, sorted, as one value, so
-// a new bill or a new adjustment since the page was shown makes it stale (FR-22).
-func seenBills(list []billView) string {
-	ids := make([]string, 0, len(list))
-	for _, b := range list {
-		ids = append(ids, fmt.Sprintf("%s:%d:%d:%d", b.ID, b.Total, b.Adjusted, b.Count))
-	}
-	slices.Sort(ids)
-	return strings.Join(ids, ",")
 }

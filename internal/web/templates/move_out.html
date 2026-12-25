@@ -1,40 +1,103 @@
 <!doctype html>
 <html lang="{{lang}}">
 <head>
-{{template "settings-head" .Room.Name}}
+{{template "settings-head" (print (t "mo.title") " · " .Room.Name)}}
 </head>
 <body>
 <div class="page">
   {{template "topbar" (bar "app.name" .Back)}}
   <div class="page-body">
-    <main class="main">
-      <a class="back-link" href="/contracts/{{.ID}}"><span aria-hidden="true">{{"‹"}}</span><span>{{t "contract.eyebrow"}}</span></a>
-      <h1 class="page-title"><span>{{t "contract.move_out"}}</span> {{.Room.Name}}</h1>
-      {{template "page-alert" .Alert}}
-      <div class="alert alert-warn" role="note">
-        <svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h12v17H6a2 2 0 0 0-2 2"></path></svg>
-        <p>{{t "move_out.note"}}</p>
+    {{$f := .Form}}<main class="main" data-contract="{{.ID}}"{{if .Cells}} data-month="{{.Month.Format "2006-01"}}" data-landlord="{{.LandlordID}}"{{end}}>
+      <a class="back-link" href="/contracts/{{.ID}}"><span aria-hidden="true">{{"‹"}}</span>{{.Room.Name}}</a>
+      <div class="page-header">
+        <p class="eyebrow">{{.Room.Name}}{{if .Title}} {{"·"}} {{.Title}}{{end}}</p>
+        <h1 class="page-title">{{t "mo.title"}}</h1>
       </div>
-      <ul class="admin-list">
-        <li class="admin-row" data-line="deposit-app"><span class="admin-row-name">{{t "move_out.deposit_app"}}</span><span class="row-detail"><strong>{{money .Dep.Held}}</strong></span></li>
-        <li class="admin-row" data-line="deposit-notebook"{{if eq .Dep.Opening "missing"}} data-opening="missing"{{end}}><span class="admin-row-name">{{t "move_out.deposit_notebook"}}</span><span class="row-detail">{{if .Dep.Notebook}}{{t "move_out.notebook_check"}}{{else if eq .Dep.Opening "missing"}}<strong>{{t "move_out.opening_missing"}}</strong>{{else}}{{t "move_out.notebook_none"}}{{end}}</span></li>
-        {{if .Bills}}{{range .Bills}}<li class="admin-row list-link" data-live-bill="{{.ID}}"><a class="row-link" href="/bills/{{.ID}}"><span class="admin-row-name">{{tf "bills.of_month" (month .Month)}}</span><span class="row-detail"><strong>{{money .ToPay}}</strong>{{if .Adjusted}} {{"·"}} <span>{{t "bill.total"}}</span> {{money .Total}}{{","}} <span>{{t "move_out.adjusted"}}</span> {{signed .Adjusted}}{{end}}</span></a></li>
-        {{end}}{{end}}
-        <li class="admin-row" data-line="balance" data-balance="{{.Acct.Balance}}"><span class="admin-row-name">{{if lt .Acct.Balance 0}}{{t "money.credit"}}{{else}}{{t "move_out.balance"}}{{end}}</span><span class="row-detail">{{if eq .Acct.Balance 0}}{{if .Bills}}{{t "money.nothing"}}{{else}}{{t "move_out.no_bills"}}{{end}}{{else}}<strong class="amount">{{if lt .Acct.Balance 0}}{{money (neg .Acct.Balance)}}{{else}}{{money .Acct.Balance}}{{end}}</strong>{{end}}</span></li>
-      </ul>
-      {{if not .Closed}}<form class="stack-form" method="post" action="/contracts/{{.ID}}/move-out" novalidate>
+      {{if .Alert}}<div class="alert alert-error" role="alert" data-reason="{{.Reason}}">{{template "error-icon"}}<p>{{tf .Alert $f.Arg}}</p></div>
+      {{else if $f.Field}}<div class="alert alert-error" role="alert" data-reason="{{.Reason}}">{{template "error-icon"}}<p>{{t "form.not_saved"}}</p></div>{{end}}
+
+      {{/* What the preview is for (C6): the date and the deductions, sent by Recalculate. */}}
+      <form class="stack-form no-grow" id="mo-preview" method="get" action="/contracts/{{.ID}}/move-out" novalidate>
+        <div class="field"><label for="mo-date">{{t "mo.date"}}</label>
+          <p class="field-hint" id="mo-date-hint">{{t "mo.date_hint"}}</p>
+          {{if $f.Bad "date"}}<p class="field-error" id="mo-date-err">{{tf $f.Key $f.Arg}}</p>{{end}}
+          <input id="mo-date" name="date" type="date" max="{{today}}" value="{{$f.V "date"}}" aria-describedby="mo-date-hint{{if $f.Bad "date"}} mo-date-err{{end}}"{{if $f.Bad "date"}} aria-invalid="true"{{end}}></div>
+      </form>
+
+      {{if .Cells}}<section class="section" aria-labelledby="mo-read-h">
+        <h2 id="mo-read-h" class="section-title">{{t "mo.readings"}}</h2>
+        {{template "readings-text" .Month}}
+        {{template "readings-alerts"}}
+        {{template "readings-pending"}}
+        <div class="reading-row" data-row="{{.ID}}"><div class="reading-cells">{{range .Cells}}{{template "reading-cell" .}}{{end}}</div></div>
+      </section>{{else if and .S .S.Month.IsZero}}<p class="field-hint" data-day1>{{t "mo.day1"}}</p>{{end}}
+
+      <section class="section" aria-labelledby="mo-ded-h">
+        <h2 id="mo-ded-h" class="section-title">{{t "mo.deductions"}}</h2>
+        <p class="field-hint">{{t "mo.deductions_hint"}}</p>
+        {{range list "damage" "cleaning" "other_fee"}}<div class="field"><label for="mo-{{.}}">{{t (print "line.deduction_" .)}}</label>
+          {{if $f.Bad .}}<p class="field-error" id="mo-{{.}}-err">{{t $f.Key}}</p>{{end}}
+          <div class="money-input"><input id="mo-{{.}}" name="{{.}}" form="mo-preview" type="text" inputmode="numeric" autocomplete="off" value="{{$f.V .}}"{{if $f.Bad .}} aria-invalid="true" aria-describedby="mo-{{.}}-err"{{end}}><span aria-hidden="true">{{"đ"}}</span></div></div>
+        {{end}}
+        <p class="field-hint" data-stale hidden>{{t "mo.stale"}}</p>
+        <button class="btn btn-secondary" type="submit" form="mo-preview">{{t "mo.recalc"}}</button>
+      </section>
+
+      {{with .S}}{{$s := .}}<form class="stack-form no-grow" method="post" action="/contracts/{{$.ID}}/move-out" novalidate data-move-out data-hard="{{$.Hard}}" data-ready="{{if .Ready}}yes{{else}}no{{end}}">
         <input type="hidden" name="request_id" value="{{rid}}">
-        <input type="hidden" name="seen_held" value="{{.Dep.Held}}">
-        <input type="hidden" name="seen_entry" value="{{.Dep.LastEntryID}}">
-        <input type="hidden" name="seen_bills" value="{{.Seen}}">
-        {{if .Form.Field}}{{template "form-alert" .Form}}{{end}}
-        {{template "field" (field .Form "m-out" "moved_out_on" "move_out.date" "date" "hint=move_out.date_hint")}}
-        <div class="action-footer">
-          <button class="btn btn-primary" type="submit">{{t "move_out.confirm"}}</button>
-        </div>
+        <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+        <input type="hidden" name="date" value="{{iso $.In.MoveOut}}">
+        {{range list "damage" "cleaning" "other_fee"}}<input type="hidden" name="{{.}}" value="{{$f.V .}}">
+        {{end}}
+
+        {{range $.Problems}}<p class="bill-problem" data-problem="{{.Code}}"><strong>{{if .KindKey}}{{tf .Key (t .KindKey)}}{{else}}{{tf .Key .Arg}}{{end}}</strong>
+          {{- if .DetailKey}} <span>{{t .DetailKey}}</span>{{end}}
+          {{- if .Body}} <span>{{t .Body}}</span>{{end}}
+          {{- if eq .Code "electricity_unconfirmed"}}{{range $.Unchecked}} <span>{{t .}}</span>{{end}}{{end}}
+          {{- if .Fix}} <a href="{{.Fix}}">{{t .FixKey}}</a>{{end}}</p>
+        {{end}}
+
+        <section class="section" aria-labelledby="mo-bill-h">
+          <h2 id="mo-bill-h" class="section-title">{{t "mo.settlement"}}</h2>
+          <div class="inline-card bill-card"{{if .Bill}}{{if .Bill.Priced}} data-settlement-total="{{.Bill.Total}}"{{end}}{{else}} data-settlement="none"{{end}}>
+            {{if .Month.IsZero}}<p class="row-detail">{{tf "mo.period_none" (month $.In.MoveOut)}}</p>
+            {{else}}<p class="row-detail">{{printf (t "mo.period") (date .Bill.Period.From) (date $.Last) $.Days}}</p>
+            {{with $.RentCalc}}<p class="row-detail" data-rent-calc>{{printf (t "mo.rent_calc") (money .Rent) .Days .MonthDays}}</p>{{end}}{{end}}
+            {{if .Bill}}{{template "bill-lines" .Bill.Lines}}
+            {{if .Unchecked}}<p class="bill-line-calc status-warn" data-unchecked><strong>{{t "mo.unchecked"}}</strong>{{":"}}{{range $.Unchecked}} <span>{{t .}}</span>{{end}}</p>{{end}}
+            <p class="bill-sum"><span>{{t "bill.total"}}</span><span>{{if .Bill.Priced}}{{money .Bill.Total}}{{else}}{{t "bills.no_total"}}{{end}}</span></p>
+            {{else}}<p class="muted">{{t "mo.no_bill"}}</p>{{end}}
+          </div>
+        </section>
+
+        {{if eq $.Opening "missing"}}<div class="alert alert-warn" role="note" data-opening="missing">{{template "error-icon"}}<p>{{t "deposit.opening_missing"}}</p></div>{{end}}
+        {{if .Notebook}}<div class="alert alert-warn" role="note" data-notebook="yes">{{template "error-icon"}}
+          <p><strong>{{t "mo.notebook_title"}}</strong> <span>{{t "mo.notebook"}}</span></p>
+        </div>{{end}}
+        {{if and .Bill (not .Bill.Priced)}}<p class="muted" data-money-wait>{{t "mo.money_wait"}}</p>
+        {{else}}<section class="inline-card bill-card" aria-labelledby="mo-money-h" data-apply="{{.Apply}}" data-refund="{{.Refund}}" data-owed="{{.Owed}}" data-credit="{{.Credit}}">
+          <h2 id="mo-money-h" class="card-title">{{t "mo.money"}}</h2>
+          <ul class="bill-lines">
+            {{if gt $.Earlier 0}}<li class="bill-line"><span class="bill-line-what">{{t "mo.earlier"}}</span><span class="bill-line-amount">{{money $.Earlier}}</span></li>
+            {{else if lt $.Earlier 0}}<li class="bill-line" data-earlier-credit><span class="bill-line-what">{{t "mo.earlier_credit"}}</span><span class="bill-line-amount">{{"−"}} {{money (neg $.Earlier)}}</span></li>{{end}}
+            {{if ge .Balance 0}}<li class="bill-line"><span class="bill-line-what">{{t "mo.balance"}}</span><span class="bill-line-amount">{{money .Balance}}</span></li>{{end}}
+            <li class="bill-line"><span class="bill-line-what">{{t "mo.held"}}</span><span class="bill-line-amount">{{money .Held}}</span></li>
+            {{if gt .Apply 0}}<li class="bill-line"><span class="bill-line-what">{{t "mo.apply"}}</span><span class="bill-line-amount">{{"−"}} {{money .Apply}}</span></li>{{end}}
+          </ul>
+          {{if gt .Refund 0}}<p class="bill-sum"><span>{{t "mo.refund"}}</span><span>{{money .Refund}}</span></p>{{end}}
+          {{if gt .Owed 0}}<p class="bill-sum"><span>{{t "mo.owed"}}</span><span>{{money .Owed}}</span></p>{{end}}
+          {{if gt .Credit 0}}<p class="bill-sum"><span>{{t "mo.credit"}}</span><span>{{money .Credit}}</span></p>{{end}}
+        </section>{{end}}
+
+        {{if .Notebook}}<label class="check-row"><input type="checkbox" name="notebook_checked" value="1"{{if eq ($f.V "notebook_checked") "1"}} checked{{end}}> <span>{{t "mo.notebook_box"}}</span></label>{{end}}
+        {{if .Unchecked}}<label class="check-row"><input type="checkbox" name="electricity_unchecked" value="1"{{if eq ($f.V "electricity_unchecked") "1"}} checked{{end}}> <span>{{t "mo.unchecked_box"}}</span></label>{{end}}
+        <p class="field-hint">{{t "mo.confirm_hint"}}</p>
+        <button class="btn btn-primary" type="submit"{{if gt $.Hard 0}} disabled{{end}}>{{t "mo.confirm"}}</button>
       </form>{{end}}
     </main>
   </div>
 </div>
+<script src="/static/move-out.js"></script>
+{{if .Cells}}<script src="/static/readings.js"></script>{{end}}
 </body>
 </html>

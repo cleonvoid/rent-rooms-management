@@ -18,6 +18,9 @@
         {{template "ok-icon"}}
         <p><span>{{tf "contract.settled_note" (date .Dep.SettledOn)}}</span> <span>{{t "contract.settled_frozen"}}</span></p>
       </div>{{end}}
+      {{with .MovedOut}}<p class="status status-off" data-moved-out="{{iso .On}}">{{tf "moved.note" (date .On)}}</p>
+      {{if .BillID}}<div class="link-row"><a href="/bills/{{.BillID}}">{{t "moved.settlement_link"}}</a></div>{{end}}
+      {{if $v.Dep.Notebook}}<div class="alert alert-warn" role="note" data-notebook="yes">{{template "error-icon"}}<p><strong>{{t "mo.notebook_title"}}</strong> <span>{{t "moved.notebook"}}</span></p></div>{{end}}{{end}}
       {{if .Dep.Cancelled}}<div class="alert alert-warn" role="status">
         {{template "error-icon"}}
         <p>{{t "contract.cancelled_note"}}</p>
@@ -40,8 +43,8 @@
             <span class="row-detail">{{template "span" .}}</span>
           </a></li>{{end}}
         </ul>
-        {{if and (not .Closed) (not .OccupantsNext.IsZero)}}{{template "withdraw" (withdrawOf .ID "occupants" .OccupantsNext "contract.withdraw_occupants")}}{{end}}
-        {{if not .Closed}}<details class="inline-card" id="occupants"{{if eq .FormName "occupants"}} open{{end}}>
+        {{if and (not .Frozen) (not .OccupantsNext.IsZero)}}{{template "withdraw" (withdrawOf .ID "occupants" .OccupantsNext "contract.withdraw_occupants")}}{{end}}
+        {{if not .Frozen}}<details class="inline-card" id="occupants"{{if eq .FormName "occupants"}} open{{end}}>
           <summary>{{t "contract.add_tenant"}}</summary>
           {{$f := .F "occupants"}}<form class="stack-form" method="post" action="/contracts/{{.ID}}/occupants#occupants" novalidate>
             <input type="hidden" name="request_id" value="{{rid}}">
@@ -91,11 +94,11 @@
         <h2 id="terms-h" class="section-title">{{t "contract.terms"}}</h2>
         <ul class="admin-list">
           {{range .Rents}}<li class="admin-row"><span class="admin-row-name">{{money .Value}}</span><span class="row-detail">{{template "span" .}}</span>
-            {{if and (not $v.Closed) .To.IsZero (.From.After $v.Today) (.From.After $v.Start)}}{{template "withdraw" (withdrawOf $v.ID "rent" .From "contract.withdraw")}}{{end}}</li>{{end}}
+            {{if and (not $v.Frozen) .To.IsZero (.From.After $v.Today) (.From.After $v.Start)}}{{template "withdraw" (withdrawOf $v.ID "rent" .From "contract.withdraw")}}{{end}}</li>{{end}}
           {{range .Vehicles}}<li class="admin-row"><span class="admin-row-name"><span>{{t "contract.vehicles_short"}}</span> {{.Value}}</span><span class="row-detail">{{template "span" .}}</span>
-            {{if and (not $v.Closed) .To.IsZero (.From.After $v.Today) (.From.After $v.Start)}}{{template "withdraw" (withdrawOf $v.ID "vehicles" .From "contract.withdraw")}}{{end}}</li>{{end}}
+            {{if and (not $v.Frozen) .To.IsZero (.From.After $v.Today) (.From.After $v.Start)}}{{template "withdraw" (withdrawOf $v.ID "vehicles" .From "contract.withdraw")}}{{end}}</li>{{end}}
         </ul>
-        {{if not .Closed}}<details class="inline-card" id="rent"{{if eq .FormName "rent"}} open{{end}}>
+        {{if not .Frozen}}<details class="inline-card" id="rent"{{if eq .FormName "rent"}} open{{end}}>
           <summary>{{t "contract.change_rent"}}</summary>
           {{$f := .F "rent"}}<form class="stack-form" method="post" action="/contracts/{{.ID}}/rent#rent" novalidate>
             {{template "sub-alert" $f}}
@@ -120,7 +123,7 @@
         <ul class="admin-list">
           {{range .Facts}}<li class="admin-row">
             <span class="row-detail">{{template "span" .}}</span>
-            {{if and (not $v.Closed) .To.IsZero (.From.After $v.Today) (.From.After $v.Start)}}{{template "withdraw" (withdrawOf $v.ID "evn" .From "contract.withdraw")}}{{end}}
+            {{if and (not $v.Frozen) .To.IsZero (.From.After $v.Today) (.From.After $v.Start)}}{{template "withdraw" (withdrawOf $v.ID "evn" .From "contract.withdraw")}}{{end}}
             <dl class="summary-card">
               <div><dt>{{t "evn.category"}}</dt><dd>{{if .Category}}{{t (print "evn." .Category)}}{{else}}{{t "evn.unknown"}}{{end}}</dd></div>
               <div><dt>{{t "evn.fully_declared"}}</dt><dd>{{template "tri-text" .FullyDeclared}}</dd></div>
@@ -130,7 +133,7 @@
             </dl>
           </li>{{end}}
         </ul>
-        {{if not .Closed}}<details class="inline-card" id="evn"{{if eq .FormName "evn"}} open{{end}}>
+        {{if not .Frozen}}<details class="inline-card" id="evn"{{if eq .FormName "evn"}} open{{end}}>
           <summary>{{t "contract.change_evn"}}</summary>
           {{$f := .F "evn"}}<form class="stack-form" method="post" action="/contracts/{{.ID}}/evn#evn" novalidate>
             {{template "sub-alert" $f}}
@@ -145,29 +148,34 @@
         <h2 id="money-h" class="section-title">{{t "money.title"}}</h2>
         <section class="summary-card">
           <dl>{{if eq .Acct.Balance 0}}<div><dt>{{if .Dep.Settlement}}{{t "money.balance_at_settlement"}}{{else}}{{t "money.balance"}}{{end}}</dt><dd>{{t "money.nothing"}}</dd></div>{{else if lt .Acct.Balance 0}}<div><dt>{{t "money.credit"}}</dt><dd class="amount"><strong>{{money (neg .Acct.Balance)}}</strong></dd></div>{{else}}<div><dt>{{if .Dep.Settlement}}{{t "money.balance_at_settlement"}}{{else}}{{t "money.balance"}}{{end}}</dt><dd class="amount"><strong>{{money .Acct.Balance}}</strong></dd></div>{{end}}</dl>
-          {{if not .Closed}}<a class="btn btn-primary" href="/contracts/{{.ID}}/payments/new?from=contract">{{t "money.record"}}</a>{{end}}
+          {{if not .Closed}}<a class="btn {{if .MovedOut}}btn-secondary{{else}}btn-primary{{end}}" href="/contracts/{{.ID}}/payments/new?from=contract">{{t "money.record"}}</a>{{end}}
         </section>
         {{if .Bills}}<h3 id="bills-h" class="card-title">{{t "money.bills"}}</h3>
         <ul class="admin-list">
-          {{range .Bills}}<li class="admin-row list-link"><a class="row-link" href="/bills/{{.ID}}" data-bill-link="{{.ID}}"><span class="admin-row-name">{{month .Period}} {{"·"}} {{if .Voided}}<s class="amount">{{money .Total}}</s>{{else}}<span class="amount">{{money .Total}}</span>{{end}}</span><span class="row-detail">{{if .Voided}}<span class="status-void">{{t "bill.voided_tag"}}</span>{{else}}{{with .Pay}}{{$st := payStatus .}}<span class="status {{if eq $st "paid"}}status-on{{else}}status-warn{{end}}" data-pay-status="{{$st}}">{{if eq $st "paid"}}{{t "money.paid"}}{{else if eq $st "partly"}}{{tf "money.left" (money .Left)}}{{else}}{{t "money.unpaid"}}{{end}}</span>{{end}}{{end}}</span></a></li>
+          {{range .Bills}}<li class="admin-row list-link"><a class="row-link" href="/bills/{{.ID}}" data-bill-link="{{.ID}}"><span class="admin-row-name">{{if .Settle}}<span>{{t "moved.settlement"}}</span> {{end}}{{month .Period}} {{"·"}} {{if .Voided}}<s class="amount">{{money .Total}}</s>{{else}}<span class="amount">{{money .Total}}</span>{{end}}</span><span class="row-detail">{{if .Voided}}<span class="status-void">{{t "bill.voided_tag"}}</span>{{else}}{{with .Pay}}{{$st := payStatus .}}<span class="status {{if eq $st "paid"}}status-on{{else}}status-warn{{end}}" data-pay-status="{{$st}}">{{if eq $st "paid"}}{{t "money.paid"}}{{else if eq $st "partly"}}{{tf "money.left" (money .Left)}}{{else}}{{t "money.unpaid"}}{{end}}</span>{{end}}{{end}}</span></a></li>
           {{end}}
         </ul>{{end}}
+        {{with .MovedOut}}{{if .BillID}}<p class="field-hint">{{t "moved.void_hint"}}</p>{{end}}{{end}}
         {{if .Pays}}<h3 class="card-title">{{t "money.payments"}}</h3>
         <ul class="admin-list">
-          {{range .Pays}}<li class="admin-row" data-payment="{{.ID}}" data-method="{{.Method}}" data-reversed="{{if .ReversedOn.IsZero}}no{{else}}yes{{end}}">
-            <span class="admin-row-name">{{if .ReversedOn.IsZero}}<span class="amount">{{money .Amount}}</span> {{"·"}} <span>{{t (print "pay.method_" .Method)}}</span>{{else}}<s><span class="amount">{{money .Amount}}</span> {{"·"}} <span>{{t (print "pay.method_" .Method)}}</span></s>{{end}}</span>
+          {{range .Pays}}<li class="admin-row" data-payment="{{.ID}}" data-method="{{.Method}}" data-payment-kind="{{.Kind}}" data-reversed="{{if .ReversedOn.IsZero}}no{{else}}yes{{end}}">
+            {{$what := print (t (print "pay.method_" .Method))}}{{if eq .Kind "credit_return"}}{{$what = print (t "credit.returned") " · " $what}}{{end}}<span class="admin-row-name">{{if .ReversedOn.IsZero}}<span class="amount">{{money .Amount}}</span> {{"·"}} <span>{{$what}}</span>{{else}}<s><span class="amount">{{money .Amount}}</span> {{"·"}} <span>{{$what}}</span></s>{{end}}</span>
             <span class="row-detail"><span>{{date .ReceivedOn}}</span>{{if not .ReversedOn.IsZero}} {{"·"}} <span>{{tf "money.reversed" (date .ReversedOn)}}</span>{{end}}</span>
-            {{if and (not $v.Closed) .ReversedOn.IsZero}}<form method="post" action="/payments/{{.ID}}/reverse">
+            {{if and (eq .Kind "credit_return") .ReversedOn.IsZero}}<form method="post" action="/contracts/{{$v.ID}}/credit-return/{{.ID}}/reverse">
+              <input type="hidden" name="request_id" value="{{rid}}">
+              <button class="btn btn-secondary btn-small" type="submit">{{t "credit.reverse"}}</button>
+            </form>{{else if and (not $v.Closed) .ReversedOn.IsZero (not ($v.ByMoveOut .DepositEntryID))}}<form method="post" action="/payments/{{.ID}}/reverse">
               <input type="hidden" name="request_id" value="{{rid}}">
               <button class="btn btn-secondary btn-small" type="submit">{{if eq .Method "deposit"}}{{t "deposit.reverse_applied"}}{{else}}{{t "money.reverse"}}{{end}}</button>
             </form>{{end}}
           </li>{{end}}
         </ul>{{end}}
+        {{template "credit-card" .}}
       </section>
 
       <section class="section" aria-labelledby="dep-h">
         <h2 id="dep-h" class="section-title">{{t "contract.deposit"}}</h2>
-        {{if .Dep.Notebook}}<p class="summary-card" data-deposit="notebook">{{t "contract.opening_notebook"}}</p>{{end}}
+        {{if and .Dep.Notebook (not .MovedOut)}}<p class="summary-card" data-deposit="notebook">{{t "contract.opening_notebook"}}</p>{{end}}
         {{/* The old deposit unknown to the app (notebook, or not entered yet) never reads as 0 đ (AC-4). */}}
         {{$partial := or .Dep.Notebook (eq .Dep.Opening "missing")}}<div{{if .Dep.Opening}} data-opening="{{.Dep.Opening}}"{{end}}>
           {{if or (not $partial) (gt .Dep.Held 0)}}<p class="admin-row-name"{{if gt .Dep.Held 0}} data-deposit-held="{{.Dep.Held}}"{{end}}><span>{{if $partial}}{{t "deposit.app_only"}}{{else if .Dep.Settlement}}{{t "contract.deposit_at_settlement"}}{{else}}{{t "contract.deposit_held"}}{{end}}</span>{{":"}} <span>{{money .Dep.Held}}</span></p>{{end}}
@@ -175,9 +183,12 @@
         </div>
         {{if .Entries}}<ul class="admin-list">
           {{range .Entries}}<li class="admin-row" data-entry="{{.ID}}" data-type="{{.Type}}" data-entry-type="{{.Type}}">
-            <span class="admin-row-name">{{if .ReversedOn.IsZero}}<span>{{t (print "deposit." .Type)}}</span> {{money .Amount}}{{else}}<s><span>{{t (print "deposit." .Type)}}</span> {{money .Amount}}</s>{{end}}</span>
+            <span class="admin-row-name">{{if .ReversedOn.IsZero}}<span>{{if .MoveOut}}{{t "deposit.applied_mo"}}{{else}}{{t (print "deposit." .Type)}}{{end}}</span> {{money .Amount}}{{if .Method}} {{"·"}} <span>{{t (print "pay.method_" .Method)}}</span>{{end}}{{else}}<s><span>{{t (print "deposit." .Type)}}</span> {{money .Amount}}</s>{{end}}</span>
             <span class="row-detail"><span>{{date .On}}</span>{{if not .ReversedOn.IsZero}} {{"·"}} <span>{{tf "deposit.reversed_on" (date .ReversedOn)}}</span>{{end}}</span>
-            {{if and (not $v.Closed) .ReversedOn.IsZero (ne .Type "reversal")}}{{$f := $v.F (print "reverse-" .ID)}}<form class="stack-form" method="post" action="/contracts/{{$v.ID}}/deposits/{{.ID}}/reverse#dep-h" novalidate>
+            {{if and (eq .Type "refunded") .ReversedOn.IsZero}}<form method="post" action="/contracts/{{$v.ID}}/refund/{{.ID}}/reverse">
+              <input type="hidden" name="request_id" value="{{rid}}">
+              <button class="btn btn-secondary btn-small" type="submit">{{t "refund.reverse"}}</button>
+            </form>{{else if and (not $v.Closed) .ReversedOn.IsZero (ne .Type "reversal") (or (not $v.MovedOut) (and (eq .Type "applied") (not .MoveOut)))}}{{$f := $v.F (print "reverse-" .ID)}}<form class="stack-form" method="post" action="/contracts/{{$v.ID}}/deposits/{{.ID}}/reverse#dep-h" novalidate>
               <input type="hidden" name="request_id" value="{{rid}}">
               <input type="hidden" name="on" value="{{today}}">
               {{template "sub-alert" $f}}
@@ -200,7 +211,8 @@
             <button class="btn btn-secondary" type="submit">{{t "apply.save"}}</button>
           </form>
         </section>{{end}}
-        {{if not .Closed}}{{if eq .Dep.Opening "missing"}}<form method="post" action="/contracts/{{.ID}}/opening/confirm-zero">
+        {{template "refund-card" .}}
+        {{if not .Frozen}}{{if eq .Dep.Opening "missing"}}<form method="post" action="/contracts/{{.ID}}/opening/confirm-zero">
           <p class="field-hint">{{t "deposit.confirm_zero_hint"}}</p>
           <button class="btn btn-secondary" type="submit">{{t "deposit.confirm_zero"}}</button>
         </form>{{end}}
@@ -222,12 +234,19 @@
       </section>
 
       <div class="action-footer stack-form">
-        {{if not .Closed}}<a class="btn btn-primary" href="/contracts/{{.ID}}/move-out">{{t "contract.move_out"}}</a>{{end}}
+        {{if not .Frozen}}<a class="btn btn-primary" href="/contracts/{{.ID}}/move-out">{{t "contract.move_out"}}</a>{{end}}
+        {{with .MovedOut}}{{if not .BillID}}<h2 class="section-title">{{t "undo.title"}}</h2>
+        <form method="post" action="/contracts/{{$v.ID}}/move-out/undo">
+          <input type="hidden" name="move_out" value="{{.ID}}">
+          <input type="hidden" name="request_id" value="{{rid}}">
+          <p class="field-hint">{{t "undo.hint"}}</p>
+          <button class="btn btn-secondary" type="submit">{{t "undo.save"}}</button>
+        </form>{{end}}{{end}}
         {{if .Dep.Settlement}}<form method="post" action="/contracts/{{.ID}}/settlements/{{.Dep.Settlement}}/undo">
           <input type="hidden" name="request_id" value="{{rid}}">
           <button class="btn btn-secondary" type="submit">{{t "contract.undo"}}</button>
         </form>{{end}}
-        {{if not .Closed}}<details class="inline-card" id="cancel"{{if eq .FormName "cancel"}} open{{end}}>
+        {{if not .Frozen}}<details class="inline-card" id="cancel"{{if eq .FormName "cancel"}} open{{end}}>
           <summary>{{t "contract.cancel"}}</summary>
           {{$f := .F "cancel"}}<form class="stack-form" method="post" action="/contracts/{{.ID}}/cancel#cancel" novalidate>
             {{template "sub-alert" $f}}
@@ -263,3 +282,42 @@
 
 {{/* . is a row with From and To (exclusive): "since 05/03/2027" while open, else first and last day. */}}
 {{define "span"}}{{if .To.IsZero}}<span>{{t "rule.since"}}</span> {{date .From}}{{else}}{{date .From}} {{"–"}} {{date (lastDay .To)}}{{end}}{{end}}
+
+{{/* . is a contractView: the refund of a moved-out contract's deposit (SPEC-10 FR-13). */}}
+{{define "refund-card"}}{{if and .MovedOut (gt .Dep.Held 0)}}{{$f := .F "refund"}}<section class="inline-card" aria-labelledby="refund-h" id="refund">
+  <h3 id="refund-h" class="card-title">{{t "refund.title"}}</h3>
+  <form class="stack-form" method="post" action="/contracts/{{.ID}}/refund" novalidate>
+    <input type="hidden" name="request_id" value="{{rid}}">
+    {{template "sub-alert" $f}}
+    {{template "money-back" (moneyBack $f "refund" .MovedOut.Refund .MovedOut.On)}}
+    <button class="btn btn-primary" type="submit">{{t "refund.save"}}</button>
+  </form>
+</section>{{end}}{{end}}
+
+{{/* . is a contractView: the credit handed back once moved out (SPEC-10 FR-14). */}}
+{{define "credit-card"}}{{if and .MovedOut (gt .MovedOut.Credit 0)}}{{$f := .F "credit-return"}}<section class="inline-card" aria-labelledby="credit-h" id="credit">
+  <h3 id="credit-h" class="card-title">{{t "credit.title"}}</h3>
+  <form class="stack-form" method="post" action="/contracts/{{.ID}}/credit-return" novalidate>
+    <input type="hidden" name="request_id" value="{{rid}}">
+    {{template "sub-alert" $f}}
+    {{template "money-back" (moneyBack $f "credit" .MovedOut.Credit .MovedOut.On)}}
+    <button class="btn btn-primary" type="submit">{{t "credit.save"}}</button>
+  </form>
+</section>{{end}}{{end}}
+
+{{/* . is a moneyBackView: amount (filled with the most), method and day of a refund or credit return. */}}
+{{define "money-back"}}{{$f := .F}}<div class="field"><label for="{{.P}}-amt">{{t (print .P ".amount")}}</label>
+  <p class="field-hint" id="{{.P}}-hint">{{tf (print .P ".hint") (moneyKeep .Max)}}</p>
+  {{if $f.Bad "amount"}}<p class="field-error" id="{{.P}}-amt-err">{{t $f.Key}}</p>{{end}}
+  <div class="money-input"><input id="{{.P}}-amt" name="amount" value="{{if $f.Values}}{{$f.V "amount"}}{{else}}{{groupDigits .Max}}{{end}}" type="text" inputmode="numeric" autocomplete="off" aria-describedby="{{.P}}-hint{{if $f.Bad "amount"}} {{.P}}-amt-err{{end}}"{{if $f.Bad "amount"}} aria-invalid="true"{{end}}><span aria-hidden="true">{{"đ"}}</span></div>
+</div>
+<fieldset class="field choice-group">
+  <legend>{{t "pay.method"}}</legend>
+  {{if $f.Bad "method"}}<p class="field-error">{{t $f.Key}}</p>{{end}}
+  {{$m := or ($f.V "method") "cash"}}{{range list "cash" "transfer"}}<label class="check-row"><input type="radio" name="method" value="{{.}}"{{if eq . $m}} checked{{end}}> <span>{{t (print "pay.method_" .)}}</span></label>
+  {{end}}
+</fieldset>
+<div class="field"><label for="{{.P}}-date">{{t (print .P ".date")}}</label>
+  {{if $f.Bad "date"}}<p class="field-error" id="{{.P}}-date-err">{{t $f.Key}}</p>{{end}}
+  <input id="{{.P}}-date" name="date" type="date" min="{{iso .From}}" max="{{today}}" value="{{or ($f.V "date") today}}"{{if $f.Bad "date"}} aria-invalid="true" aria-describedby="{{.P}}-date-err"{{end}}>
+</div>{{end}}

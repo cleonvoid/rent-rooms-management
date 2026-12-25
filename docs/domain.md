@@ -176,6 +176,15 @@ VAT rate, and a price change inside a period (Q-4).
   - A voided bill's adjustments stop counting; the void page lists them so she can add them again to the new bill.
   - A contract with a live bill can't be cancelled; one with any bill can't be deleted; a paper move-out can't fall in or before
     a month that has a live bill. A contract settled on paper takes no new bill, void or adjustment until the move-out is undone.
+- Built in row 10 (SPEC-10):
+  - A move-out on day D that isn't a day 1 has a **settlement** bill for [day 1 of D's month or the move-in, D): prorated rent,
+    usage to the final readings, `per_room`, `per_person` and `per_vehicle` fees at full price, then the deductions (damage or
+    repairs, cleaning, other unpaid fee; one amount each, no free text). On day 1 there is no settlement month: only
+    deductions, or no bill at all. Every month before D's month must already have a live monthly bill.
+  - On the settlement only, a flat electricity line issues "not checked" (no EVN invoice, or no comparison) once she ticks the
+    box; the snapshot says why. A covered excess under an entered invoice still blocks it.
+  - A moved-out contract's monthly bills can't be voided or adjusted; the settlement can be adjusted. Voiding the settlement
+    undoes the move-out (and its deposit application) in the same transaction; a move-out with no bill has "Undo move-out".
 
 ## 7. Debt and payments
 
@@ -187,6 +196,10 @@ VAT rate, and a price change inside a period (Q-4).
   month, except today. It has no note. Above what is owed, she confirms the part kept as credit first (SPEC-07 FR-3 to FR-5).
 - A payment typed wrongly is reversed by a second entry, dated today, not edited or deleted. A reversal can't be reversed.
 - A cancelled or paper-settled contract takes no payment, reversal or deposit application; its balance is frozen.
+- A contract moved out in the app (row 10) still takes payments, reversals and deposit applications, and stays on Who owes
+  while it owes, with its representative on the earlier of today and the day before the move-out. Credit paid ahead is handed
+  back with a **credit return** (a payment of kind `credit_return`, cash or transfer, at most the credit), which counts against
+  what was paid. A payment can't be reversed once that would leave less paid than was handed back.
 - A new tenant never inherits the old tenant's debt, because debt belongs to the contract.
 
 ## 8. Deposits and move-out
@@ -202,6 +215,12 @@ VAT rate, and a price change inside a period (Q-4).
   (`deposit_held`). A received or opening entry can't be reversed below what was used for bills (SPEC-07 FR-11).
 - At move-out, record final readings and issue a settlement bill for prorated rent, usage, fees and deductions. Apply only
   deposits tracked in the app and show the refund or debt remaining. Reconcile any deposit kept on paper separately.
+- Built in row 10 (SPEC-10): one tap on the move-out page records the move-out, issues the settlement and applies the deposit
+  held to the balance (an `applied` entry naming the move-out, at most 1,000,000,000 per entry). The refund is a `refunded`
+  deposit entry (cash or transfer, from the move-out day to today, at most what is held), reversible once. **Held** also
+  subtracts refunds and adds their reversals. With the notebook deposit mode, an existing contract's old deposit stays in the
+  notebook: the page says so and she ticks that she settled it by hand. The paper move-out (row 4) is no longer offered;
+  existing paper settlements stay and keep their undo.
 
 ## 9. Activity log
 

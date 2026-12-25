@@ -203,9 +203,8 @@ func TestNoPersonalDataLeaks(t *testing.T) {
 	keep(h.b.send("/tenants/"+tid+"/id-number", nil))
 	keep(h.b.send("/tenants/"+tid, url.Values{"full_name": {name}, "phone": {phone}, "id_number": {"12"}})) // refused
 	keep(h.b.send("/tenants/"+tid, url.Values{"full_name": {name}, "phone": {phone}, "id_number": {idNumber}}))
-	confirm := h.b.get(path + "/move-out")
-	keep(h.b.send(path+"/move-out", url.Values{"request_id": {attr(t, confirm, `name="request_id" value`)}, "moved_out_on": {"2027-03-01"},
-		"seen_held": {attr(t, confirm, `name="seen_held" value`)}, "seen_entry": {attr(t, confirm, `name="seen_entry" value`)}}))
+	keep(h.b.get(path + "/move-out"))
+	ok(t, "settle on paper", h.settleOnPaper(t, s.env, c, "2027-03-01")) // the paper page is retired (SPEC-10 FR-17)
 	sid := attr(t, h.b.get(path), `data-settlement`)
 	keep(h.b.send(path+"/settlements/"+sid+"/undo", url.Values{"request_id": {h.b.formID(path)}}))
 

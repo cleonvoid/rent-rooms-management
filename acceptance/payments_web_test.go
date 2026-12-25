@@ -22,7 +22,6 @@ package acceptance
 //     each applied deposit entry data-entry-type="applied". Room page: data-balance for its current contract.
 //   - Bill page, live bill: data-pay-status="paid|partly|unpaid", data-left="{VND}", data-contract-balance="{VND}", and
 //     data-older="{VND}" only when earlier months still owe; a link to the payment page. A voided bill: none of these.
-//   - Move-out page: data-line="balance" data-balance="{VND}", also with no live bill; seen_bills covers payments.
 //   - Money is typed with dot grouping.
 
 import (
@@ -128,31 +127,6 @@ func TestPaymentRoutes(t *testing.T) {
 	wantStatus(t, applied, http.StatusConflict)
 	// The apply form is gone from a settled contract, so its refusal shows on top.
 	wantIn(t, applied, `role="alert"`, "Hợp đồng đã trả phòng hoặc đã hủy nên không ghi tiền được.")
-}
-
-// AC-14: the move-out page shows the balance, also with no live bill; a payment since the page was shown is stale.
-func TestMoveOutPagePayments(t *testing.T) {
-	_, h, b, _ := payWebHouse(t)
-	settle := func(path string, page resp) resp {
-		return b.send(path, url.Values{"request_id": {attr(t, page, `name="request_id" value`)}, "moved_out_on": {"2027-02-15"},
-			"seen_held": {attr(t, page, `name="seen_held" value`)}, "seen_entry": {attr(t, page, `name="seen_entry" value`)},
-			"seen_bills": {attr(t, page, `name="seen_bills" value`)}})
-	}
-	c := "/contracts/" + h.c.id + "/move-out"
-	shown := b.get(c)
-	wantIn(t, shown, `data-line="balance"`, `data-balance="2030000"`)
-	payOnPage(t, b, h.c.id, "30.000")
-	wantStatus(t, settle(c, shown), http.StatusConflict)
-	wantIn(t, b.get(c), `data-balance="2000000"`)
-	// B has no live bill: a payment ahead since the page was shown is stale too.
-	bb := "/contracts/" + h.bb.id + "/move-out"
-	empty := b.get(bb)
-	wantIn(t, empty, `data-line="balance"`, `data-balance="0"`)
-	payAheadOnPage(t, b, h.bb.id, "100.000")
-	wantStatus(t, settle(bb, empty), http.StatusConflict)
-	fresh := b.get(bb)
-	wantIn(t, fresh, `data-balance="-100000"`)
-	wantRedirect(t, settle(bb, fresh), "/contracts/"+h.bb.id)
 }
 
 // AC-15: Who owes lists who owes, each row opening the payment page with the balance; Home's line and its other texts.

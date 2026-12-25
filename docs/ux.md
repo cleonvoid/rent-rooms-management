@@ -34,7 +34,7 @@ Status: Draft, 2026-12-22. The [Login and Home mock-up](mockups/login-home.html)
 | Who owes (Còn nợ) | Sees who owes what, by building, oldest debt first; each row opens the payment page | 7 |
 | Record a payment (Ghi tiền thu) | Amount (filled with what is owed), cash or transfer, day received; above what is owed, confirms the credit | 7 |
 | Public bill page (Phiếu tiền phòng, `/b/…`) | The tenant sees the bill and pays with VietQR. No login | 9 |
-| Move-out (Trả phòng) | Row 4: confirms a move-out settled in the notebook (deposit in the app, notebook deposit, balance) and can undo it. Row 10: final readings, settlement, deposit refund | 4, 10 |
+| Move-out (Trả phòng) | Picks the day, saves the final readings, types deductions, sees the settlement and the money (debt, deposit used, refund), ticks what it waits for, and moves out in one tap. The moved-out contract then takes the deposit refund and the credit return; voiding the settlement undoes it. Row 4's paper move-out is retired | 4, 10 |
 | Export (Xuất dữ liệu) | Downloads CSV for a period | 11 |
 
 ### First setup
@@ -90,7 +90,8 @@ Repeat the comparison with the working screen before the pilot.
      demand and can have its rent changed for the month. One button issues every ready bill; the result page lists what was
      issued and why any was skipped. Home shows how many bills are ready and waiting for the earliest month still to bill.
    - The bill page (`/bills/{id}`) shows the lines, total, adjustments and what is left to pay, with the adjustment form and a
-     link to void. The Room and Contract pages list the contract's bills; the move-out page lists its live bills.
+     link to void. The Room and Contract pages list the contract's bills. A settlement bill is voided from its own page (with a
+     note that this undoes the move-out); a moved-out contract's monthly bills show no void or adjustment.
 6. **Share.** Each bill has a share button for Zalo. The page also works as a screenshot.
 7. **Collect.** From "Who owes", one tap opens a payment with the full amount already filled in. The payment page also opens
    from the Room page, the Contract page and a live bill. More than what is owed shows "X đ of this payment will be kept as

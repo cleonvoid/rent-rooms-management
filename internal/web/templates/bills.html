@@ -82,7 +82,7 @@
 
 {{/* . is []bills.Line. */}}
 {{define "bill-lines"}}<ul class="bill-lines">
-  {{range .}}<li class="bill-line" data-line="{{.Code}}"><span class="bill-line-what"><span>{{if eq .Code "rent"}}{{t "line.rent"}}{{else}}{{.FeeName}}{{end}}</span>{{template "line-calc" .}}</span><span class="bill-line-amount">{{money .Amount}}</span></li>
+  {{range .}}<li class="bill-line" data-line="{{.Code}}"><span class="bill-line-what"><span>{{if eq .Code "rent"}}{{t "line.rent"}}{{else if hasPrefix .Code "deduction_"}}{{t (print "line." .Code)}}{{else}}{{.FeeName}}{{end}}</span>{{template "line-calc" .}}</span><span class="bill-line-amount">{{money .Amount}}</span></li>
   {{end}}
 </ul>{{end}}
 

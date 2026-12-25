@@ -1,6 +1,6 @@
 # PLAN-10: Move-out settlement
 
-Status: Building (C-10-007) — next: pages, routes, texts, old tests, docs, page review rounds, then stop before its commit
+Status: PROOF — all cards done; full checks, then the human checklist
 Approved by the owner on 2026-12-25 (revision 2): §0 as recommended, SPEC-10 revision 3, DEC-6 (a).
 Spec: docs/spec/SPEC-10.md (approved 2026-12-25, revision 2; revision 3 asked here)
 Branch: `feat/10-move-out`

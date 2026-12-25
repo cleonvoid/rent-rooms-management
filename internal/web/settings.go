@@ -54,7 +54,7 @@ func (a *app) landlord(next func(http.ResponseWriter, *http.Request, session)) h
 		case s.admin:
 			http.NotFound(w, r)
 		default:
-			for _, name := range []string{"id", "fee", "oid", "eid", "sid"} { // a malformed id is not found, never a database error
+			for _, name := range []string{"id", "fee", "oid", "eid", "sid", "pid"} { // a malformed id is not found, never a database error
 				if v := r.PathValue(name); v != "" && !uuidText.MatchString(v) {
 					http.NotFound(w, r)
 					return

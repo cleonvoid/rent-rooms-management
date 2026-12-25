@@ -281,6 +281,7 @@ type billPay struct {
 	IssuedAt time.Time
 	Voided   bool
 	Pay      *payments.BillStatus
+	Settle   bool // a move-out settlement (SPEC-10)
 }
 
 // payStatus is data-pay-status: paid, partly or unpaid (FR-2).

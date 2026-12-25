@@ -1285,7 +1285,7 @@ func TestReadingsHome(t *testing.T) {
 	c2 := h.let(t, h.p2, h.letForm(t, h.p2, "2025-06-10", url.Values{"tenant_name_0": {"Người Dọn Đi"}}))
 	home("2027-01", "1")
 	s.at(2027, 2, 11)
-	wantStatus(t, h.moveOut(t, c2, "2027-02-10"), http.StatusSeeOther)
+	ok(t, "settle on paper", h.settleOnPaper(t, s.env, c2, "2027-02-10"))
 	home("2027-02", "0")
 	opens(h.b, "2027-02")
 	wantIn(t, h.b.get("/readings?month=2027-01"), `data-read-only`)

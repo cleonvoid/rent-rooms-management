@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -468,6 +469,8 @@ type occupantRow struct {
 
 type entryRow struct {
 	ID, Type   string
+	Method     string // a refund's: cash or transfer (SPEC-10 FR-13)
+	MoveOut    bool   // the move-out's own application: undone only by voiding the settlement (FR-16)
 	Amount     int64
 	On         time.Time
 	ReversedOn time.Time // zero while not reversed
@@ -492,7 +495,9 @@ type contractView struct {
 	Start                time.Time
 	Existing             bool
 	Dep                  rental.DepositState
-	Closed               bool // settled on paper or cancelled
+	Closed               bool          // settled on paper or cancelled
+	MovedOut             *movedOutView // moved out in the app (SPEC-10 FR-12), else nil
+	Frozen               bool          // Closed or moved out: no change to the tenants, terms or deposit
 	Deletable            bool
 	Bills                []billPay // newest first (SPEC-06 FR-23), with each live bill's payment status (SPEC-07 FR-19)
 	Acct                 payments.Account
@@ -512,6 +517,16 @@ type contractView struct {
 	Choices, Tri, Reason []string
 	Today                time.Time // changes starting after it can be withdrawn
 	OccupantsNext        time.Time // the last day an occupant change is scheduled after today, or zero
+}
+
+// ByMoveOut reports whether the deposit payment of entry id is the move-out's own application (shown without an undo).
+func (v contractView) ByMoveOut(entryID string) bool {
+	for _, e := range v.Entries {
+		if e.ID == entryID {
+			return e.MoveOut
+		}
+	}
+	return false
 }
 
 // F is the refused form named name, or an empty one.
@@ -545,7 +560,7 @@ func formName(r *http.Request) string {
 // inlineForm reports whether the contract page shows the form named name with its own message.
 func inlineForm(name string) bool {
 	switch name {
-	case "occupants", "representative", "rent", "vehicles", "evn", "deposits", "cancel", "apply":
+	case "occupants", "representative", "rent", "vehicles", "evn", "deposits", "cancel", "apply", "refund", "credit-return":
 		return true
 	}
 	return strings.HasPrefix(name, "end-") || strings.HasPrefix(name, "reverse-")
@@ -557,12 +572,20 @@ func (v contractView) formShown() bool {
 		return false // every inline form sits behind "not .Closed"
 	}
 	switch {
+	case v.FormName == "refund":
+		return v.MovedOut != nil && v.Dep.Held > 0
+	case v.FormName == "credit-return":
+		return v.MovedOut != nil && v.MovedOut.Credit > 0
+	case v.MovedOut != nil && v.FormName != "apply" && !strings.HasPrefix(v.FormName, "reverse-"):
+		return false // the change forms sit behind "not .Frozen"
 	case v.FormName == "apply":
 		return v.Offer > 0
 	case strings.HasPrefix(v.FormName, "reverse-"):
 		for _, e := range v.Entries {
 			if "reverse-"+e.ID == v.FormName {
-				return e.ReversedOn.IsZero() && e.Type != "reversal"
+				// as contract.html: a refund has its own route; once moved out only another application's undo shows
+				return e.ReversedOn.IsZero() && e.Type != "reversal" && e.Type != "refunded" &&
+					(v.MovedOut == nil || (e.Type == "applied" && !e.MoveOut))
 			}
 		}
 		return false
@@ -640,12 +663,12 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 				v.Present = append(v.Present, o)
 			}
 		}
-		rows, _ = tx.Query(r.Context(), `SELECT e.id::text, e.type, e.amount, e.entry_date, x.entry_date FROM deposit_entries e
+		rows, _ = tx.Query(r.Context(), `SELECT e.id::text, e.type, coalesce(e.method, ''), e.move_out_id IS NOT NULL, e.amount, e.entry_date, x.entry_date FROM deposit_entries e
 			LEFT JOIN deposit_entries x ON x.reverses_id = e.id WHERE e.contract_id = $1 ORDER BY e.id`, id)
 		if v.Entries, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (entryRow, error) {
 			var x entryRow
 			var rev *time.Time
-			err := row.Scan(&x.ID, &x.Type, &x.Amount, &x.On, &rev)
+			err := row.Scan(&x.ID, &x.Type, &x.Method, &x.MoveOut, &x.Amount, &x.On, &rev)
 			x.On, x.ReversedOn = day(x.On), dayOpen(rev)
 			return x, err
 		}); err != nil {
@@ -666,8 +689,14 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 		for _, b := range v.Acct.Bills {
 			live[b.BillID] = b
 		}
+		var settles []string
+		rows, _ = tx.Query(r.Context(), `SELECT id::text FROM bills WHERE contract_id = $1 AND type = 'settlement'`, id)
+		if settles, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return nil, err
+		}
 		for _, b := range list {
-			x := billPay{ID: b.ID, Period: b.Period.From, Total: b.Total, IssuedAt: b.IssuedAt, Voided: !b.VoidedAt.IsZero()}
+			x := billPay{ID: b.ID, Period: b.Period.From, Total: b.Total, IssuedAt: b.IssuedAt, Voided: !b.VoidedAt.IsZero(),
+				Settle: slices.Contains(settles, b.ID)}
 			if st, ok := live[b.ID]; ok {
 				x.Pay = &st
 			}
@@ -678,6 +707,10 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 			return nil, err
 		}
 		v.Pays = payRows(pays)
+		if v.MovedOut, err = loadMovedOut(r, tx, id, v.Acct, v.Dep.Held); err != nil {
+			return nil, err
+		}
+		v.Frozen = v.Closed || v.MovedOut != nil
 		if !v.Closed {
 			if v.Offer, err = payments.Offer(r.Context(), tx, id); err != nil {
 				return nil, err
@@ -694,22 +727,26 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 		if on.Before(v.Start) {
 			on = v.Start
 		}
-		if !v.Dep.SettledOn.IsZero() {
-			if last := v.Dep.SettledOn.AddDate(0, 0, -1); on.After(last) {
+		out := v.Dep.SettledOn
+		if v.MovedOut != nil {
+			out = v.MovedOut.On
+		}
+		if !out.IsZero() {
+			if last := out.AddDate(0, 0, -1); on.After(last) { // the representative on the earlier of today and D − 1 (FR-12)
 				on = last
 			}
-			// A settled contract's open rows ended at the move-out.
+			// A moved-out contract's open rows ended at the move-out.
 			for i := range v.Rents {
-				v.Rents[i].To = cmp.Or(v.Rents[i].To, v.Dep.SettledOn)
+				v.Rents[i].To = cmp.Or(v.Rents[i].To, out)
 			}
 			for i := range v.Vehicles {
-				v.Vehicles[i].To = cmp.Or(v.Vehicles[i].To, v.Dep.SettledOn)
+				v.Vehicles[i].To = cmp.Or(v.Vehicles[i].To, out)
 			}
 			for i := range v.Facts {
-				v.Facts[i].To = cmp.Or(v.Facts[i].To, v.Dep.SettledOn)
+				v.Facts[i].To = cmp.Or(v.Facts[i].To, out)
 			}
 			for i := range v.Occupants {
-				v.Occupants[i].To = cmp.Or(v.Occupants[i].To, v.Dep.SettledOn)
+				v.Occupants[i].To = cmp.Or(v.Occupants[i].To, out)
 			}
 		}
 		v.Rent, v.VehicleCount = inForce(v.Rents, on), inForce(v.Vehicles, on)
@@ -726,7 +763,7 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 				v.Title = o.Name
 			}
 		}
-		if !v.Closed {
+		if !v.Frozen {
 			pickOn := a.today() // her tenants free on the joining date she typed, else today
 			if d, ok := parseDate(f.V("from")); ok && v.FormName == "occupants" {
 				pickOn = d
@@ -961,106 +998,6 @@ func (a *app) deleteContract(w http.ResponseWriter, r *http.Request, s session) 
 	}, a.showContract)
 }
 
-// ---- move-out ----
-
-type moveOutView struct {
-	Back     string
-	ID       string
-	Room     roomRow
-	Dep      rental.DepositState
-	Form     form
-	Alert    string
-	Closed   bool
-	Existing bool
-	Bills    []billView // live bills with their adjustments (SPEC-06 FR-22)
-	Acct     payments.Account
-	Seen     string // the bills, the balance and the newest payment, for the stale-page guard
-}
-
-// moveOutSeen is the move-out guard: the live bills (SPEC-06 FR-22), plus the balance and the newest payment, so a payment,
-// reversal or application since the page was shown makes it stale too (SPEC-07 FR-15).
-func moveOutSeen(r *http.Request, tx pgx.Tx, id string) ([]billView, payments.Account, string, error) {
-	live, err := liveBills(r, tx, id)
-	if err != nil {
-		return nil, payments.Account{}, "", err
-	}
-	acct, err := payments.Load(r.Context(), tx, id)
-	if err != nil {
-		return nil, acct, "", paymentsError(err)
-	}
-	if len(live) == 0 && acct.LastPaymentID == "" { // nothing to go stale: empty, as before payments existed
-		return live, acct, "", nil
-	}
-	return live, acct, seenBills(live) + ";" + strconv.FormatInt(acct.Balance, 10) + ";" + acct.LastPaymentID, nil
-}
-
-// moveOut is GET /contracts/{id}/move-out.
-func (a *app) moveOut(w http.ResponseWriter, r *http.Request, s session) {
-	a.showMoveOut(w, r, s, form{}, http.StatusOK)
-}
-
-func (a *app) showMoveOut(w http.ResponseWriter, r *http.Request, s session, f form, status int) {
-	id := r.PathValue("id")
-	a.view(w, r, s, status, "move_out.html", func(tx pgx.Tx) (any, error) {
-		v := moveOutView{Back: "/contracts/" + id + "/move-out", ID: id, Form: f}
-		if f.Field == "" {
-			v.Alert = f.Key
-		}
-		var roomID string
-		if err := tx.QueryRow(r.Context(), `SELECT room_id::text, existing FROM contracts WHERE id = $1`, id).Scan(&roomID, &v.Existing); err != nil {
-			return nil, noRows(err)
-		}
-		var err error
-		if v.Room, err = loadRoom(r, tx, roomID); err != nil {
-			return nil, err
-		}
-		if v.Dep, err = rental.LoadDeposit(r.Context(), tx, id); err != nil {
-			return nil, err
-		}
-		v.Closed = v.Dep.Cancelled || v.Dep.Settlement != ""
-		if v.Bills, v.Acct, v.Seen, err = moveOutSeen(r, tx, id); err != nil {
-			return nil, err
-		}
-		if v.Form.V("moved_out_on") == "" {
-			v.Form.Values = url.Values{"moved_out_on": {a.today().Format(time.DateOnly)}}
-		}
-		return v, nil
-	})
-}
-
-// settle is POST /contracts/{id}/move-out: a stale confirmation is shown again with the new amounts (409).
-func (a *app) settle(w http.ResponseWriter, r *http.Request, s session) {
-	id := r.PathValue("id")
-	a.save(w, r, s, func(tx pgx.Tx) (string, error) {
-		out, err := formDate(r, "moved_out_on")
-		if err != nil {
-			return "", err
-		}
-		held, err := strconv.ParseInt(r.PostFormValue("seen_held"), 10, 64)
-		if err != nil {
-			return "", conflict("contract.error_amounts_changed")
-		}
-		// Under the contract lock, as Settle takes it: a bill issued since the page was shown makes it stale (SPEC-06 FR-22).
-		if err := tx.QueryRow(r.Context(), `SELECT 1 FROM contracts WHERE id = $1 FOR UPDATE`, id).Scan(new(int)); err != nil {
-			return "", noRows(err)
-		}
-		_, _, seen, err := moveOutSeen(r, tx, id)
-		if err != nil {
-			return "", err
-		}
-		if seen != r.PostFormValue("seen_bills") {
-			return "", conflict("move_out.error_bills_changed")
-		}
-		_, err = rental.Settle(r.Context(), tx, rental.Settlement{RequestID: r.PostFormValue("request_id"), ContractID: id, MoveOut: out,
-			SeenHeld: held, SeenLastEntry: r.PostFormValue("seen_entry")})
-		var re *rental.Error
-		if errors.As(err, &re) && re.Reason == rental.InvalidInput && re.Field == "moved_out_on" {
-			return "", bad("moved_out_on", "contract.error_move_out")
-		}
-		return "/contracts/" + id, rentalError(err, "moved_out_on")
-	}, a.showMoveOut)
-}
-
 // ---- room and building ----
 
 // roomStatus is a room's status today (FR-7): occupied when a contract covers today, coming when one starts later.
@@ -1117,6 +1054,7 @@ type roomContract struct {
 	ID              string
 	Start, MovedOut time.Time
 	Cancelled       bool
+	Paper           bool     // settled on paper (SPEC-04), not moved out in the app
 	Coming          bool     // live and starting after today
 	Names           []string // representative first
 	Readings        []readingRow
@@ -1128,12 +1066,12 @@ type roomContract struct {
 // roomContracts loads the room's contracts: the current or coming one first, then the others, newest first.
 func (a *app) roomContracts(r *http.Request, tx pgx.Tx, roomID string) (current *roomContract, earlier []roomContract, err error) {
 	today := a.today()
-	rows, _ := tx.Query(r.Context(), `SELECT id::text, start_date, moved_out_on, cancelled_at IS NOT NULL FROM contracts
+	rows, _ := tx.Query(r.Context(), `SELECT id::text, start_date, moved_out_on, cancelled_at IS NOT NULL, contract_settled(id) FROM contracts
 		WHERE room_id = $1 ORDER BY start_date DESC`, roomID)
 	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (roomContract, error) {
 		var x roomContract
 		var out *time.Time
-		err := row.Scan(&x.ID, &x.Start, &out, &x.Cancelled)
+		err := row.Scan(&x.ID, &x.Start, &out, &x.Cancelled, &x.Paper)
 		x.Start, x.MovedOut = day(x.Start), dayOpen(out)
 		return x, err
 	})
@@ -1210,8 +1148,6 @@ func (a *app) contractRoutes() map[string]func(http.ResponseWriter, *http.Reques
 		"POST /contracts/{id}/deposits":               a.contractChange(addDeposit),
 		"POST /contracts/{id}/deposits/{eid}/reverse": a.contractChange(a.reverseDeposit),
 		"POST /contracts/{id}/opening/confirm-zero":   a.contractChange(confirmZero),
-		"GET /contracts/{id}/move-out":                a.moveOut,
-		"POST /contracts/{id}/move-out":               a.settle,
 		"POST /contracts/{id}/settlements/{sid}/undo": a.contractChange(undoSettlement),
 		"POST /contracts/{id}/cancel":                 a.contractChange(cancelContract),
 		"POST /contracts/{id}/delete":                 a.deleteContract,

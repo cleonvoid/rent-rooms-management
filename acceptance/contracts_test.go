@@ -14,7 +14,7 @@ package acceptance
 //     data-deposit="notebook" for an old deposit kept in the notebook, data-opening="missing|zero|entered", each entry
 //     data-entry="{id}" data-type="opening|received|reversal", each occupant data-occupant="{id}" data-tenant="{tenant id}",
 //     the current settlement data-settlement="{id}", and data-cancelled when cancelled. Every form carries a fresh request_id.
-//   - The move-out page carries request_id, seen_held and seen_entry, and lines data-line="deposit-app|deposit-notebook|balance".
+//   - The paper move-out page is retired (SPEC-10 FR-17): tests settle on paper with settleOnPaper.
 //   - A refused form: 422 with what she typed, except the ID number field, which is left empty. A refused action: 409.
 
 import (
@@ -23,9 +23,14 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/cleonvoid/rent-rooms-management/internal/billing"
+	"github.com/cleonvoid/rent-rooms-management/internal/db"
+	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 	"github.com/cleonvoid/rent-rooms-management/internal/testdb"
 )
 
@@ -345,36 +350,21 @@ func TestContractChangePages(t *testing.T) {
 	h.b.sent(path+"/representative", url.Values{"from": {"2027-06-01"}, "tenant": {other}})
 }
 
-// AC-9: the confirmation shows three lines; a stale confirmation is shown again; undo rules over HTTP.
+// AC-9: a paper settlement's undo rules over HTTP. The paper confirmation page itself is retired (SPEC-10 FR-17).
 func TestMoveOutPages(t *testing.T) {
 	s := newServer(t, opts{})
 	h := newHouse(t, s, "notebook")
 	c := h.let(t, h.p1, h.letForm(t, h.p1, "2025-06-10", nil))
 	path := "/contracts/" + c
 	h.b.sent(path+"/deposits", url.Values{"request_id": {h.b.formID(path)}, "type": {"received"}, "amount": {"1.000.000"}, "on": {"2027-01-05"}})
-	confirm := h.b.get(path + "/move-out")
-	wantStatus(t, confirm, http.StatusOK)
-	wantIn(t, confirm, `data-line="deposit-app"`, `data-line="deposit-notebook"`, `data-line="balance"`, "1.000.000 đ")
-	f := url.Values{"request_id": {attr(t, confirm, `name="request_id" value`)}, "moved_out_on": {"2027-02-15"},
-		"seen_held": {attr(t, confirm, `name="seen_held" value`)}, "seen_entry": {attr(t, confirm, `name="seen_entry" value`)}}
-	h.b.sent(path+"/deposits", url.Values{"request_id": {h.b.formID(path)}, "type": {"received"}, "amount": {"500.000"}, "on": {"2027-01-06"}})
-	stale := h.b.send(path+"/move-out", f)
-	wantStatus(t, stale, http.StatusConflict)
-	wantIn(t, stale, "1.500.000 đ")
-
-	confirm = h.b.get(path + "/move-out")
-	f = url.Values{"request_id": {attr(t, confirm, `name="request_id" value`)}, "moved_out_on": {"2027-02-15"},
-		"seen_held": {attr(t, confirm, `name="seen_held" value`)}, "seen_entry": {attr(t, confirm, `name="seen_entry" value`)}}
-	h.b.sent(path+"/move-out", f)
+	ok(t, "settle on paper", h.settleOnPaper(t, s.env, c, "2027-02-15"))
 	wantIn(t, h.b.get("/buildings/"+h.bid), roomStatus(h.p1, "vacant"))
 	sid := attr(t, h.b.get(path), `data-settlement`)
 	wantStatus(t, h.b.send(path+"/deposits", url.Values{"request_id": {h.b.formID(path)}, "type": {"received"}, "amount": {"1"}, "on": {"2027-02-01"}}), http.StatusConflict)
 	h.b.sent(path+"/settlements/"+sid+"/undo", url.Values{"request_id": {h.b.formID(path)}})
 	wantStatus(t, h.b.send(path+"/settlements/"+sid+"/undo", url.Values{"request_id": {h.b.formID(path)}}), http.StatusConflict)
 
-	confirm = h.b.get(path + "/move-out")
-	h.b.sent(path+"/move-out", url.Values{"request_id": {attr(t, confirm, `name="request_id" value`)}, "moved_out_on": {"2027-02-20"},
-		"seen_held": {attr(t, confirm, `name="seen_held" value`)}, "seen_entry": {attr(t, confirm, `name="seen_entry" value`)}})
+	ok(t, "settle on paper again", h.settleOnPaper(t, s.env, c, "2027-02-20"))
 	sid = attr(t, h.b.get(path), `data-settlement`)
 	h.let(t, h.p1, h.letForm(t, h.p1, "2027-03-01", nil)) // the next tenant is scheduled
 	wantStatus(t, h.b.send(path+"/settlements/"+sid+"/undo", url.Values{"request_id": {h.b.formID(path)}}), http.StatusConflict)
@@ -398,9 +388,7 @@ func TestRoomLifecycleWithContracts(t *testing.T) {
 	wantStatus(t, h.b.get("/contracts/"+fresh), http.StatusNotFound)
 
 	old := h.let(t, h.p3, h.letForm(t, h.p3, "2025-06-10", url.Values{"opening_deposit": {"0"}}))
-	confirm := h.b.get("/contracts/" + old + "/move-out")
-	h.b.sent("/contracts/"+old+"/move-out", url.Values{"request_id": {attr(t, confirm, `name="request_id" value`)}, "moved_out_on": {"2026-06-01"},
-		"seen_held": {attr(t, confirm, `name="seen_held" value`)}, "seen_entry": {attr(t, confirm, `name="seen_entry" value`)}})
+	ok(t, "settle on paper", h.settleOnPaper(t, s.env, old, "2026-06-01"))
 	h.b.sent("/rooms/"+h.p3+"/archive", nil)                                                                       // ended in the past
 	wantStatus(t, h.b.send("/contracts/"+old+"/cancel", url.Values{"reason": {"duplicate"}}), http.StatusConflict) // settled
 }
@@ -436,7 +424,6 @@ func TestContractsIsolation(t *testing.T) {
 	entry := func() string {
 		return one(t, s.env, `SELECT id::text FROM deposit_entries WHERE contract_id = $1 AND type = 'received'`, c)
 	}
-	var confirm resp
 	var c2 string
 	isolatedSteps(t, s, a.b, b.b, b.l.ID, []step{
 		func() route { return route{"GET", "/rooms/" + b.p2 + "/contracts/new", nil} },
@@ -473,11 +460,7 @@ func TestContractsIsolation(t *testing.T) {
 		func() route { return route{"POST", path + "/opening/confirm-zero", nil} },
 		func() route { return route{"GET", path + "/move-out", nil} },
 		func() route {
-			confirm = b.b.get(path + "/move-out")
-			return route{"POST", path + "/move-out", url.Values{"request_id": {attr(t, confirm, `name="request_id" value`)}, "moved_out_on": {"2027-07-01"},
-				"seen_held": {attr(t, confirm, `name="seen_held" value`)}, "seen_entry": {attr(t, confirm, `name="seen_entry" value`)}}}
-		},
-		func() route {
+			ok(t, "B settles on paper", b.settleOnPaper(t, s.env, c, "2027-07-01")) // the paper page is retired (SPEC-10 FR-17)
 			sid := attr(t, b.b.get(path), `data-settlement`)
 			return route{"POST", path + "/settlements/" + sid + "/undo", url.Values{"request_id": {b.b.formID(path)}}}
 		},
@@ -587,12 +570,22 @@ func TestContractsDatabaseDown(t *testing.T) {
 	}
 }
 
-// moveOut settles c on day through the confirmation page and returns the response.
-func (h house) moveOut(t *testing.T, c, day string) resp {
+// settleOnPaper settles c on day as the retired paper page did (SPEC-10 FR-17) and returns its refusal.
+func (h house) settleOnPaper(t *testing.T, env *testdb.Env, c, day string) error {
 	t.Helper()
-	confirm := h.b.get("/contracts/" + c + "/move-out")
-	return h.b.send("/contracts/"+c+"/move-out", url.Values{"request_id": {attr(t, confirm, `name="request_id" value`)}, "moved_out_on": {day},
-		"seen_held": {attr(t, confirm, `name="seen_held" value`)}, "seen_entry": {attr(t, confirm, `name="seen_entry" value`)}})
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db.InTx(t.Context(), env.App, h.l.ID, h.l.UserID, func(tx pgx.Tx) error {
+		st, err := rental.LoadDeposit(t.Context(), tx, c)
+		if err != nil {
+			return err
+		}
+		_, err = rental.Settle(t.Context(), tx, rental.Settlement{RequestID: newUUID(t, tx), ContractID: c,
+			MoveOut: billing.Date(d.Year(), d.Month(), d.Day()), SeenHeld: st.Held, SeenLastEntry: st.LastEntryID})
+		return err
+	})
 }
 
 // C-04-007 review: an unknown deposit never reads 0 đ; retries, refusals and scheduled changes behave on the pages.
@@ -670,7 +663,7 @@ func TestContractPageReview(t *testing.T) {
 
 	// A move-out before a scheduled change is refused; withdrawing the scheduled changes lets it through.
 	h.b.sent(p2+"/rent", url.Values{"from": {"2044-01"}, "rent": {"3.500.000"}})
-	wantStatus(t, h.moveOut(t, c2, "2028-01-01"), http.StatusUnprocessableEntity)
+	wantRental(t, "settle before a scheduled change", h.settleOnPaper(t, s.env, c2, "2028-01-01"), rental.ChangesAfter)
 	wantIn(t, h.b.get(p2), `name="kind" value="rent"`, `name="kind" value="occupants"`)
 	wantStatus(t, h.b.send(p2+"/withdraw", url.Values{"kind": {"vehicles"}, "on": {"2027-03-05"}}), http.StatusConflict) // in force
 	h.b.sent(p2+"/withdraw", url.Values{"kind": {"rent"}, "on": {"2044-01-01"}})
@@ -683,7 +676,7 @@ func TestContractPageReview(t *testing.T) {
 		WHERE o.contract_id = $1 AND o.representative AND o.valid_to IS NULL`, c2); v != "Người Thuê Thử" {
 		t.Errorf("representative after withdrawing: %q", v)
 	}
-	wantStatus(t, h.moveOut(t, c2, "2028-01-01"), http.StatusSeeOther)
+	ok(t, "settle after withdrawing", h.settleOnPaper(t, s.env, c2, "2028-01-01"))
 
 	// Setup refused once fixed shows what is stored, not the attempt.
 	fixed := h.b.send("/setup", url.Values{"first_period": {"2030-05"}, "deposit_mode": {"notebook"}})
@@ -694,7 +687,7 @@ func TestContractPageReview(t *testing.T) {
 	// After a move-out is undone, delete is no longer offered.
 	c3 := h.let(t, h.p3, h.letForm(t, h.p3, "2027-03-05", nil))
 	wantIn(t, h.b.get("/contracts/"+c3), `/contracts/`+c3+`/delete"`)
-	wantStatus(t, h.moveOut(t, c3, "2027-06-01"), http.StatusSeeOther)
+	ok(t, "settle on paper", h.settleOnPaper(t, s.env, c3, "2027-06-01"))
 	h.b.sent("/contracts/"+c3+"/settlements/"+attr(t, h.b.get("/contracts/"+c3), `data-settlement`)+"/undo",
 		url.Values{"request_id": {h.b.formID("/contracts/" + c3)}})
 	wantNotIn(t, h.b.get("/contracts/"+c3), `/contracts/`+c3+`/delete"`)
