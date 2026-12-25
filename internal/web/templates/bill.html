@@ -31,7 +31,17 @@
           {{end}}
         </ul>
         {{if .Live}}<p class="bill-sum"><span>{{t "bill.to_pay"}}</span><span>{{money .ToPay}}</span></p>{{end}}{{end}}
+        {{with .Pay}}{{$st := payStatus .}}<p class="status {{if eq $st "paid"}}status-on{{else}}status-warn{{end}}" data-pay-status="{{$st}}" data-left="{{.Left}}"><strong>{{if eq $st "paid"}}{{t "bill.paid"}}{{else if eq $st "partly"}}{{printf (t "bill.left") (money .Left)}}{{else}}{{t "bill.unpaid"}}{{end}}</strong></p>{{end}}
       </section>
+      {{if .Pay}}<section class="summary-card" aria-labelledby="room-debt-h" data-contract-balance="{{.Balance}}"{{if gt .Older 0}} data-older="{{.Older}}"{{end}}>
+        <h2 id="room-debt-h" class="card-title">{{t "bill.room_debt"}}</h2>
+        <dl>
+          {{if gt .Older 0}}<div><dt>{{t "bill.older"}}</dt><dd class="amount">{{money .Older}}</dd></div>{{end}}
+          {{if eq .Balance 0}}<div><dt>{{t "bill.contract_balance"}}</dt><dd>{{t "money.nothing"}}</dd></div>{{else if lt .Balance 0}}<div><dt>{{t "money.credit"}}</dt><dd class="amount"><strong>{{money (neg .Balance)}}</strong></dd></div>{{else}}<div><dt>{{t "bill.contract_balance"}}</dt><dd class="amount"><strong>{{money .Balance}}</strong></dd></div>{{end}}
+        </dl>
+        <p class="muted">{{t "bill.info"}}</p>
+        {{if not .Closed}}<a class="btn btn-primary" href="/contracts/{{.ContractID}}/payments/new?from=bill&bill={{.ID}}">{{t "money.record"}}</a>{{end}}
+      </section>{{end}}
       {{if .Live}}<section class="inline-card" aria-labelledby="adj-h">
         <h2 id="adj-h" class="card-title">{{t "adj.title"}}</h2>
         <form class="stack-form" method="post" action="/bills/{{.ID}}/adjustments" novalidate>

@@ -49,6 +49,14 @@
         <h2 id="bills-heading" class="home-card-title">{{t "home.bills_title"}}</h2>
         <p class="home-card-body">{{if eq .Contracts 0}}{{tf "home.bills_none" (month .Month)}}{{else if and (eq .Ready 0) (eq .Waiting 0)}}{{tf "home.bills_all" (month .Month)}}{{else}}{{tn "home.bills_ready" .Ready (month .Month)}}{{if .Waiting}} {{"·"}} {{tn "home.bills_waiting" .Waiting ""}}{{end}}{{end}}</p>
         <a class="btn btn-primary" href="/bills?month={{.Month.Format "2006-01"}}">{{t "home.bills_link"}}</a>
+      </section>{{end}}
+      {{with .Owes}}<section class="home-card" aria-labelledby="owes-heading"{{if .Rooms}} data-owes-rooms="{{.Rooms}}" data-owes-total="{{.Total}}"{{else}} data-owes="none"{{end}}>
+        <div class="home-icon-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6 9.5v5"></path><path d="M18 9.5v5"></path></svg>
+        </div>
+        <h2 id="owes-heading" class="home-card-title">{{t "home.owes_title"}}</h2>
+        <p class="home-card-body">{{if .Rooms}}<strong>{{.Rooms}}</strong> <span>{{if eq .Rooms 1}}{{t "home.owes_rooms_one"}}{{else}}{{t "home.owes_rooms"}}{{end}}</span> {{"·"}} <strong class="amount">{{money .Total}}</strong> <span>{{t "home.owes_total"}}</span>{{else}}{{t "owes.none"}}{{end}}</p>
+        {{if .Rooms}}<a class="btn btn-primary" href="/owes">{{t "home.owes_link"}}</a>{{end}}
       </section>{{end}}{{end}}
       <a class="btn btn-primary" href="/buildings">{{t "home.buildings_link"}}</a>
       <form class="action-footer" method="post" action="/logout" data-logout="{{.LandlordID}}">

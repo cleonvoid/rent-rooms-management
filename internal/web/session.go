@@ -14,6 +14,7 @@ import (
 
 	"github.com/cleonvoid/rent-rooms-management/internal/bills"
 	"github.com/cleonvoid/rent-rooms-management/internal/db"
+	"github.com/cleonvoid/rent-rooms-management/internal/payments"
 )
 
 // session is who sent the request. A landlord session carries a landlord; an Admin session never does (FR-5, FR-11).
@@ -89,7 +90,8 @@ type pageView struct {
 	// SPEC-05 FR-12: the month /readings opens and the rooms still missing a number; -1 when none needs readings that month.
 	ReadingsMonth time.Time
 	ReadingsLeft  int
-	Bills         bills.HomeCount // SPEC-06 FR-23
+	Bills         bills.HomeCount   // SPEC-06 FR-23
+	Owes          payments.HomeLine // SPEC-07 FR-17
 }
 
 func (a *app) render(w http.ResponseWriter, status int, lang, page string, v any) {
@@ -123,7 +125,10 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 		if v.ReadingsMonth, v.ReadingsLeft, err = homeReadings(r, tx, a.today()); err != nil {
 			return err
 		}
-		v.Bills, _, err = bills.Home(r.Context(), tx, a.today())
+		if v.Bills, _, err = bills.Home(r.Context(), tx, a.today()); err != nil {
+			return err
+		}
+		v.Owes, err = payments.Home(r.Context(), tx, a.today())
 		return err
 	}); err != nil {
 		a.unavailable(w, r, err)

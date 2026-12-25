@@ -15,6 +15,7 @@ import (
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 	"github.com/cleonvoid/rent-rooms-management/internal/bills"
+	"github.com/cleonvoid/rent-rooms-management/internal/payments"
 	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
 
@@ -590,6 +591,10 @@ type billView struct {
 	Reasons  []string
 	Form     form
 	Reason   string
+	Pay      *payments.BillStatus // a live bill's status (SPEC-07 FR-18)
+	Older    int64                // what live bills of earlier months still owe
+	Balance  int64                // the contract's
+	Closed   bool                 // contract cancelled or settled on paper: no payment button (FR-13)
 }
 
 func (v billView) Live() bool   { return v.VoidedAt.IsZero() }
@@ -612,8 +617,26 @@ func (a *app) loadBill(r *http.Request, tx pgx.Tx, f form) (billView, error) {
 	for _, x := range b.Adjustments {
 		v.Adjusted += x.Amount
 	}
-	v.Rep, err = repName(r, tx, b.ContractID, lastDay(b.Period))
-	return v, err
+	if v.Rep, err = repName(r, tx, b.ContractID, lastDay(b.Period)); err != nil || !v.Live() {
+		return v, err
+	}
+	acct, err := payments.Load(r.Context(), tx, b.ContractID)
+	if err != nil {
+		return v, paymentsError(err)
+	}
+	v.Balance = acct.Balance
+	if err := tx.QueryRow(r.Context(), `SELECT cancelled_at IS NOT NULL OR contract_settled(id) FROM contracts WHERE id = $1`, b.ContractID).Scan(&v.Closed); err != nil {
+		return v, err
+	}
+	for _, x := range acct.Bills {
+		switch {
+		case x.BillID == b.ID:
+			v.Pay = &x
+		case x.Period.Before(v.Month):
+			v.Older += x.Left
+		}
+	}
+	return v, nil
 }
 
 // billPage is GET /bills/{id} (FR-23).

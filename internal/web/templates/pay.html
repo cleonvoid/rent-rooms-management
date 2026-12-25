@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" (t "pay.title")}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" (print "/contracts/" .ContractID "/payments/new?from=" .From (or (and .Bill (print "&bill=" .Bill)) "")))}}
+  <div class="page-body">
+    <main class="main" data-contract="{{.ContractID}}">
+      <a class="back-link" href="{{.Back}}"><span aria-hidden="true">{{"‹"}}</span>{{if eq .From "room"}}{{.RoomName}}{{else}}{{t .BackKey}}{{end}}</a>
+      <div class="page-header">
+        <p class="eyebrow">{{.RoomName}}{{if .Rep}} {{"·"}} {{.Rep}}{{end}}</p>
+        <h1 class="page-title">{{t "pay.title"}}</h1>
+      </div>
+      <section class="summary-card">
+        <dl>{{if eq .Account.Balance 0}}<div><dt>{{t "pay.owed"}}</dt><dd>{{t "money.nothing"}}</dd></div>{{else if lt .Account.Balance 0}}<div><dt>{{t "money.credit"}}</dt><dd class="amount">{{money (neg .Account.Balance)}}</dd></div>{{else}}<div><dt>{{t "pay.owed"}}</dt><dd class="amount">{{money .Account.Balance}}</dd></div>{{end}}</dl>
+      </section>
+      {{if .Credit}}<div class="alert alert-warn" role="alert" data-confirm-credit="{{.Credit}}" data-credit-after="{{.CreditAfter}}">
+        {{template "error-icon"}}
+        <p><strong>{{t "pay.credit_title"}}</strong> <span>{{printf (t "pay.credit_body") (moneyKeep .Credit) (moneyKeep .CreditAfter)}}</span> <span>{{t "pay.credit_check"}}</span></p>
+      </div>{{else if and .Reason (not .Form.Field)}}<div class="alert alert-error" role="alert" data-reason="{{.Reason}}">
+        {{template "error-icon"}}
+        <p>{{t .Form.Key}}</p>
+      </div>{{else if .Reason}}<div class="alert alert-error" role="alert" data-reason="{{.Reason}}">
+        {{template "error-icon"}}
+        <p>{{t "form.not_saved"}}</p>
+      </div>{{end}}
+      <form class="stack-form" method="post" action="/contracts/{{.ContractID}}/payments" novalidate>
+        <input type="hidden" name="request_id" value="{{or (.Form.V "request_id") rid}}">
+        <input type="hidden" name="from" value="{{.From}}">
+        <input type="hidden" name="bill" value="{{.Bill}}">
+        {{if .Credit}}<input type="hidden" name="confirm_credit" value="{{.Credit}}">{{end}}
+        <div class="field"><label for="pay-amt">{{t "pay.amount"}}</label>
+          {{if .Form.Bad "amount"}}<p class="field-error" id="pay-amt-err">{{t .Form.Key}}</p>{{end}}
+          <div class="money-input"><input id="pay-amt" name="amount" value="{{.Form.V "amount"}}" type="text" inputmode="numeric" autocomplete="off"{{if .Form.Bad "amount"}} aria-invalid="true" aria-describedby="pay-amt-err"{{end}}><span aria-hidden="true">{{"đ"}}</span></div>
+        </div>
+        <fieldset class="field choice-group">
+          <legend>{{t "pay.method"}}</legend>
+          {{if .Form.Bad "method"}}<p class="field-error">{{t .Form.Key}}</p>{{end}}
+          {{$m := .Form.V "method"}}{{range (list "cash" "transfer")}}<label class="check-row"><input type="radio" name="method" value="{{.}}"{{if eq . (or $m "cash")}} checked{{end}}> <span>{{t (print "pay.method_" .)}}</span></label>
+          {{end}}
+        </fieldset>
+        <div class="field"><label for="pay-date">{{t "pay.date"}}</label>
+          <p class="field-hint">{{t "pay.date_hint"}}</p>
+          {{if .Form.Bad "received_on"}}<p class="field-error" id="pay-date-err">{{t .Form.Key}}</p>{{end}}
+          <input id="pay-date" name="received_on" value="{{.Form.V "received_on"}}" type="date" max="{{iso .Today}}"{{if .Form.Bad "received_on"}} aria-invalid="true" aria-describedby="pay-date-err"{{end}}>
+        </div>
+        <p class="field-hint">{{t "pay.oldest"}}</p>
+        <button class="btn btn-primary" type="submit">{{if .Credit}}{{t "pay.credit_confirm"}}{{else}}{{t "pay.save"}}{{end}}</button>
+      </form>
+      {{if .Credit}}<div class="link-row"><a href="/contracts/{{.ContractID}}/payments/new?from={{.From}}{{if .Bill}}&bill={{.Bill}}{{end}}">{{t "pay.credit_change"}}</a></div>{{end}}
+    </main>
+  </div>
+</div>
+</body>
+</html>

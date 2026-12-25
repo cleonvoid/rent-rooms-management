@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+{{template "settings-head" (t "owes.title")}}
+</head>
+<body>
+<div class="page">
+  {{template "topbar" (bar "app.name" "/owes")}}
+  <div class="page-body">
+    <main class="main">
+      <a class="back-link" href="/"><span aria-hidden="true">{{"‹"}}</span>{{t "home.nav_title"}}</a>
+      <div class="page-header">
+        <h1 class="page-title">{{t "owes.title"}}</h1>
+      </div>
+      {{$show := .Show}}{{range .Groups}}<section class="section" aria-labelledby="owes-{{.ID}}">
+        {{if $show}}<h2 id="owes-{{.ID}}" class="section-title">{{.Name}} <span class="count">{{len .Rows}}</span></h2>{{end}}
+        <ul class="admin-list">
+          {{range .Rows}}<li class="admin-row list-link" data-owes-row="{{.ContractID}}" data-balance="{{.Balance}}" data-oldest="{{.Oldest.Format "2006-01"}}"><a class="row-link" href="/contracts/{{.ContractID}}/payments/new?from=owes"><span class="admin-row-name">{{.RoomName}}{{if .Representative}} {{"·"}} {{.Representative}}{{end}}</span><span class="row-detail"><strong class="amount">{{money .Balance}}</strong> {{"·"}} <span>{{tf "owes.since" (month .Oldest)}}</span></span></a></li>
+          {{end}}
+        </ul>
+      </section>{{else}}<div class="empty-state" data-owes="none">
+        <svg class="empty-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+        <p><strong>{{t "owes.none"}}</strong></p>
+        <p class="muted">{{t "owes.none_body"}}</p>
+      </div>{{end}}
+      <p class="muted">{{t "owes.note"}}</p>
+    </main>
+  </div>
+</div>
+</body>
+</html>

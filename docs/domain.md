@@ -179,10 +179,14 @@ VAT rate, and a price change inside a period (Q-4).
 
 ## 7. Debt and payments
 
-- **Balance = issued bills + adjustments - payments**, always calculated. Voided bills don't count.
+- **Balance = issued bills + adjustments - payments + reversals**, always calculated. Voided bills and their adjustments
+  don't count. Nothing stores a balance or which bill a payment paid (SPEC-07 FR-1).
 - The previous balance appears on a new bill as information, never as a charge line.
 - Payments settle the oldest unpaid bill first. Anything left over is credit for the next bill.
-- A payment typed wrongly is reversed by a second entry, not edited or deleted.
+- A payment is an amount, cash or transfer, and the day received: not after today, not before the contract's first app
+  month, except today. It has no note. Above what is owed, she confirms the part kept as credit first (SPEC-07 FR-3 to FR-5).
+- A payment typed wrongly is reversed by a second entry, dated today, not edited or deleted. A reversal can't be reversed.
+- A cancelled or paper-settled contract takes no payment, reversal or deposit application; its balance is frozen.
 - A new tenant never inherits the old tenant's debt, because debt belongs to the contract.
 
 ## 8. Deposits and move-out
@@ -192,7 +196,10 @@ VAT rate, and a price change inside a period (Q-4).
   rent charge or payment. A deposit kept on paper stays outside the app's arithmetic. Flag it for manual review at move-out.
 - Never apply or refund more than the amount held, even when two requests arrive together. Retrying a deposit entry
   has the same effect as submitting it once.
-- Applying a deposit to a debt creates a payment of type "deposit", linked to that deposit entry, so both sides can be traced.
+- Applying a deposit to a debt writes an `applied` deposit entry and a payment of method "deposit" linked to it, both dated
+  today, at most the deposit held and the balance owed. Undoing it reverses both together (SPEC-07 FR-9, FR-10).
+- **Held = opening + received - applied - reversals of opening or received + reversals of applied**, one SQL function
+  (`deposit_held`). A received or opening entry can't be reversed below what was used for bills (SPEC-07 FR-11).
 - At move-out, record final readings and issue a settlement bill for prorated rent, usage, fees and deductions. Apply only
   deposits tracked in the app and show the refund or debt remaining. Reconcile any deposit kept on paper separately.
 

@@ -141,7 +141,29 @@
         </details>{{end}}
       </section>
 
-      {{template "contract-bills" .Bills}}
+      <section class="section" aria-labelledby="money-h" data-balance="{{.Acct.Balance}}">
+        <h2 id="money-h" class="section-title">{{t "money.title"}}</h2>
+        <section class="summary-card">
+          <dl>{{if eq .Acct.Balance 0}}<div><dt>{{if .Dep.Settlement}}{{t "money.balance_at_settlement"}}{{else}}{{t "money.balance"}}{{end}}</dt><dd>{{t "money.nothing"}}</dd></div>{{else if lt .Acct.Balance 0}}<div><dt>{{t "money.credit"}}</dt><dd class="amount"><strong>{{money (neg .Acct.Balance)}}</strong></dd></div>{{else}}<div><dt>{{if .Dep.Settlement}}{{t "money.balance_at_settlement"}}{{else}}{{t "money.balance"}}{{end}}</dt><dd class="amount"><strong>{{money .Acct.Balance}}</strong></dd></div>{{end}}</dl>
+          {{if not .Closed}}<a class="btn btn-primary" href="/contracts/{{.ID}}/payments/new?from=contract">{{t "money.record"}}</a>{{end}}
+        </section>
+        {{if .Bills}}<h3 id="bills-h" class="card-title">{{t "money.bills"}}</h3>
+        <ul class="admin-list">
+          {{range .Bills}}<li class="admin-row list-link"><a class="row-link" href="/bills/{{.ID}}" data-bill-link="{{.ID}}"><span class="admin-row-name">{{month .Period}} {{"·"}} {{if .Voided}}<s class="amount">{{money .Total}}</s>{{else}}<span class="amount">{{money .Total}}</span>{{end}}</span><span class="row-detail">{{if .Voided}}<span class="status-void">{{t "bill.voided_tag"}}</span>{{else}}{{with .Pay}}{{$st := payStatus .}}<span class="status {{if eq $st "paid"}}status-on{{else}}status-warn{{end}}" data-pay-status="{{$st}}">{{if eq $st "paid"}}{{t "money.paid"}}{{else if eq $st "partly"}}{{tf "money.left" (money .Left)}}{{else}}{{t "money.unpaid"}}{{end}}</span>{{end}}{{end}}</span></a></li>
+          {{end}}
+        </ul>{{end}}
+        {{if .Pays}}<h3 class="card-title">{{t "money.payments"}}</h3>
+        <ul class="admin-list">
+          {{range .Pays}}<li class="admin-row" data-payment="{{.ID}}" data-method="{{.Method}}" data-reversed="{{if .ReversedOn.IsZero}}no{{else}}yes{{end}}">
+            <span class="admin-row-name">{{if .ReversedOn.IsZero}}<span class="amount">{{money .Amount}}</span> {{"·"}} <span>{{t (print "pay.method_" .Method)}}</span>{{else}}<s><span class="amount">{{money .Amount}}</span> {{"·"}} <span>{{t (print "pay.method_" .Method)}}</span></s>{{end}}</span>
+            <span class="row-detail"><span>{{date .ReceivedOn}}</span>{{if not .ReversedOn.IsZero}} {{"·"}} <span>{{tf "money.reversed" (date .ReversedOn)}}</span>{{end}}</span>
+            {{if and (not $v.Closed) .ReversedOn.IsZero}}<form method="post" action="/payments/{{.ID}}/reverse">
+              <input type="hidden" name="request_id" value="{{rid}}">
+              <button class="btn btn-secondary btn-small" type="submit">{{if eq .Method "deposit"}}{{t "deposit.reverse_applied"}}{{else}}{{t "money.reverse"}}{{end}}</button>
+            </form>{{end}}
+          </li>{{end}}
+        </ul>{{end}}
+      </section>
 
       <section class="section" aria-labelledby="dep-h">
         <h2 id="dep-h" class="section-title">{{t "contract.deposit"}}</h2>
@@ -152,17 +174,32 @@
           {{if eq .Dep.Opening "missing"}}<p class="field-error">{{t "deposit.opening_missing"}}</p>{{else if eq .Dep.Opening "zero"}}<p class="muted">{{t "deposit.opening_zero"}}</p>{{end}}
         </div>
         {{if .Entries}}<ul class="admin-list">
-          {{range .Entries}}<li class="admin-row" data-entry="{{.ID}}" data-type="{{.Type}}">
+          {{range .Entries}}<li class="admin-row" data-entry="{{.ID}}" data-type="{{.Type}}" data-entry-type="{{.Type}}">
             <span class="admin-row-name">{{if .ReversedOn.IsZero}}<span>{{t (print "deposit." .Type)}}</span> {{money .Amount}}{{else}}<s><span>{{t (print "deposit." .Type)}}</span> {{money .Amount}}</s>{{end}}</span>
             <span class="row-detail"><span>{{date .On}}</span>{{if not .ReversedOn.IsZero}} {{"·"}} <span>{{tf "deposit.reversed_on" (date .ReversedOn)}}</span>{{end}}</span>
             {{if and (not $v.Closed) .ReversedOn.IsZero (ne .Type "reversal")}}{{$f := $v.F (print "reverse-" .ID)}}<form class="stack-form" method="post" action="/contracts/{{$v.ID}}/deposits/{{.ID}}/reverse#dep-h" novalidate>
               <input type="hidden" name="request_id" value="{{rid}}">
               <input type="hidden" name="on" value="{{today}}">
               {{template "sub-alert" $f}}
-              <button class="btn btn-secondary btn-small" type="submit">{{t "deposit.reverse"}}</button>
+              <button class="btn btn-secondary btn-small" type="submit">{{if eq .Type "applied"}}{{t "deposit.reverse_applied"}}{{else}}{{t "deposit.reverse"}}{{end}}</button>
             </form>{{end}}
           </li>{{end}}
         </ul>{{end}}
+        {{if .Offer}}<section class="inline-card" aria-labelledby="apply-h" id="apply">
+          <h3 id="apply-h" class="card-title">{{t "apply.title"}}</h3>
+          {{$f := .F "apply"}}<form class="stack-form" method="post" action="/contracts/{{.ID}}/deposits/apply" novalidate>
+            <input type="hidden" name="request_id" value="{{rid}}">
+            <input type="hidden" name="seen_held" value="{{.Dep.Held}}">
+            <input type="hidden" name="seen_balance" value="{{.Acct.Balance}}">
+            {{template "sub-alert" $f}}
+            <div class="field"><label for="apply-amt">{{t "apply.amount"}}</label>
+              <p class="field-hint" id="apply-hint">{{printf (t "apply.hint") (moneyKeep .Dep.Held) (moneyKeep .Acct.Owed)}}</p>
+              {{if $f.Bad "amount"}}<p class="field-error" id="apply-amt-err">{{t $f.Key}}</p>{{end}}
+              <div class="money-input"><input id="apply-amt" name="amount" value="{{if $f.Values}}{{$f.V "amount"}}{{else}}{{groupDigits .Offer}}{{end}}" type="text" inputmode="numeric" autocomplete="off" aria-describedby="apply-hint{{if $f.Bad "amount"}} apply-amt-err{{end}}"{{if $f.Bad "amount"}} aria-invalid="true"{{end}}><span aria-hidden="true">{{"đ"}}</span></div>
+            </div>
+            <button class="btn btn-secondary" type="submit">{{t "apply.save"}}</button>
+          </form>
+        </section>{{end}}
         {{if not .Closed}}{{if eq .Dep.Opening "missing"}}<form method="post" action="/contracts/{{.ID}}/opening/confirm-zero">
           <p class="field-hint">{{t "deposit.confirm_zero_hint"}}</p>
           <button class="btn btn-secondary" type="submit">{{t "deposit.confirm_zero"}}</button>

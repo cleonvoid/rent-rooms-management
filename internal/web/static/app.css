@@ -1238,3 +1238,7 @@ form > .field-hint + .btn { margin-top: var(--space-2); }
 /* A building's name above its sections, bigger than them, so one building ends visibly before the next (C-06-008 review). */
 .bill-building { margin: var(--space-4) 0 0; padding-block-start: var(--space-3); border-top: 2px solid var(--ink); font-size: 1.5rem; font-weight: 700; }
 @media (min-width: 640px) { .bill-building { font-size: 1.75rem; } }
+
+/* Payments and who owes (SPEC-07, from the C-07-002 mock-up). An amount never splits from its đ; scoped to amounts, because
+   other summary values (start readings) must wrap. */
+.amount { white-space: nowrap; }

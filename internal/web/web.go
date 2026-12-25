@@ -65,7 +65,8 @@ func New(cfg Config) http.Handler {
 		t := messages(lang)
 		funcs := template.FuncMap{"t": t, "lang": func() string { return lang }, "other": func() string { return other },
 			"bar": func(brand, back string) topbar { return topbar{brand, back} }, "money": formatMoney,
-			"deref": func(p *int64) int64 { return *p }, "month": monthText, "groupDigits": groupDigits, "unit": unitKey,
+			"moneyKeep": func(v int64) string { return groupDigits(v) + "\u00a0đ" }, // inside a sentence: never split from its đ
+			"deref":     func(p *int64) int64 { return *p }, "month": monthText, "groupDigits": groupDigits, "unit": unitKey,
 			"lastMonth": func(t time.Time) time.Time { return t.AddDate(0, -1, 0) }, // a rule's end is exclusive
 			"ruleForm":  func(f form, methods []string, id string) ruleFormView { return ruleFormView{f, methods, id} },
 			"form0":     func() form { return form{} },
@@ -73,7 +74,8 @@ func New(cfg Config) http.Handler {
 			"rid":       newRequestID, // a fresh request_id for each form shown (SPEC-04 §3 Routes)
 			"date":      dateText, "field": field, "iso": func(t time.Time) string { return t.Format(time.DateOnly) },
 			"derefb": func(p *bool) bool { return *p }, "vat": vatText, "signed": signedText, "trimSign": func(s string) string { return strings.TrimLeft(strings.TrimSpace(s), "-−") },
-			"today": func() string { return a.today().Format(time.DateOnly) }, "hasPrefix": strings.HasPrefix,
+			"today": func() string { return a.today().Format(time.DateOnly) }, "hasPrefix": strings.HasPrefix, "payStatus": payStatus,
+			"neg":     func(v int64) int64 { return -v },
 			"lastDay": func(t time.Time) time.Time { return t.AddDate(0, 0, -1) }, // periods end exclusive
 			"withdrawOf": func(id, kind string, on time.Time, label string) withdrawView {
 				return withdrawView{id, kind, on, label}
@@ -139,6 +141,9 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET /readings", a.landlord(a.readingsPage)) // SPEC-05 §3 Routes
 	mux.HandleFunc("POST /readings", a.saveReading)             // its own session check: 401 JSON when signed out
 	for pattern, h := range a.billRoutes() {                    // SPEC-06 §3 Routes
+		mux.HandleFunc(pattern, a.landlord(h))
+	}
+	for pattern, h := range a.paymentRoutes() { // SPEC-07 §3 Routes
 		mux.HandleFunc(pattern, a.landlord(h))
 	}
 	for pattern, h := range a.tenantRoutes() {

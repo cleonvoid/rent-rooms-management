@@ -123,8 +123,11 @@ func TestPaymentRoutes(t *testing.T) {
 	wantStatus(t, closed, http.StatusConflict)
 	wantIn(t, closed, `data-reason="contract_closed"`)
 	wantStatus(t, b.send("/payments/"+paid+"/reverse", url.Values{"request_id": {newUUID(t, nil)}}), http.StatusConflict)
-	wantStatus(t, b.send("/contracts/"+bb+"/deposits/apply", url.Values{"request_id": {newUUID(t, nil)}, "amount": {"1.000"},
-		"seen_held": {"1000000"}, "seen_balance": {"-500000"}}), http.StatusConflict)
+	applied := b.send("/contracts/"+bb+"/deposits/apply", url.Values{"request_id": {newUUID(t, nil)}, "amount": {"1.000"},
+		"seen_held": {"1000000"}, "seen_balance": {"-500000"}})
+	wantStatus(t, applied, http.StatusConflict)
+	// The apply form is gone from a settled contract, so its refusal shows on top.
+	wantIn(t, applied, `role="alert"`, "Hợp đồng đã trả phòng hoặc đã hủy nên không ghi tiền được.")
 }
 
 // AC-14: the move-out page shows the balance, also with no live bill; a payment since the page was shown is stale.

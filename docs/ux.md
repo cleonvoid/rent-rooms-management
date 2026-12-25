@@ -31,7 +31,8 @@ Status: Draft, 2026-12-22. The [Login and Home mock-up](mockups/login-home.html)
 | **Monthly readings (Ghi điện nước)** | **Types two numbers per room** | 5 |
 | Check and issue (Chốt phiếu) | Reviews all bills, fixes problems, issues them | 6 |
 | Bill (Phiếu tiền phòng) | Adjusts, voids, shares | 6, 9 |
-| Who owes (Còn nợ) | Sees who owes what, records a payment | 7 |
+| Who owes (Còn nợ) | Sees who owes what, by building, oldest debt first; each row opens the payment page | 7 |
+| Record a payment (Ghi tiền thu) | Amount (filled with what is owed), cash or transfer, day received; above what is owed, confirms the credit | 7 |
 | Public bill page | The tenant sees the bill and pays with VietQR. No login | 9 |
 | Move-out (Trả phòng) | Row 4: confirms a move-out settled in the notebook (deposit in the app, notebook deposit, balance) and can undo it. Row 10: final readings, settlement, deposit refund | 4, 10 |
 | Export (Xuất dữ liệu) | Downloads CSV for a period | 11 |
@@ -91,7 +92,10 @@ Repeat the comparison with the working screen before the pilot.
    - The bill page (`/bills/{id}`) shows the lines, total, adjustments and what is left to pay, with the adjustment form and a
      link to void. The Room and Contract pages list the contract's bills; the move-out page lists its live bills.
 6. **Share.** Each bill has a share button for Zalo. The page also works as a screenshot.
-7. **Collect.** From "Who owes", one tap opens a payment with the full amount already filled in.
+7. **Collect.** From "Who owes", one tap opens a payment with the full amount already filled in. The payment page also opens
+   from the Room page, the Contract page and a live bill. More than what is owed shows "X đ of this payment will be kept as
+   credit" and a confirm button before anything is saved. The Contract page lists payments with an undo button and offers
+   to use the deposit for the debt; a bill shows paid, what is left or unpaid, and earlier months still owed, as information.
 
 ## 4. Weak signal on the readings screen
 

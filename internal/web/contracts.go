@@ -19,6 +19,7 @@ import (
 
 	"github.com/cleonvoid/rent-rooms-management/internal/billing"
 	"github.com/cleonvoid/rent-rooms-management/internal/bills"
+	"github.com/cleonvoid/rent-rooms-management/internal/payments"
 	"github.com/cleonvoid/rent-rooms-management/internal/rental"
 )
 
@@ -493,7 +494,10 @@ type contractView struct {
 	Dep                  rental.DepositState
 	Closed               bool // settled on paper or cancelled
 	Deletable            bool
-	Bills                []bills.Issued // newest first (SPEC-06 FR-23)
+	Bills                []billPay // newest first (SPEC-06 FR-23), with each live bill's payment status (SPEC-07 FR-19)
+	Acct                 payments.Account
+	Pays                 []payRow
+	Offer                int64 // the apply form's amount; 0 hides the form (FR-9)
 	Rents, Vehicles      []datedRow
 	Rent, VehicleCount   int64 // in force today, or on the first or last day when today is outside the contract
 	Facts                []factsRow
@@ -530,6 +534,8 @@ func formName(r *http.Request) string {
 	switch {
 	case strings.HasPrefix(rest, "occupants/") && strings.HasSuffix(rest, "/end"):
 		return "end-" + r.PathValue("oid")
+	case rest == "deposits/apply":
+		return "apply"
 	case strings.HasPrefix(rest, "deposits/"):
 		return "reverse-" + r.PathValue("eid")
 	}
@@ -539,10 +545,29 @@ func formName(r *http.Request) string {
 // inlineForm reports whether the contract page shows the form named name with its own message.
 func inlineForm(name string) bool {
 	switch name {
-	case "occupants", "representative", "rent", "vehicles", "evn", "deposits", "cancel":
+	case "occupants", "representative", "rent", "vehicles", "evn", "deposits", "cancel", "apply":
 		return true
 	}
 	return strings.HasPrefix(name, "end-") || strings.HasPrefix(name, "reverse-")
+}
+
+// formShown mirrors contract.html: whether the inline form named FormName is rendered.
+func (v contractView) formShown() bool {
+	if v.Closed {
+		return false // every inline form sits behind "not .Closed"
+	}
+	switch {
+	case v.FormName == "apply":
+		return v.Offer > 0
+	case strings.HasPrefix(v.FormName, "reverse-"):
+		for _, e := range v.Entries {
+			if "reverse-"+e.ID == v.FormName {
+				return e.ReversedOn.IsZero() && e.Type != "reversal"
+			}
+		}
+		return false
+	}
+	return true
 }
 
 func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f form, status int) {
@@ -630,11 +655,40 @@ func (a *app) showContract(w http.ResponseWriter, r *http.Request, s session, f 
 		if v.Readings, err = pgx.CollectRows(rows, pgx.RowToStructByPos[readingRow]); err != nil {
 			return nil, err
 		}
-		if v.Bills, err = bills.ForContract(r.Context(), tx, id); err != nil {
+		list, err := bills.ForContract(r.Context(), tx, id)
+		if err != nil {
 			return nil, err
+		}
+		if v.Acct, err = payments.Load(r.Context(), tx, id); err != nil {
+			return nil, paymentsError(err)
+		}
+		live := map[string]payments.BillStatus{}
+		for _, b := range v.Acct.Bills {
+			live[b.BillID] = b
+		}
+		for _, b := range list {
+			x := billPay{ID: b.ID, Period: b.Period.From, Total: b.Total, IssuedAt: b.IssuedAt, Voided: !b.VoidedAt.IsZero()}
+			if st, ok := live[b.ID]; ok {
+				x.Pay = &st
+			}
+			v.Bills = append(v.Bills, x)
+		}
+		pays, err := payments.List(r.Context(), tx, id)
+		if err != nil {
+			return nil, err
+		}
+		v.Pays = payRows(pays)
+		if !v.Closed {
+			if v.Offer, err = payments.Offer(r.Context(), tx, id); err != nil {
+				return nil, err
+			}
 		}
 		if v.Deletable, err = rental.Deletable(r.Context(), tx, id); err != nil {
 			return nil, err
+		}
+		// A refusal whose inline form is no longer on the page (closed, nothing to apply, entry reversed) goes on top.
+		if v.Form.Key != "" && v.Alert == "" && inlineForm(v.FormName) && !v.formShown() {
+			v.Alert, v.AlertArg = v.Form.Key, v.Form.Arg
 		}
 		on := a.today()
 		if on.Before(v.Start) {
@@ -865,7 +919,16 @@ func addDeposit(r *http.Request, tx pgx.Tx, id string) error {
 	return rentalError(err, "on")
 }
 
-func reverseDeposit(r *http.Request, tx pgx.Tx, id string) error {
+// reverseDeposit reverses a deposit entry; one used for a bill goes back with its payment (SPEC-07 FR-10).
+func (a *app) reverseDeposit(r *http.Request, tx pgx.Tx, id string) error {
+	var typ string
+	if err := tx.QueryRow(r.Context(), `SELECT type FROM deposit_entries WHERE id = $1 AND contract_id = $2`, r.PathValue("eid"), id).Scan(&typ); err != nil {
+		return noRows(err)
+	}
+	if typ == "applied" {
+		_, err := payments.ReverseApplication(r.Context(), tx, r.PostFormValue("request_id"), id, r.PathValue("eid"), a.today())
+		return paymentsError(err)
+	}
 	on, err := formDate(r, "on")
 	if err != nil {
 		return err
@@ -910,7 +973,25 @@ type moveOutView struct {
 	Closed   bool
 	Existing bool
 	Bills    []billView // live bills with their adjustments (SPEC-06 FR-22)
-	Seen     string     // their ids, for the stale-page guard
+	Acct     payments.Account
+	Seen     string // the bills, the balance and the newest payment, for the stale-page guard
+}
+
+// moveOutSeen is the move-out guard: the live bills (SPEC-06 FR-22), plus the balance and the newest payment, so a payment,
+// reversal or application since the page was shown makes it stale too (SPEC-07 FR-15).
+func moveOutSeen(r *http.Request, tx pgx.Tx, id string) ([]billView, payments.Account, string, error) {
+	live, err := liveBills(r, tx, id)
+	if err != nil {
+		return nil, payments.Account{}, "", err
+	}
+	acct, err := payments.Load(r.Context(), tx, id)
+	if err != nil {
+		return nil, acct, "", paymentsError(err)
+	}
+	if len(live) == 0 && acct.LastPaymentID == "" { // nothing to go stale: empty, as before payments existed
+		return live, acct, "", nil
+	}
+	return live, acct, seenBills(live) + ";" + strconv.FormatInt(acct.Balance, 10) + ";" + acct.LastPaymentID, nil
 }
 
 // moveOut is GET /contracts/{id}/move-out.
@@ -937,10 +1018,9 @@ func (a *app) showMoveOut(w http.ResponseWriter, r *http.Request, s session, f f
 			return nil, err
 		}
 		v.Closed = v.Dep.Cancelled || v.Dep.Settlement != ""
-		if v.Bills, err = liveBills(r, tx, id); err != nil {
+		if v.Bills, v.Acct, v.Seen, err = moveOutSeen(r, tx, id); err != nil {
 			return nil, err
 		}
-		v.Seen = seenBills(v.Bills)
 		if v.Form.V("moved_out_on") == "" {
 			v.Form.Values = url.Values{"moved_out_on": {a.today().Format(time.DateOnly)}}
 		}
@@ -964,11 +1044,11 @@ func (a *app) settle(w http.ResponseWriter, r *http.Request, s session) {
 		if err := tx.QueryRow(r.Context(), `SELECT 1 FROM contracts WHERE id = $1 FOR UPDATE`, id).Scan(new(int)); err != nil {
 			return "", noRows(err)
 		}
-		live, err := liveBills(r, tx, id)
+		_, _, seen, err := moveOutSeen(r, tx, id)
 		if err != nil {
 			return "", err
 		}
-		if seenBills(live) != r.PostFormValue("seen_bills") {
+		if seen != r.PostFormValue("seen_bills") {
 			return "", conflict("move_out.error_bills_changed")
 		}
 		_, err = rental.Settle(r.Context(), tx, rental.Settlement{RequestID: r.PostFormValue("request_id"), ContractID: id, MoveOut: out,
@@ -1042,6 +1122,7 @@ type roomContract struct {
 	Readings        []readingRow
 	Rent, Vehicles  int64
 	Dep             rental.DepositState
+	Balance         int64 // the current contract's, > 0 owed, < 0 credit (SPEC-07 FR-19)
 }
 
 // roomContracts loads the room's contracts: the current or coming one first, then the others, newest first.
@@ -1094,6 +1175,11 @@ func (a *app) roomContracts(r *http.Request, tx pgx.Tx, roomID string) (current 
 			if x.Dep, err = rental.LoadDeposit(r.Context(), tx, x.ID); err != nil {
 				return nil, nil, err
 			}
+			acct, err := payments.Load(r.Context(), tx, x.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			x.Balance = acct.Balance
 			rows, _ := tx.Query(r.Context(), startReadings, x.ID)
 			if x.Readings, err = pgx.CollectRows(rows, pgx.RowToStructByPos[readingRow]); err != nil {
 				return nil, nil, err
@@ -1122,7 +1208,7 @@ func (a *app) contractRoutes() map[string]func(http.ResponseWriter, *http.Reques
 		"POST /contracts/{id}/occupants/{oid}/end":    a.contractChange(endOccupant),
 		"POST /contracts/{id}/representative":         a.contractChange(changeRepresentative),
 		"POST /contracts/{id}/deposits":               a.contractChange(addDeposit),
-		"POST /contracts/{id}/deposits/{eid}/reverse": a.contractChange(reverseDeposit),
+		"POST /contracts/{id}/deposits/{eid}/reverse": a.contractChange(a.reverseDeposit),
 		"POST /contracts/{id}/opening/confirm-zero":   a.contractChange(confirmZero),
 		"GET /contracts/{id}/move-out":                a.moveOut,
 		"POST /contracts/{id}/move-out":               a.settle,
