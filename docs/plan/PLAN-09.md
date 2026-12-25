@@ -1,6 +1,6 @@
 # PLAN-09: Bill page, VietQR, sharing
 
-Status: Building (C-09-001) — next: write the acceptance tests on skeletons
+Status: Building (C-09-002) — next: migration 12, then the mock-up (C-09-003) and vietqr (C-09-004)
 Spec: docs/spec/SPEC-09.md (approved 2026-12-25, revision 2)
 Approved by the owner on 2026-12-25 (revision 2, after two reviews): §0 the owner policy for the token lookup.
 Branch: `feat/09-bill-page`
@@ -38,26 +38,35 @@ fails for one of those reasons and no other. Each test function belongs to exact
 - **AC-2's golden payload** waits for DEC-4's screenshot. Until it comes, the test runs `t.Skip("DEC-4: no real VietQR sample
   yet")` and is listed as **open** at PROOF.
 
+Seen failing on 2026-12-25 (C-09-001): all 26 new tests fail, each for one of the expected reasons, and `TestPayloadGolden`
+skips (DEC-4):
+- 4 because the schema is missing (`42703` for `bank_code`, `42P01` for `bill_links`).
+- 4 on `links: not implemented` and 3 on `vietqr: not implemented` (or an empty message).
+- 13 because a route is 404 or page text is missing.
+- `TestServerConfig` because `run()` fails on listening, not on `PUBLIC_URL`.
+
+The rest of the suite passes: `go test -skip <the list> ./...` gives acceptance 38.3 s, internal/auth ok and internal/web ok.
+
 | AC | Test (card that turns it green) | Fails now? |
 |---|---|---|
-| AC-1 | `TestPayload` (004: TLV layout and CRC of a fixed input, amount digits, 4 uppercase hex) · `TestPublicBill` (006: the page holds exactly `vietqr.SVG(expected payload)` plus room, month, left, bank details) | [ ] |
-| AC-2 | `TestPayloadGolden` (004: skipped until DEC-4's sample) | [ ] |
-| AC-3 | `TestCreateLinkOnce` (005, commit: twice; twice concurrently from two sessions; a retry of the same request id after a revoke → the revoked link, no new row) | [ ] |
-| AC-4 | `TestRevokeLink` (005: revoked → not resolved; again → no-op; new token after; revoke racing create → at most one live link) · `TestNotAvailable` (006: revoked, made-up, malformed and voided tokens → 404, identical bodies) | [ ] |
-| AC-5 | `TestVoidedBillLink` (005: voided → `Resolve` finds no live bill; reissued bill has no link; a void racing a Create, both orders, never leaves a live link on a voided bill) · `TestNotAvailable` (006, above) | [ ] |
-| AC-6 | `TestPublicBillChanges` (006: partial payment, adjustment, changed bank details, paid → no QR, no bank section) | [ ] |
-| AC-7 | `TestPublicBillOlder` (006) | [ ] |
-| AC-8 | `TestPublicBillNoBank` (006) | [ ] |
-| AC-9 | `TestMessage` (004: accents, đ, symbols, a 40-character room) | [ ] |
-| AC-10 | `TestPublicBillNoPersonalData` (006: none of the fixture's names, phones, ID numbers, the landlord's phone, the address; no other host) | [ ] |
-| AC-11 | `TestPublicBillHeaders` (006: found, not found, 503 with the database down (`dbdown_test.go`'s way), the language switch's redirect) | [ ] |
-| AC-12 | `TestPublicBillAnyViewer` (006: the landlord, another landlord with English saved, an Admin, signed out → the same body for the same cookie; the Admin's `last_seen_at` unchanged) | [ ] |
-| AC-13 | `TestLinkLookup` (002: `app` reads no other landlord's row; two columns; EXECUTE only for `app`; search path set) · `TestLinksIsolation` (006: B's ids on the three POST routes → 404, nothing changed) · `TestLinksNeedLandlord` (006: signed out, Admin, cross-site) · `TestNoContextNoRows`, `TestLoginTableGrants`, `TestSettingsGrants` (existing, updated in 002) | [ ] |
-| AC-14 | `TestLinksLog` (002: no token, account number or holder in `activity_log`; a bank change says which fields changed) · `TestLinksNoPersonalData` (006: server log after the HTTP flows) | [ ] |
-| AC-15 | `TestBankDetails` (002: all three or none, 20 digits and an unknown bank code refused) · `TestBankForm` (006: 422 field errors with typed values kept, spaces and dashes removed) | [ ] |
-| AC-16 | `acceptance/i18n_test.go` (existing) | [ ] |
-| AC-17 | `TestClosedContractLink` (005: paper-settled → an existing link resolves and can be revoked, a new one is refused) | [ ] |
-| AC-18 | `TestPublicURL` (006: empty → no Create button; trailing slash; forged `Host`) · `TestServerConfig` (006, in `cmd/server`: `PUBLIC_URL=foo` refused) | [ ] |
+| AC-1 | `TestPayload`, `TestSVG` (004: TLV layout and CRC of a fixed input, amount digits, 4 uppercase hex; a stable inline SVG) · `TestPublicBill` (006: the page holds exactly `vietqr.SVG(expected payload)` plus room, month, left, bank details) | [x] |
+| AC-2 | `TestPayloadGolden` (004: skipped until DEC-4's sample) | [x] |
+| AC-3 | `TestCreateLinkOnce` (005, commit: twice; twice concurrently from two sessions; a retry of the same request id after a revoke → the revoked link, no new row) | [x] |
+| AC-4 | `TestRevokeLink` (005: revoked → not resolved; again → no-op; new token after; revoke racing create → at most one live link) · `TestNotAvailable` (006: revoked, made-up, malformed and voided tokens → 404, identical bodies) | [x] |
+| AC-5 | `TestVoidedBillLink` (005: voided → `Resolve` finds no live bill; reissued bill has no link; a void racing a Create, both orders, never leaves a live link on a voided bill) · `TestNotAvailable` (006, above) | [x] |
+| AC-6 | `TestPublicBillChanges` (006: partial payment, adjustment, changed bank details, paid → no QR, no bank section) | [x] |
+| AC-7 | `TestPublicBillOlder` (006) | [x] |
+| AC-8 | `TestPublicBillNoBank` (006) | [x] |
+| AC-9 | `TestMessage` (004: accents, đ, symbols, a 40-character room) | [x] |
+| AC-10 | `TestPublicBillNoPersonalData` (006: none of the fixture's names, phones, ID numbers, the landlord's phone, the address; no other host) | [x] |
+| AC-11 | `TestPublicBillHeaders` (006: found, not found, 503 with the database down (`dbdown_test.go`'s way), the language switch's redirect) | [x] |
+| AC-12 | `TestPublicBillAnyViewer` (006: the landlord, another landlord with English saved, an Admin, signed out → the same body for the same cookie; the Admin's `last_seen_at` unchanged) | [x] |
+| AC-13 | `TestLinkLookup` (002: `app` reads no other landlord's row; two columns; EXECUTE only for `app`; search path set) · `TestLinksIsolation` (006: B's ids on the three POST routes → 404, nothing changed) · `TestLinksNeedLandlord` (006: signed out, Admin, cross-site) · `TestNoContextNoRows`, `TestLoginTableGrants`, `TestSettingsGrants` (existing, updated in 002) | [x] |
+| AC-14 | `TestLinksLog` (002: no token, account number or holder in `activity_log`; a bank change says which fields changed) · `TestLinksNoPersonalData` (006: server log after the HTTP flows) | [x] |
+| AC-15 | `TestBankDetails` (002: all three or none, 20 digits and an unknown bank code refused) · `TestBankForm` (006: 422 field errors with typed values kept, spaces and dashes removed) | [x] |
+| AC-16 | `acceptance/i18n_test.go` (existing) | [x] |
+| AC-17 | `TestClosedContractLink` (005: paper-settled → an existing link resolves and can be revoked, a new one is refused) | [x] |
+| AC-18 | `TestPublicURL` (006: empty → no Create button; trailing slash; forged `Host`) · `TestServerConfig` (006, in `cmd/server`: `PUBLIC_URL=foo` refused) | [x] |
 | Human | §6 below | n/a: by a person |
 
 ## 2. Files that change

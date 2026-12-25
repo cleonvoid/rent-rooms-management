@@ -33,6 +33,9 @@ type Config struct {
 	// LandlordTx runs inside every request transaction, after its landlord is set ("" for none), with that transaction.
 	// Tests use it to query what an Admin request can see (AC-13); nil in production.
 	LandlordTx func(tx pgx.Tx, landlordID string)
+	// PublicURL is where bill links point, an absolute http(s) URL without a trailing slash; empty disables sharing
+	// (SPEC-09 §3 Routes). Never taken from a request's Host header.
+	PublicURL string
 }
 
 //go:embed templates/*.html

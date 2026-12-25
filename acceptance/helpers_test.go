@@ -60,7 +60,12 @@ type opts struct {
 	env     *testdb.Env          // instead of the shared test database (testdb.Solo)
 	tx      func(pgx.Tx, string) // web.Config.LandlordTx
 	idKey   string               // web.Config.IDKey as hex; testdb.IDKey when empty
+	// publicURL is web.Config.PublicURL; testPublicURL when empty, unless noPublicURL (SPEC-09 §3 Routes).
+	publicURL   string
+	noPublicURL bool
 }
+
+const testPublicURL = "https://rentrooms.test"
 
 type server struct {
 	*httptest.Server
@@ -92,6 +97,10 @@ func newServer(t *testing.T, o opts) *server {
 		Logger:          slog.New(slog.NewTextHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		PasswordChecked: o.hook,
 		LandlordTx:      o.tx,
+		PublicURL:       cmp.Or(o.publicURL, testPublicURL),
+	}
+	if o.noPublicURL {
+		cfg.PublicURL = ""
 	}
 	if o.noProxy {
 		cfg.TrustedProxy = ""
