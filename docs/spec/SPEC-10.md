@@ -113,7 +113,7 @@ Intent: docs/intent/INTENT-10.md (approved 2026-12-25, revision 2; Q-63 (c), Q-6
 
 - [FR-12] **Moved-out state** (INTENT-10 §3), a contract with a live move-out:
   - the room is free from D (the overlap rule already uses `moved_out_on`);
-  - no new monthly bill, no reading at all, no received or opening deposit, no rent, vehicle, occupant or EVN change; no cancel and
+  - no new monthly bill, no reading at all, no received or opening deposit and no reversal of one, no rent, vehicle, occupant or EVN change; no cancel and
     no delete;
   - its monthly bills are frozen: no void and no adjustment. To correct one, she undoes the move-out first (FR-16), which keeps Q-66's
     "every earlier month billed" true;

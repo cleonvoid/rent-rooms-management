@@ -1297,3 +1297,58 @@ func TestIssueRefusesSettlementRequestID(t *testing.T) {
 		t.Errorf("got %+v, %v; want request_reused", res, err)
 	}
 }
+
+// FIX-29: the database itself refuses what the app already does: taking back a deposit once she has moved out, and undoing a
+// move-out while the deposit it used is still applied.
+func TestMoveOutDepositGuards(t *testing.T) {
+	tx, l, _, m := moHouse(t)
+	c := m.id
+	received := entryRow(t, tx, l, c, "received", 1_000_000, "")
+	other := entryRow(t, tx, l, c, "received", 500_000, "")
+	entryRow(t, tx, l, c, "reversal", 500_000, other) // fine before the move-out
+	mo := movedOutRow(t, tx, l, c, "2027-02-16")
+	reverse := `INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, reverses_id, request_id)
+		VALUES ($1, $2, 'reversal', $3, '2027-02-20', $4, gen_random_uuid())`
+	sqlRefused(t, tx, "P0001", reverse, l.ID, c, 1_000_000, received)
+
+	applied := insertID(t, tx, `INSERT INTO deposit_entries (landlord_id, contract_id, type, amount, entry_date, move_out_id, request_id)
+		VALUES ($1, $2, 'applied', 1000, '2027-02-20', $3, gen_random_uuid()) RETURNING id`, l.ID, c, mo)
+	undo := `WITH u AS (INSERT INTO move_outs (landlord_id, contract_id, undoes_id, request_id, recorded_by)
+		VALUES ($1, $2, $3, gen_random_uuid(), $4) RETURNING contract_id)
+		UPDATE contracts SET moved_out_on = NULL FROM u WHERE id = u.contract_id`
+	sqlRefused(t, tx, "P0001", undo, l.ID, c, mo, l.UserID)
+	fixture(t, tx, reverse, l.ID, c, 1000, applied)
+	fixture(t, tx, undo, l.ID, c, mo, l.UserID)
+	fixture(t, tx, reverse, l.ID, c, 1_000_000, received) // the contract is open again
+}
+
+// FIX-29: migration 14 goes down to 13's rules and up again with a move-out in place.
+func TestMigration14(t *testing.T) {
+	env := testdb.Throwaway(t)
+	ctx := t.Context()
+	ok(t, "up to 13", db.MigrateTo(ctx, env.Owner, 13))
+	l := env.NewLandlord(t)
+	h := committedHouse(t, env, l, leaseM)
+	committedSuper(t, env, l, func(tx pgx.Tx) {
+		seedBill(t, tx, l, h.extra["P5"].id, "2027-01-01", rentLine(120_000))
+		movedOutRow(t, tx, l, h.extra["P5"].id, "2027-02-16")
+	})
+	const shape = `SELECT md5(string_agg(d, E'\n' ORDER BY d)) FROM (
+		SELECT pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') AS d FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+			WHERE n.nspname = 'public' AND p.proname IN ('move_outs_rules', 'moved_out_rules')
+		UNION ALL SELECT indexdef FROM pg_indexes WHERE tablename = 'adjustments') x`
+	before := one(t, env, shape)
+	ok(t, "up to 14", db.MigrateTo(ctx, env.Owner, 14))
+	after := one(t, env, shape)
+	if after == before {
+		t.Error("migration 14 changed nothing")
+	}
+	ok(t, "down to 13", db.MigrateTo(ctx, env.Owner, 13))
+	if one(t, env, shape) != before {
+		t.Error("down doesn't give back migration 13's rules")
+	}
+	ok(t, "up again", db.MigrateTo(ctx, env.Owner, 14))
+	if one(t, env, shape) != after {
+		t.Error("up again differs")
+	}
+}

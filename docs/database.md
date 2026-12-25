@@ -231,6 +231,8 @@ Row 10 (SPEC-10, migration 13). L, forced RLS, composite keys; insert-only for e
 - One trigger function, `moved_out_rules()`, refuses on a moved-out contract: any write to rents, vehicles, occupants, EVN facts
   and readings; cancel; a paper settlement; an opening or received deposit; a new monthly bill, a void of one, or an adjustment
   to one. Undo or void the settlement first.
+- Migration 14 (FIX-29) adds: a moved-out contract's opening and received deposits aren't reversed; an undo waits until the deposit
+  its move-out applied is reversed; index `adjustments_bill` (landlord_id, bill_id), for the balance queries.
 
 ## 4. Checks at a glance
 
